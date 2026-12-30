@@ -1,0 +1,26 @@
+{
+  "schema": "zshblood-exclusions/1",
+  "reason": "Cases documented as known-unsupported by the candidate shell or inherently nondeterministic. The oracle still runs them and records measured results; only non-excluded failures fail the gate unless --strict is passed.",
+  "exclusions": [
+    {
+      "case": "basic/time_sh.sh",
+      "reason": "`time` reports real/user/sys CPU seconds which vary run to run; output is inherently nondeterministic."
+    },
+    {
+      "case": "basic/bg_job.sh",
+      "reason": "Background job scheduling/order can vary under load; kept as a measured case, excluded from the strict gate if it flakes."
+    }
+  ],
+  "candidate_unsupported": [
+    {
+      "feature": "zsh parameter transformation ${msg@Q}",
+      "case": "basic/var_special.sh",
+      "note": "Bash-style @Q; zsh uses ${(q)msg}. Corpus fixed to zsh form."
+    },
+    {
+      "feature": "bash indirect expansion ${!x}",
+      "case": "basic/var_indir.sh",
+      "note": "Bash syntax; zsh uses ${(P)x}. Corpus fixed to zsh form."
+    }
+  ]
+}

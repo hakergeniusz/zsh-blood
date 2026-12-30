@@ -1,16 +1,262 @@
 # Parity report
 
-Measured against system `zsh 5.9.3` by `tools/oracle.py`. Numbers are updated
-only from actual runs; never aspirational.
+Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
+Numbers in this file come from actual runs on the dates shown; never
+aspirational. Re-run the commands at the bottom to reproduce every figure.
 
-## v0.1 sprint gate
+## Measurement environment
 
-| Area | Cases | Passed | Failed | Notes |
-| --- | --- | --- | --- | --- |
-| Own differential corpus | 12 | pending | pending | baseline corpus created |
-| A03 quoting | 11 | not run | not run | ztst adapter pending |
-| A07 control | 17 | not run | not run | ztst adapter pending |
-| A04 redirect | 76 | not run | not run | exclusion list pending |
-| A06 assign | 103 | not run | not run | exclusion list pending |
+| Item | Value |
+| --- | --- |
+| Measured | 2026-12-30 16:28 UTC (17:28 CET) |
+| Host | Linux 7.3.11-zen1-2-zen x86_64 |
+| Reference / host zsh | `/usr/bin/zsh` -> `zsh 5.9.3 (x86_64-pc-linux-gnu)` |
+| Upstream ztst source | `/home/hakergeniusz/Projects/zsh-blood/zsh-source/Test` (zsh 5.9.3, read-only reference; **not** vendored into this repo) |
+| Candidate stub | `/home/hakergeniusz/Projects/zsh-blood/out/zsh-blood`, 149896 bytes, sha256 prefix `49bf195721e7f7d4c98b…` |
+| Stub behaviour | prints `zsh-blood: execution not implemented yet` on stderr, exits 2 for `-c`, `-f script`, and ztst invocation |
+| Worktree | `/var/tmp/zshblood-tests`, branch `feat/tests`, HEAD `2e4bed2` |
 
-Exclusions: none yet.
+The stub was copied to `out/zsh-blood` inside this worktree for the default
+oracle path; `out/` is gitignored. The Blood implementation was **not** built
+during this test-agent pass (the existing stub was used as instructed).
+
+## Harness delivered
+
+- `tools/oracle.py` - stdlib-only differential runner.
+  - Discovers `tests/corpus/**/*.sh` (fixture trees `*.d/` excluded).
+  - Each run gets a fresh sandbox (`work/` cwd, `home/`, `script/` outside the
+    cwd so globs cannot see the harness script), clean env
+    (`PATH=/usr/local/bin:/usr/bin:/bin`, `LC_ALL=C`, `TZ=UTC`, fixed
+    `HOME`/`TMPDIR`/`ZDOTDIR`, no startup files).
+  - Compares exit code, stdout bytes, stderr bytes, timeout state and a
+    filesystem snapshot (names/types/sizes/content hashes).
+  - The only normalisation is the unavoidable per-run sandbox path:
+    `work` -> `<WORK>`, `home` -> `<HOME>`, temp root -> `<SANDBOX>`, applied
+    to stdout, stderr and hashed file contents. Listed in every JSON report.
+  - Fixture dirs: `tests/corpus/<case>.sh.d/` contents are copied into the
+    sandbox cwd (demonstrated by `source_simple.sh` + `source_simple.sh.d/`).
+  - Sidecar metadata: `<case>.json` with `{"args": [...], "stdin": "...",
+    "env": {...}}` (used by `posparams`, `shift_sh`, `options_simple`,
+    `read_stdin`).
+  - `tests/corpus/exclusions.json` documents known nondeterministic /
+    unsupported cases. Excluded cases are still run and measured; only their
+    failure is allowed to leave the gate red unless `--strict`.
+    `--skip-excluded` skips them and counts them skipped.
+  - `--quick` deterministic 24-case spread, `--filter`, `--timeout`,
+    `--json`, `--verbose`, `--list-fixtures`. Original CLI flags preserved.
+- `tools/ztst.py` - adapter for zsh's own `Test/runtests.zsh` + `ztst.zsh`.
+  - Invokes host `/usr/bin/zsh +Z -f <Test>/runtests.zsh` with
+    `ZTST_exe=<candidate abs path>`, `ZTST_srcdir`, `ZTST_testlist`,
+    `ZTST_continue=1`, `ZTST_verbose=1`.
+  - One `.ztst` file per subprocess (per-file timeout/isolation). Per-file
+    scratch cwd `<root>/Test` plus `<root>/Src/zsh` symlink to the candidate,
+    satisfying tests that spawn `$ZTST_testdir/../Src/zsh`.
+  - Parses `Running test:` / `Test successful.` / `Was testing:` events into
+    per-block pass/fail/skip/error records, reconciled with static block
+    enumeration from the `.ztst` file. Emits text + `--json`.
+  - Detects the runtests exit-2-means-skip quirk: when the candidate cannot
+    even start `ztst.zsh` (the stub exits 2), the file is classified `error`,
+    not silently counted as upstream-style skip.
+  - `--files` accepts IDs/prefixes/paths, default slice `A03,A04,A06,A07`;
+    `--continue-on-fail` (default on), `--stop-on-first-failure`,
+    `--timeout`, `--list`, `--keep-scratch`.
+- `tools/check.sh [candidate]` - quick corpus subset + A03 ztst smoke;
+  exits non-zero if either gate is red. Self-check with `/usr/bin/zsh`
+  measured green; against the stub measured red (rc=1).
+
+## Measured totals (at a glance)
+
+- Own corpus, system zsh vs system zsh: **137/137 pass** (0 fail; 2
+  excluded-but-passing; `--quick` 24/24; `--skip-excluded` 135 pass + 2 skip).
+- Own corpus, stub `out/zsh-blood`: **0/137 pass**, 137 fail (gate failures
+  135), every candidate run exits 2.
+- ztst slice A03/A04/A06/A07, system zsh candidate: **209/209 blocks pass**
+  across **4/4 files pass** (A03 11/11, A04 78/78, A06 103/103, A07 17/17).
+- ztst slice, stub candidate: **0/209 blocks pass**, **209/209 error**,
+  **4/4 files error**.
+
+## 1. Own differential corpus (`tests/corpus/`)
+
+**137 `.sh` cases**, all under `tests/corpus/basic/`, plus 4 sidecar JSON
+files (3 argument/option sidecars plus one stdin sidecar) and 1 fixture
+directory. Coverage: external commands and pipelines;
+single/double/ANSI-C/backslash quoting; variables, assignments and parameter
+forms (`${x}`, `:-`, `:+`, `#`, `##`, `%`, `${(P)}`, `${(q)}`, `:l`/`:u`);
+positional params and `$?`/`$#`/`$@`/`$*`; `if/elif/else`, `for`, `while`,
+`until`, `case` (patterns, `|`, `[Bb]`), `break`/`continue`; functions,
+local/global scope, recursion, `return`; `exit`; builtins `echo`, `print`,
+`printf`, `cd`, `pwd`, `set`/`setopt`, `unset`, `export`, `typeset`/`local`,
+`shift`, `eval`, `.`/`source`, `alias`, `test`/`[`/`[[` (including `=~` and
+globbing inside `[[`); arithmetic `$(( ))` and `(( ))` with assignment and
+ternary operators; command substitution `$( )` and backticks; brace expansion
+(`{a,b}`, `{1..10}`, steps, letter ranges); indexed arrays, `+=`, subscripts
+and ranges, associative arrays; redirections (`>`, `>>`, `<`, `2>&1`, `>&2`,
+`exec 3>`, `/dev/null`); quoted/unquoted heredocs; globbing (`*`, `?`, `[]`,
+`[[:alpha:]]`, `null_glob`, `noglob`); IFS/`${=}`/`shwordsplit`; subshells and
+brace groups; tilde/`$0`; pipeline status.
+
+Scripts are hermetic: they create their own input files in the sandbox cwd,
+use no `date`/`$RANDOM`/`$$`/`mktemp`, no `/etc`, `/tmp` or home paths, and
+only LC_ALL=C external tools (`tr`, `wc`, `cat`, `head`, `cut`, `touch`,
+`mkdir`, `ls`, `sh`).
+
+### 1a. Harness self-check: system zsh as both oracle and candidate
+
+Command (from `/var/tmp/zshblood-tests`):
+
+```sh
+python3 tools/oracle.py --shell /usr/bin/zsh --oracle /usr/bin/zsh \
+  --json /tmp/ai-agent/zshblood-tests/final-zsh2.json
+```
+
+| Run | Total | Passed | Failed | Skipped | Excluded | Gate failures | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full corpus | 137 | 137 | 0 | 0 | 2 | 0 | 0 |
+| `--skip-excluded` | 137 | 135 | 0 | 2 | 2 | 0 | 0 |
+| `--quick` | 24 | 24 | 0 | 0 | 1 tagged | 0 | 0 |
+
+Determinism check: the full zsh-vs-zsh run was executed twice on the final
+137-case corpus (`final-zsh.json` vs `final-zsh2.json`); the per-case
+statuses, exit codes and normalised stdout/stderr/files payloads were
+**byte-identical** between runs.
+
+The two excluded cases (`time_sh.sh`, `bg_job.sh`) still passed in these
+runs; they are excluded only as documented flake guards (CPU timing and
+background scheduling).
+
+### 1b. Stub candidate baseline (expected red)
+
+Command:
+
+```sh
+python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh \
+  --timeout 5 --json /tmp/ai-agent/zshblood-tests/final-stub.json
+```
+
+| Total | Passed | Failed | Skipped | Excluded | Gate failures | Exit |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 137 | 0 | 137 | 0 | 2 | 135 | 1 |
+
+Measured candidate behaviour across all 137 cases:
+
+- candidate exit code distribution: `{2: 137}` (every case);
+- stderr `zsh-blood: execution not implemented yet` on all 137;
+- diff-field frequency: `exit` 137, `stderr` 137, `stdout` 133, `files` 16
+  (the 16 filesystem diffs are exactly the cases where zsh creates output
+  files and the stub creates none);
+- 0 cases pass. This is the expected pre-implementation baseline and gives
+  every future implementation a measured before/after.
+
+## 2. Upstream ztst slice (`Test/*.ztst`)
+
+### 2a. Adapter validation with system zsh as candidate (required first check)
+
+```sh
+python3 tools/ztst.py --candidate /usr/bin/zsh --files A03
+# ZTST A03quoting.ztst: pass (11 pass / 0 fail / 0 skip / 0 error, 0.107s)
+```
+
+Full v0.1 slice with system zsh:
+
+```sh
+python3 tools/ztst.py --candidate /usr/bin/zsh \
+  --files A03,A04,A06,A07 --timeout 120 \
+  --json /tmp/ai-agent/zshblood-tests/ztst-slice-zsh.json
+```
+
+| File | Upstream title | Blocks measured | Pass | Fail | Skip/Error | File status |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| A03 | quoting | 11 | 11 | 0 | 0 | pass |
+| A04 | redirect | 78 | 78 | 0 | 0 | pass |
+| A06 | assign | 103 | 103 | 0 | 0 | pass |
+| A07 | control | 17 | 17 | 0 | 0 | pass |
+| **Slice total** |  | **209** | **209** | **0** | **0** | **4/4 pass** |
+
+Note: `PLAN.md` estimates A04 at 76 cases; the actual zsh 5.9.3
+`A04redirect.ztst` contains **78** column-0 status blocks, and the harness
+reports all 78 successful. A03=11, A06=103, A07=17 match the plan exactly.
+
+### 2b. Stub candidate through the ztst adapter
+
+```sh
+python3 tools/ztst.py --candidate out/zsh-blood \
+  --files A03,A04,A06,A07 --timeout 30 \
+  --json /tmp/ai-agent/zshblood-tests/ztst-slice-stub.json
+```
+
+| File | Blocks | Pass | Fail | Error | File status |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A03 | 11 | 0 | 0 | 11 | error |
+| A04 | 78 | 0 | 0 | 78 | error |
+| A06 | 103 | 0 | 0 | 103 | error |
+| A07 | 17 | 0 | 0 | 17 | error |
+| **Total** | **209** | **0** | **0** | **209** | **4/4 error** |
+
+The stub cannot parse/execute `ztst.zsh` (a large zsh script using
+`zmodload zsh/parameter`, functions and parameter flags), so each file dies
+at startup with the stub banner. Upstream `runtests.zsh` would label this
+"1 skipped" and exit 0 because the stub exits 2; the adapter instead reports
+`error` per file and per block and exits 1. Block-level ztst parity becomes
+meaningful only once the candidate can run `ztst.zsh` itself.
+
+## 3. v0.1 sprint gate scoreboard (measured)
+
+| Area | Cases | zsh self-check | Stub candidate | Notes |
+| --- | ---: | --- | --- | --- |
+| Own differential corpus | 137 | 137/137 pass | 0/137 pass | 2 documented exclusions; gate failures 135 on stub |
+| A03 quoting | 11 | 11/11 pass | 0/11 (harness error) | ztst adapter verified |
+| A07 control | 17 | 17/17 pass | 0/17 (harness error) |  |
+| A04 redirect | 78 | 78/78 pass | 0/78 (harness error) | plan estimated 76; actual file has 78 blocks |
+| A06 assign | 103 | 103/103 pass | 0/103 (harness error) |  |
+
+## 4. Exclusions (`tests/corpus/exclusions.json`)
+
+| Case | Reason |
+| --- | --- |
+| `basic/time_sh.sh` | `time` reports real/user/sys seconds; inherently timing-dependent. Measured passing under zsh in this environment, excluded as a gate-flake guard. |
+| `basic/bg_job.sh` | Background job scheduling can vary under load; `sleep 0` + `wait` is deterministic here but excluded as a guard. |
+
+The same file records two corpus fixes where bash-isms were replaced by
+native zsh forms (`${!x}` -> `${(P)x}`, `${msg@Q}` -> `${(q)msg}`); these are
+not exclusions, just documented portability notes. No ztst blocks are
+excluded by the adapter; upstream `%prep` skips would be reported as `skip`.
+
+## 5. Reproduce
+
+```sh
+cd /var/tmp/zshblood-tests
+
+# Harness self-check (must be all green):
+tools/check.sh /usr/bin/zsh
+python3 tools/oracle.py --shell /usr/bin/zsh --oracle /usr/bin/zsh
+python3 tools/ztst.py --candidate /usr/bin/zsh --files A03,A04,A06,A07
+
+# Candidate gate (red until the shell implements the slice):
+tools/check.sh out/zsh-blood
+python3 tools/oracle.py --shell out/zsh-blood --json oracle-report.json
+python3 tools/ztst.py --candidate "$PWD/out/zsh-blood" \
+  --files A03,A04,A06,A07 --json ztst-report.json
+
+# Inner loop:
+python3 tools/oracle.py --shell out/zsh-blood --quick --filter quote
+```
+
+## 6. Limitations
+
+- The candidate is the early stub (exit 2, "execution not implemented yet");
+  no Blood build was attempted by the test agent. All candidate-side numbers
+  are therefore a measured zero baseline, not an implementation verdict.
+- ztst block-level candidate results require the candidate to execute
+  `ztst.zsh`; until then the adapter reports harness `error`, which is
+  accurate but does not localise language gaps. The direct corpus oracle
+  localises gaps per script as soon as the CLI can run `.sh` files.
+- The ztst parser keys off `ZTST_verbose=1` event lines and column-0 status
+  lines in zsh 5.9.3's `ztst.zsh`/`.ztst` format; a future zsh source bump
+  should be re-validated with the system-zsh self-check.
+- Normalisation covers only sandbox paths. Cases are designed to avoid other
+  nondeterminism; any genuinely timing/random-dependent future case must be
+  added to `exclusions.json` with a reason rather than loosening comparison.
+- The corpus is differential (two real shells compared), not a library of
+  hand-written expected outputs; the zsh self-check proves the harness is
+  deterministic and the cases are valid zsh, while the stub run proves the
+  harness detects a non-implementing candidate.
