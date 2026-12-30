@@ -1,0 +1,5 @@
+zsh-source/
+.blood/
+out/
+tests/tmp/
+__pycache__/

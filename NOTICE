@@ -1,0 +1,7 @@
+zsh-blood is an independent clean-room implementation in the Blood language.
+
+The reference zsh 5.9.3 source tree under zsh-source/ is used only as a
+behavioural specification and test oracle. zsh is distributed under a
+permissive MIT-style licence (see zsh-source/LICENCE); its core copyright
+notice applies to any derived material. No code from zsh's GPL-licensed
+optional completion functions is used.

@@ -1,0 +1,111 @@
+/// Shared AST and token types for zsh-blood.
+namespace zshblood
+
+@derive(Copy, Eq, Show)
+pub enum TokenKind {
+    Word
+    IoNumber
+    Semi
+    Amp
+    And
+    Or
+    Pipe
+    PipeAmp
+    Lparen
+    Rparen
+    Newline
+    RedirIn
+    RedirOut
+    RedirAppend
+    RedirClobber
+    RedirDupIn
+    RedirDupOut
+    RedirBoth
+    RedirBothAppend
+    HereDoc
+    HereDocStrip
+    HereString
+    Assign
+    Eof
+}
+
+pub struct Token {
+    pub kind: TokenKind
+    pub text: str
+    pub line: u64
+}
+
+@derive(Copy, Eq, Show)
+pub enum QuoteKind {
+    Unquoted
+    Single
+    Double
+    AnsiC
+}
+
+pub enum WordPart {
+    Lit { text: str, quote: QuoteKind }
+    Var { name: str }
+    Param { body: str, quote: QuoteKind }
+    Arith { body: str }
+    CmdSub { body: str, backtick: bool }
+    Tilde { name: str }
+}
+
+pub struct Word {
+    pub parts: Vec<WordPart>
+}
+
+@derive(Copy, Eq, Show)
+pub enum RedirectKind {
+    Read
+    Write
+    Append
+    Clobber
+    DupIn
+    DupOut
+    Both
+    BothAppend
+    HereDoc
+    HereDocStrip
+    HereString
+}
+
+pub struct Redirect {
+    pub fd: i32
+    pub kind: RedirectKind
+    pub target: Word
+    pub heredoc: str
+}
+
+pub struct SimpleCmd {
+    pub assigns: Vec<(str, Word)>
+    pub args: Vec<Word>
+    pub redirs: Vec<Redirect>
+}
+
+pub enum Command {
+    Simple(SimpleCmd)
+    Pipeline { negated: bool, parts: Vec<Command> }
+    AndOr { first: Box<Command>, rest: Vec<(bool, Command)> }
+    List { items: Vec<(Command, bool)> }
+    If { branches: Vec<(Command, Command)>, else_body: Option<Box<Command>> }
+    While { until: bool, cond: Box<Command>, body: Box<Command> }
+    For { name: str, words: Option<Vec<Word>>, body: Box<Command> }
+    Case { word: Word, arms: Vec<(Vec<Word>, Command)> }
+    Function { name: str, body: Box<Command> }
+    Group(Box<Command>)
+    Subshell(Box<Command>)
+    Arith { expr: str }
+    Cond { expr: str }
+    Noop
+}
+
+pub struct Script {
+    pub commands: Vec<Command>
+}
+
+pub struct ParseError {
+    pub message: str
+    pub line: u64
+}
