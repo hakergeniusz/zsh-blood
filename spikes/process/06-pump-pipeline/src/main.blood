@@ -1,0 +1,51 @@
+/// Extra pattern 1: finite pipeline via capture-then-feed ("pump").
+///
+/// This is the low-risk v0.1 pipeline implementation: fully capture stage 1
+/// with run_status, then write those bytes into stage 2's spawn_stdin pipe.
+/// No concurrent pipe deadlock is possible because the producer has already
+/// exited. It buffers the whole intermediate output in the parent, so it is
+/// unsuitable for unbounded streams such as `yes | head`; use the real pipe
+/// actions (spike_pipe) for those.
+namespace pump
+
+fn emit(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch { _ => () }
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let c1 = std.sys.command("/bin/sh")
+    std.sys.arg(mut c1, "-c")
+    // In a Blood string `$` starts interpolation; escape as \$ to pass a
+    // literal `$` to the shell. This script needs none, but keep it simple.
+    std.sys.arg(mut c1, "printf 'alpha\\nbeta\\ngamma\\n'")
+    let o1 = std.sys.Process.run_status(c1) catch {
+        e => { std.sys.Stdio.eprintln("stage1 failed: ${e}"); return 127 }
+    }
+
+    let tr = std.sys.command("/usr/bin/tr")
+    std.sys.arg(mut tr, "a-z")
+    std.sys.arg(mut tr, "A-Z")
+    let child = std.sys.spawn_stdin(tr) catch {
+        e => { std.sys.Stdio.eprintln("stage2 spawn failed: ${e}"); return 127 }
+    }
+    let werr: Option<std.sys.IoError> = try {
+        child.write_all(o1.stdout)?
+        Option.None
+    } catch { e => Option.Some(e) }
+    if werr is Option.Some(_) {
+        child.abort()
+        return 1
+    }
+    let o2 = child.close() catch {
+        e => { std.sys.Stdio.eprintln("stage2 close failed: ${e}"); return 1 }
+    }
+    emit("pump result:\n${o2.stdout}")
+    match o2.status {
+        std.sys.Exit.Code { code } => {
+            emit("stage2 exit=$code")
+            code
+        }
+        std.sys.Exit.Signal { number } => { emit("signal=$number"); 130u8 }
+        std.sys.Exit.Unknown => 1u8
+    }
+}

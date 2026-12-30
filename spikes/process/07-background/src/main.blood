@@ -1,0 +1,77 @@
+/// Extra pattern 2: background job (`cmd &`) minimal mechanics.
+///
+/// The low-level spawn_attrs call returns the child pid without waiting, so
+/// the shell can record it for `$!` and continue. Reaping uses waitpid
+/// WNOHANG (std.sys.WNOHANG == 1): 0 means still running, the pid means
+/// exited. A real shell keeps a job table and reaps at suitable points; this
+/// spike shows the exact primitives.
+namespace background
+
+fn emit(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch { _ => () }
+}
+
+fn run_bg() -> u8 needs { std.sys.ProcSys, std.os.Libc, std.sys.Stdio, std.sys.Process } fails { std.os.Errno } {
+    emit("shell pid ($$) = ${std.sys.Process.pid()}")
+
+    let actions: std.sys.SpawnActions = std.sys.SpawnActions { words: [0; 12] }
+    let init_rc = std.sys.ProcSys.actions_init(mut actions)
+    if init_rc != 0 {
+        emit("actions_init failed $init_rc")
+        return 1
+    }
+    // Detached-ish background child: all standard streams on /dev/null.
+    let _ = std.sys.ProcSys.actions_open(mut actions, 0, "/dev/null", std.os.O_RDONLY, 0u16)
+    let _ = std.sys.ProcSys.actions_open(mut actions, 1, "/dev/null", std.os.O_WRONLY, 0u16)
+    let _ = std.sys.ProcSys.actions_open(mut actions, 2, "/dev/null", std.os.O_WRONLY, 0u16)
+
+    let argv: Vec<str> = Vec.new()
+    argv.push("/bin/sleep")
+    argv.push("0.3")
+    let envp: Vec<str> = Vec.new()
+    envp.push("PATH=/usr/bin:/bin")
+
+    let pid: std.sys.SpawnPid = std.sys.SpawnPid { value: 0 }
+    let rc: i32 = try {
+        std.sys.ProcSys.spawn_attrs(
+            mut pid, "/bin/sleep", Option.Some(actions), Option.None, argv, envp,
+        )?
+    } catch {
+        std.os.Errno { code } => code
+    }
+    if rc != 0 {
+        emit("spawn failed errno=$rc")
+        return 1
+    }
+    let bg_pid = pid.value
+    emit("launched background pid=$bg_pid (stored as last-bg pid for the bang special parameter)")
+
+    // First non-blocking probe: sleep 0.3 is almost certainly still running.
+    let st: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    let wr = std.sys.ProcSys.wait(bg_pid, mut st, std.sys.WNOHANG)?
+    if wr == 0 {
+        emit("WNOHANG: child still running (wr=0)")
+    } else {
+        emit("WNOHANG: child already exited wr=$wr")
+    }
+
+    // Blocking reap (a real shell does this later, e.g. before the next prompt
+    // or via SIGCHLD); options=0 blocks until exit.
+    let st2: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    let _ = std.sys.ProcSys.wait(bg_pid, mut st2, 0)?
+    let exit = std.sys.wait_exit(st2.value)
+    emit("reaped background child: ${exit}")
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Process } {
+    let r: u8 = try {
+        provide { std.sys.ProcSys, std.os.Libc } { run_bg()? }
+    } catch {
+        std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("background errno=$code")
+            1u8
+        }
+    }
+    r
+}

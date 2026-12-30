@@ -1,0 +1,105 @@
+/// Spike (e): custom `extern service` FFI in an application package.
+///
+/// std 0.0.26 already exposes most process work through `std.sys.Process`,
+/// `std.sys.ProcSys` (posix_spawn/pipe/wait) and `std.sys.cwd()`. The one
+/// call a real shell `cd` builtin needs that has NO public wrapper is
+/// process-wide `chdir(2)`. This spike proves a package-local extern service
+/// binds it, and type-checks the rest of the fork/exec family declarations
+/// (shapes copied from std's own LinuxForkSys in
+/// std/sys/process/linux_chdir.blood).
+///
+/// App-package FFI rule (blood guide ffi): string parameters must be
+/// `std.ffi.CStr`, built from a runtime `str` with `CStr.from_str` inside a
+/// `provide { std.mem.Arena }` scope. std's own services may use bare `str`;
+/// application extern services may not.
+namespace spike_ffi
+
+/// Opaque pointer-sized argument for execve's argv/envp arrays.
+@derive(Copy)
+@repr(transparent)
+struct FPtr {
+    priv addr: u64,
+}
+
+/// Minimal process/posix declarations. Symbols are allow-listed in
+/// package.blood `ffi.symbols`; libc is linked by the default toolchain.
+extern service ZshFfi {
+    fn chdir(path: std.ffi.CStr) -> i32 fails { std.os.Errno } = "chdir";
+    fn getuid() -> u32 = "getuid";
+    fn getpid() -> i32 = "getpid";
+    fn fork() -> i32 = "fork";
+    fn pipe(mut fds: std.sys.PipePair) -> i32 fails { std.os.Errno } = "pipe";
+    fn dup2(oldfd: i32, newfd: i32) -> i32 = "dup2";
+    fn close(fd: i32) -> i32 = "close";
+    fn waitpid(pid: i32, mut status: std.sys.SpawnStatus, options: i32) -> i32 = "waitpid";
+    fn kill(pid: i32, sig: i32) -> i32 = "kill";
+    fn exit_now(code: i32) = "_exit";
+    fn execve(path: FPtr, argv: FPtr, envp: FPtr) -> i32 = "execve";
+}
+
+fn emit(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch { _ => () }
+}
+
+fn ffi_chdir(path: str)
+    needs { ZshFfi, std.mem.Arena }
+    fails { std.os.Errno, std.Malformed }
+{
+    let c = std.ffi.CStr.from_str(path)?
+    let _ = ZshFfi.chdir(c)?
+}
+
+fn run() -> u8
+    needs { std.sys.Stdio, std.sys.FsSys, ZshFfi, std.mem.Arena }
+    fails { std.sys.IoError, std.os.Errno, std.Malformed }
+{
+    let before = std.sys.cwd()?
+    emit("cwd before: $before")
+    emit("getuid=${ZshFfi.getuid()} getpid=${ZshFfi.getpid()} current_pid=${std.os.current_pid()}")
+
+    // chdir to /tmp through our own binding.
+    ffi_chdir("/tmp")?
+    let after = std.sys.cwd()?
+    emit("cwd after chdir: $after")
+    if after != "/tmp" {
+        emit("CHDIR MISMATCH")
+        return 1
+    }
+
+    // Exercise the custom pipe/dup2 declarations too (no child): create a
+    // pipe, dup the read end onto a high fd, then close everything.
+    let pair: std.sys.PipePair = std.sys.PipePair { read: -1, write: -1 }
+    ZshFfi.pipe(mut pair)?
+    let dup_rc = ZshFfi.dup2(pair.read, 42)
+    emit("pipe fds=${pair.read},${pair.write} dup2->42 rc=$dup_rc")
+    let _ = ZshFfi.close(42)
+    let _ = ZshFfi.close(pair.read)
+    let _ = ZshFfi.close(pair.write)
+
+    // Restore the original directory.
+    ffi_chdir(before)?
+    emit("FFI OK")
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let result: u8 = try {
+        provide { ZshFfi, std.sys.FsSys, std.mem.Arena } {
+            run()?
+        }
+    } catch {
+        std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("ffi errno=$code")
+            1u8
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("cwd I/O error")
+            1u8
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("CStr conversion found an embedded NUL")
+            1u8
+        }
+    }
+    result
+}

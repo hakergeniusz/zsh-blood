@@ -1,0 +1,7 @@
+Package {
+    name: "spike_ffi"
+    entry: "spike_ffi.main"
+    toolchain: "0.0.26"
+    caps: [.Process, .Fs, .Stdio]
+    ffi: Ffi { symbols: ["chdir", "getpid", "getuid", "fork", "pipe", "dup2", "waitpid", "_exit", "kill", "execve", "close"] }
+}

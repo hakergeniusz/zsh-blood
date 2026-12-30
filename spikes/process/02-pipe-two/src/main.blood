@@ -1,0 +1,139 @@
+/// Spike (b): a real two-process pipeline with the public low-level API.
+///
+///   /bin/echo "hello-pipe" | /usr/bin/tr a-z A-Z > spike4-pipe.txt
+///
+/// Mechanism (all types/services are `pub` in std 0.0.26):
+/// - `std.sys.ProcSys.pipe2` makes the pipe with O_CLOEXEC, so the original
+///   pipe fds close on exec while the dup2'd stdio fds survive.
+/// - `SpawnActions` + `actions_dup`/`actions_open` wire fd 0/1/2 in each child.
+/// - `ProcSys.spawn_attrs` is `posix_spawnp`; argv[0] is the program name.
+/// - `ProcSys.wait` + `std.sys.wait_exit` decode the wait status.
+///
+/// This is the Linux path (pipe2 is Linux-only in std). macOS would use
+/// plain `pipe` plus a custom `posix_spawn_file_actions_addclose` binding.
+namespace spike_pipe
+
+const OUT: str = "spike4-pipe.txt"
+
+fn emit(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$line\n") catch { _ => () }
+}
+
+fn check_rc(rc: i32, what: str) needs { std.sys.Stdio } fails { std.os.Errno } {
+    if rc != 0 {
+        std.sys.Stdio.eprintln("$what failed errno=$rc")
+        fail std.os.Errno { code: rc }
+    }
+}
+
+fn run_pipeline() -> u8
+    needs { std.sys.ProcSys, std.os.Libc, std.sys.Fs, std.sys.Stdio }
+    fails { std.os.Errno, std.sys.IoError, std.Malformed }
+{
+    // One pipe, close-on-exec on its raw ends.
+    let pair: std.sys.PipePair = std.sys.PipePair { read: -1, write: -1 }
+    std.sys.ProcSys.pipe2(mut pair, std.os.O_CLOEXEC)?
+
+    let envp: Vec<str> = Vec.new()
+    envp.push("PATH=/usr/bin:/bin")
+    envp.push("LC_ALL=C")
+
+    // ---- Producer: /bin/echo hello-pipe, stdout -> pipe write end ----
+    let a1: std.sys.SpawnActions = std.sys.SpawnActions { words: [0; 12] }
+    check_rc(std.sys.ProcSys.actions_init(mut a1), "actions_init1")?
+    check_rc(
+        std.sys.ProcSys.actions_open(mut a1, 0, "/dev/null", std.os.O_RDONLY, 0u16),
+        "open null stdin1",
+    )?
+    check_rc(std.sys.ProcSys.actions_dup(mut a1, pair.write, 1), "dup w->1")?
+
+    let argv1: Vec<str> = Vec.new()
+    argv1.push("/bin/echo")
+    argv1.push("hello-pipe")
+    let pid1: std.sys.SpawnPid = std.sys.SpawnPid { value: 0 }
+    let rc1: i32 = try {
+        std.sys.ProcSys.spawn_attrs(
+            mut pid1, "/bin/echo", Option.Some(a1), Option.None, argv1, envp,
+        )?
+    } catch {
+        std.os.Errno { code } => code
+    }
+    check_rc(rc1, "spawn echo")?
+
+    // ---- Consumer: tr a-z A-Z, stdin <- pipe read, stdout -> file ----
+    let a2: std.sys.SpawnActions = std.sys.SpawnActions { words: [0; 12] }
+    check_rc(std.sys.ProcSys.actions_init(mut a2), "actions_init2")?
+    check_rc(std.sys.ProcSys.actions_dup(mut a2, pair.read, 0), "dup r->0")?
+    check_rc(
+        std.sys.ProcSys.actions_open(
+            mut a2, 1, OUT,
+            std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC, 0o644u16,
+        ),
+        "open out file",
+    )?
+    check_rc(
+        std.sys.ProcSys.actions_open(mut a2, 2, "/dev/null", std.os.O_WRONLY, 0u16),
+        "open null stderr",
+    )?
+
+    let argv2: Vec<str> = Vec.new()
+    argv2.push("/usr/bin/tr")
+    argv2.push("a-z")
+    argv2.push("A-Z")
+    let pid2: std.sys.SpawnPid = std.sys.SpawnPid { value: 0 }
+    let rc2: i32 = try {
+        std.sys.ProcSys.spawn_attrs(
+            mut pid2, "/usr/bin/tr", Option.Some(a2), Option.None, argv2, envp,
+        )?
+    } catch {
+        std.os.Errno { code } => code
+    }
+    check_rc(rc2, "spawn tr")?
+
+    // Parent drops its copies so the pipe has the right writer/readers.
+    std.sys.close_raw(pair.read)
+    std.sys.close_raw(pair.write)
+
+    // Reap both. Wait for the consumer first (the pipeline's last stage).
+    let st2: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    let _ = std.sys.ProcSys.wait(pid2.value, mut st2, 0)?
+    let st1: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    let _ = std.sys.ProcSys.wait(pid1.value, mut st1, 0)?
+
+    let e2 = std.sys.wait_exit(st2.value)
+    let e1 = std.sys.wait_exit(st1.value)
+    emit("producer status: ${e1}")
+    emit("consumer status: ${e2}")
+
+    let contents = std.sys.Fs.read_text(OUT)?
+    emit("pipeline file contents: ${contents.trim()}")
+    if contents.trim() == "HELLO-PIPE" {
+        emit("PIPELINE OK")
+        0
+    } else {
+        emit("PIPELINE MISMATCH")
+        1
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let result: u8 = try {
+        provide { std.sys.ProcSys, std.os.Libc } {
+            run_pipeline()?
+        }
+    } catch {
+        std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("pipeline errno=$code")
+            1u8
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("pipeline I/O error")
+            1u8
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("pipeline output not UTF-8")
+            1u8
+        }
+    }
+    result
+}

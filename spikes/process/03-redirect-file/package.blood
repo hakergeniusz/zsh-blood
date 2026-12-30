@@ -1,0 +1,6 @@
+Package {
+    name: "spike_redirect"
+    entry: "spike_redirect.main"
+    toolchain: "0.0.26"
+    caps: [.Process, .Fs, .Stdio]
+}

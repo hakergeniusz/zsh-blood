@@ -1,0 +1,7 @@
+Package {
+    name: "spike_pipe"
+    entry: "spike_pipe.main"
+    toolchain: "0.0.26"
+    caps: [.Process, .Fs, .Stdio]
+    ffi: Ffi { symbols: [] }
+}

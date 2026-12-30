@@ -1,0 +1,6 @@
+Package {
+    name: "spike_pump"
+    entry: "pump.main"
+    toolchain: "0.0.26"
+    caps: [.Process, .Stdio]
+}

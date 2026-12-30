@@ -1,0 +1,6 @@
+Package {
+    name: "spike_stdin"
+    entry: "spike_stdin.main"
+    toolchain: "0.0.26"
+    caps: [.Process, .Stdio]
+}
