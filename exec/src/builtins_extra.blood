@@ -914,18 +914,18 @@ fn char_str(ch: u8) -> str {
     b.into_str_lossy()
 }
 
-fn is_ident_start(c: u8) -> bool {
+fn be_is_ident_start(c: u8) -> bool {
     (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
 }
 
 fn is_ident_char(c: u8) -> bool {
-    is_ident_start(c) || (c >= 48 && c <= 57)
+    be_is_ident_start(c) || (c >= 48 && c <= 57)
 }
 
 /// True for a shell identifier `[A-Za-z_][A-Za-z0-9_]*`.
 pub fn valid_identifier(name: str) -> bool {
     let b = std.bytes.of_str(name)
-    if b.len() == 0 || !is_ident_start(b[0]) {
+    if b.len() == 0 || !be_is_ident_start(b[0]) {
         return false
     }
     let i: u64 = 1
