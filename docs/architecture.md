@@ -1,19 +1,33 @@
 # Architecture and shared interfaces
 
-v0.1 is one Blood package (`zshblood`) with separate source files per area so
-agents can work in parallel. All files use `namespace zshblood` unless noted.
-The CLI entry is `src/main.blood` -> `pub fn main() -> u8`.
+v0.1 is a Blood workspace with package boundaries so agents can work in
+parallel:
+
+- `core/` (`namespace core`): shared AST (`src/ast.blood`) and shell state
+  (`src/env.blood`: `Variable`, `Env`).
+- `syntax/` (`namespace syntax`): lexer/parser (`src/lexer.blood`,
+  `src/parser.blood`), depends on `core`.
+- `expand/` (`namespace expand`): expansion and arithmetic
+  (`src/expand.blood`, `src/arith.blood`), depends on `core` + `syntax`.
+- `exec/` (`namespace exec`): execution engine and builtins
+  (`src/exec.blood`, `src/builtins.blood`), depends on `core` + `syntax` +
+  `expand`.
+- `app/` (`namespace app`): CLI entry `pub fn main() -> u8` in
+  `src/main.blood`, depends on all packages.
+
+The CLI entry is `app/src/main.blood`.
 
 ## Data flow
 
-1. `src/lexer.blood`: source bytes/str -> `Vec<Token>`.
-2. `src/parser.blood`: tokens -> `Script` / `Command` AST in `src/ast.blood`.
-3. `src/expand.blood` + `src/arith.blood`: expand `Word`/assignments using the
-   shell `Env`/variable store into argv strings and plain values.
-4. `src/exec.blood`: evaluate AST: pipelines, redirections, external
-   commands (via std.sys process APIs or libc spawn), builtins, control flow.
-5. `src/builtins.blood`: builtin implementations operating on `Env`/state.
-6. `src/env.blood`: variables, positional parameters, options, functions.
+1. `syntax/src/lexer.blood`: source bytes/str -> `Vec<core.Token>`.
+2. `syntax/src/parser.blood`: tokens -> `core.Script` / `core.Command` AST in
+   `core/src/ast.blood`.
+3. `expand/src/expand.blood` + `expand/src/arith.blood`: expand `core.Word`
+   and assignments using `core.Env` into argv strings and plain values.
+4. `exec/src/exec.blood`: evaluate AST: pipelines, redirections, external
+   commands, builtins, control flow.
+5. `exec/src/builtins.blood`: builtin implementations operating on `Env`.
+6. `core/src/env.blood`: variables, positional parameters, options, functions.
 
 ## AST sketch (owned by syntax agent; keep names stable)
 

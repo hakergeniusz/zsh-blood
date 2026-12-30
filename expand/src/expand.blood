@@ -1,0 +1,7 @@
+/// Word expansion (quotes, parameters, command substitution, brace, glob).
+namespace expand
+
+pub fn expand_word(env: core.Env, w: core.Word) -> Vec<str> fails { core.ParseError } {
+    let _ = env
+    fail core.ParseError { message: "expansion not implemented", line: 0 }
+}

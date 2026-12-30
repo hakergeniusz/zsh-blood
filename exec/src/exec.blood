@@ -1,0 +1,8 @@
+/// AST execution engine: pipelines, redirections, commands, control flow.
+namespace exec
+
+pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let _ = env
+    let _ = script
+    2
+}

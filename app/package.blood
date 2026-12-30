@@ -1,0 +1,6 @@
+Package {
+    name: "app"
+    entry: "app.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [Dep { name: "core" }, Dep { name: "syntax" }, Dep { name: "expand" }, Dep { name: "exec" }]
+}

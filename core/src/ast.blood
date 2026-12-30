@@ -1,5 +1,5 @@
 /// Shared AST and token types for zsh-blood.
-namespace zshblood
+namespace core
 
 @derive(Copy, Eq, Show)
 pub enum TokenKind {

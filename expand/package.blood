@@ -1,0 +1,5 @@
+Package {
+    name: "expand"
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "syntax" }]
+}

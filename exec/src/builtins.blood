@@ -1,0 +1,12 @@
+/// Builtin commands (`echo`, `print`, `cd`, `set`, `test`, ...).
+namespace exec
+
+pub fn is_builtin(name: str) -> bool {
+    name == ":" || name == "true" || name == "false" || name == "echo" ||
+        name == "print" || name == "cd" || name == "pwd" || name == "set" ||
+        name == "unset" || name == "export" || name == "typeset" ||
+        name == "local" || name == "test" || name == "[" || name == "[[" ||
+        name == "shift" || name == "eval" || name == "." || name == "source" ||
+        name == "exit" || name == "return" || name == "builtin" ||
+        name == "command"
+}

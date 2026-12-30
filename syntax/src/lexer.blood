@@ -1,0 +1,8 @@
+/// Lexer for the zsh-blood core language subset.
+namespace syntax
+
+/// Lex `src` into tokens. The syntax agent owns the full implementation.
+pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
+    if src.len() == 0 { return [] }
+    [core.Token { kind: .Eof, text: "", line: 1 }]
+}

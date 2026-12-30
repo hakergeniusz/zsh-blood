@@ -44,12 +44,15 @@ the bounded non-interactive slice in `PLAN.md`, not full zsh parity.
 
 ## File ownership for parallel work
 
+Packages live under `core/`, `syntax/`, `expand/`, `exec/`, `app/` (see
+`docs/architecture.md`).
+
 - `tools/`, `tests/corpus/`, `docs/parity.md`: oracle/test agent.
-- `src/lexer.blood`, `src/parser.blood`, `src/ast.blood`: syntax agent.
-- `src/expand.blood`, `src/arith.blood`: expansion agent.
-- `src/exec.blood`, `src/builtins.blood`, `src/env.blood`: execution agent.
-- `src/main.blood`, `docs/architecture.md`, `package.blood`, `workspace.blood`:
-  integrator only unless assigned.
+- `syntax/src/*` (`lexer.blood`, `parser.blood`): syntax agent.
+- `expand/src/*` (`expand.blood`, `arith.blood`): expansion agent.
+- `exec/src/*` (`exec.blood`, `builtins.blood`): execution agent.
+- `core/src/*`, `app/src/*`, `docs/architecture.md`, `package.blood`,
+  `workspace.blood`: integrator only unless assigned.
 
 Coordinate shared types through `docs/architecture.md` and `src/ast.blood`;
 if you must change a shared signature, update the doc and note it in your

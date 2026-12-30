@@ -1,17 +1,22 @@
 /// Command-line entry point for zsh-blood.
-namespace zshblood
+namespace app
 
 const VERSION: str = "zsh-blood 0.1.0"
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() > 0 && (args[0] == "--version" || args[0] == "-version") {
         std.sys.Stdio.write_out("$VERSION\n") catch { _ => return 1 }
         return 0
     }
     if args.len() > 1 && args[0] == "-c" {
-        std.sys.Stdio.eprintln("zsh-blood: -c execution not implemented yet")
-        return 2
+        let src = args[1]
+        let script = syntax.parse(src) catch { e => {
+            std.sys.Stdio.eprintln("zsh-blood: ${e.message}")
+            return 1
+        } }
+        let env = core.Env.new()
+        return exec.run_script(env, script).to_u8()
     }
     std.sys.Stdio.eprintln("zsh-blood: execution not implemented yet")
     2

@@ -1,0 +1,7 @@
+/// Parser from tokens to the shared AST.
+namespace syntax
+
+pub fn parse(src: str) -> core.Script fails { core.ParseError } {
+    let _tokens = lex(src)?
+    core.Script { commands: [] }
+}

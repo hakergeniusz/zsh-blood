@@ -1,7 +1,0 @@
-/// zsh-blood: a bounded zsh 5.9.3-compatible shell in Blood.
-Package {
-    name: "zshblood"
-    src: "src"
-    entry: "zshblood.main"
-    caps: [.Env, .Fs, .Process, .Stdio]
-}

@@ -1,0 +1,7 @@
+/// Integer arithmetic evaluator for `$(( ))` and `(( ))`.
+namespace expand
+
+pub fn eval_arith(env: core.Env, expr: str) -> i64 fails { core.ParseError } {
+    let _ = env
+    fail core.ParseError { message: "arithmetic not implemented: $expr", line: 0 }
+}

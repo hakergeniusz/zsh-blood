@@ -17,7 +17,7 @@ test oracle. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
 export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
 export BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache
 blood check
-blood build zshblood --release -o out/zsh-blood
+blood build app.main --release -o out/zsh-blood
 python3 tools/oracle.py --shell out/zsh-blood --quick
 ```
 
