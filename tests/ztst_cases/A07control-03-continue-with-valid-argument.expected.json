@@ -1,0 +1,48 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A07control-03-continue-with-valid-argument",
+  "script": "A07control-03-continue-with-valid-argument.sh",
+  "source": {
+    "file": "A07control.ztst",
+    "block": 3,
+    "status_line": 42,
+    "code_start_line": 33
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "continue with valid argument",
+    "stdout": [
+      "outer 0",
+      "inner 0",
+      "inner 1",
+      "inner 2",
+      "inner 3",
+      "outer end",
+      "outer 1",
+      "inner 0",
+      "outer 2",
+      "inner 0",
+      "inner 1",
+      "inner 2",
+      "inner 3",
+      "outer end",
+      "outer 3",
+      "inner 0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "outer 0\ninner 0\ninner 1\ninner 2\ninner 3\nouter end\nouter 1\ninner 0\nouter 2\ninner 0\ninner 1\ninner 2\ninner 3\nouter end\nouter 3\ninner 0\n",
+    "stderr": "",
+    "stdout_b64": "b3V0ZXIgMAppbm5lciAwCmlubmVyIDEKaW5uZXIgMgppbm5lciAzCm91dGVyIGVuZApvdXRlciAxCmlubmVyIDAKb3V0ZXIgMgppbm5lciAwCmlubmVyIDEKaW5uZXIgMgppbm5lciAzCm91dGVyIGVuZApvdXRlciAzCmlubmVyIDAK",
+    "stderr_b64": ""
+  }
+}

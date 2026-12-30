@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-78-clobber-empty",
+  "script": "A04redirect-78-clobber-empty.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 78,
+    "status_line": 720,
+    "code_start_line": 711
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "CLOBBER_EMPTY",
+    "stdout": [
+      "Works",
+      "Works"
+    ],
+    "stderr": [
+      "(eval):6: file exists: foo"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Works\nWorks\n",
+    "stderr": "(eval):6: file exists: foo\n",
+    "stdout_b64": "V29ya3MKV29ya3MK",
+    "stderr_b64": "KGV2YWwpOjY6IGZpbGUgZXhpc3RzOiBmb28K"
+  }
+}

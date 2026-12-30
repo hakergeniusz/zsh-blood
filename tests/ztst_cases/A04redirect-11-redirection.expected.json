@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-11-redirection",
+  "script": "A04redirect-11-redirection.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 11,
+    "status_line": 75,
+    "code_start_line": 74
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "'<<<' redirection",
+    "stdout": [
+      "This is a line with a bar in it"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "This is a line with a bar in it\n",
+    "stderr": "",
+    "stdout_b64": "VGhpcyBpcyBhIGxpbmUgd2l0aCBhIGJhciBpbiBpdAo=",
+    "stderr_b64": ""
+  }
+}

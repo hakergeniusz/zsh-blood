@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-62-attempt-to-add-to-slice-of-float-variable",
+  "script": "A06assign-62-attempt-to-add-to-slice-of-float-variable.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 62,
+    "status_line": 439,
+    "code_start_line": 437
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "attempt to add to slice of float variable",
+    "stdout": [],
+    "stderr": [
+      "(eval):2: attempt to add to slice of a numeric variable"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):2: attempt to add to slice of a numeric variable\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjI6IGF0dGVtcHQgdG8gYWRkIHRvIHNsaWNlIG9mIGEgbnVtZXJpYyB2YXJpYWJsZQo="
+  }
+}

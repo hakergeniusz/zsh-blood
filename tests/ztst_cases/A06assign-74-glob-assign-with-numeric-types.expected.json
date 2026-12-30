@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-74-glob-assign-with-numeric-types",
+  "script": "A06assign-74-glob-assign-with-numeric-types.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 74,
+    "status_line": 539,
+    "code_start_line": 531
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "GLOB_ASSIGN with numeric types",
+    "stdout": [
+      "typeset -i i=0",
+      "typeset -a n=( tmpfile1 tmpfile2 )",
+      "typeset x=tmpfile2",
+      "typeset -E f=4.000000000e+00"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -i i=0\ntypeset -a n=( tmpfile1 tmpfile2 )\ntypeset x=tmpfile2\ntypeset -E f=4.000000000e+00\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtaSBpPTAKdHlwZXNldCAtYSBuPSggdG1wZmlsZTEgdG1wZmlsZTIgKQp0eXBlc2V0IHg9dG1wZmlsZTIKdHlwZXNldCAtRSBmPTQuMDAwMDAwMDAwZSswMAo=",
+    "stderr_b64": ""
+  }
+}

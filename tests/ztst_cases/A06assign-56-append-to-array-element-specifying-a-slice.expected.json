@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-56-append-to-array-element-specifying-a-slice",
+  "script": "A06assign-56-append-to-array-element-specifying-a-slice.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 56,
+    "status_line": 402,
+    "code_start_line": 399
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "append to array element, specifying a slice",
+    "stdout": [
+      "a b c doom"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a b c doom\n",
+    "stderr": "",
+    "stdout_b64": "YSBiIGMgZG9vbQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A07control-01-passing-of-return-values-back-through-func",
+  "script": "A07control-01-passing-of-return-values-back-through-func.sh",
+  "source": {
+    "file": "A07control.ztst",
+    "block": 1,
+    "status_line": 16,
+    "code_start_line": 5
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Passing of return values back through functions",
+    "stdout": [
+      "start -1",
+      "-1",
+      "start 0",
+      "0",
+      "start 1",
+      "1",
+      "start 255",
+      "255"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "start -1\n-1\nstart 0\n0\nstart 1\n1\nstart 255\n255\n",
+    "stderr": "",
+    "stdout_b64": "c3RhcnQgLTEKLTEKc3RhcnQgMAowCnN0YXJ0IDEKMQpzdGFydCAyNTUKMjU1Cg==",
+    "stderr_b64": ""
+  }
+}

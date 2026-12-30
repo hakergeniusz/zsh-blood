@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-49-error-closing-file-descriptor-using-readon",
+  "script": "A04redirect-49-error-closing-file-descriptor-using-readon.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 49,
+    "status_line": 436,
+    "code_start_line": 432
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Error closing file descriptor using readonly variable",
+    "stdout": [],
+    "stderr": [
+      "(eval):4: can't close file descriptor from readonly parameter myfd"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):4: can't close file descriptor from readonly parameter myfd\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjQ6IGNhbid0IGNsb3NlIGZpbGUgZGVzY3JpcHRvciBmcm9tIHJlYWRvbmx5IHBhcmFtZXRlciBteWZkCg=="
+  }
+}

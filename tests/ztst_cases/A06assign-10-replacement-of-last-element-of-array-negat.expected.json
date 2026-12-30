@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-10-replacement-of-last-element-of-array-negat",
+  "script": "A06assign-10-replacement-of-last-element-of-array-negat.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 10,
+    "status_line": 72,
+    "code_start_line": 69
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Replacement of last element of array, negative indices",
+    "stdout": [
+      "1 2 3 4 42"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 2 3 4 42\n",
+    "stderr": "",
+    "stdout_b64": "MSAyIDMgNCA0Mgo=",
+    "stderr_b64": ""
+  }
+}

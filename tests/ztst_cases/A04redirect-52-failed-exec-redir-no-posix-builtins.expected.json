@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-52-failed-exec-redir-no-posix-builtins",
+  "script": "A04redirect-52-failed-exec-redir-no-posix-builtins.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 52,
+    "status_line": 467,
+    "code_start_line": 465
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "failed exec redir, no POSIX_BUILTINS",
+    "stdout": [
+      "output"
+    ],
+    "stderr": [
+      "zsh:1: no such file or directory: ./nonexistent/nonexistent"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "output\n",
+    "stderr": "zsh:1: no such file or directory: ./nonexistent/nonexistent\n",
+    "stdout_b64": "b3V0cHV0Cg==",
+    "stderr_b64": "enNoOjE6IG5vIHN1Y2ggZmlsZSBvciBkaXJlY3Rvcnk6IC4vbm9uZXhpc3RlbnQvbm9uZXhpc3RlbnQK"
+  }
+}

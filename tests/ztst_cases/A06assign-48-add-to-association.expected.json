@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-48-add-to-association",
+  "script": "A06assign-48-add-to-association.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 48,
+    "status_line": 348,
+    "code_start_line": 344
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "add to association",
+    "stdout": [
+      "1",
+      "2",
+      "3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1\n2\n3\n",
+    "stderr": "",
+    "stdout_b64": "MQoyCjMK",
+    "stderr_b64": ""
+  }
+}

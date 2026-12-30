@@ -1,0 +1,50 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-16-line-continuation-in-here-document-with-un",
+  "script": "A04redirect-16-line-continuation-in-here-document-with-un.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 16,
+    "status_line": 158,
+    "code_start_line": 140
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Line continuation in here-document with unquoted delimiter",
+    "stdout": [
+      "First line",
+      "bar\tbar",
+      "some\tstuff",
+      "to  test",
+      "tab\\stripping",
+      "Last line",
+      "First line",
+      "bar\tbar",
+      "some\tstuff",
+      "to  test",
+      "tab\\stripping",
+      "Last line",
+      "First line",
+      "bar\tbar",
+      "some\tstuff",
+      "to  test",
+      "tab\\stripping",
+      "Last line"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "First line\nbar\tbar\nsome\tstuff\nto  test\ntab\\stripping\nLast line\nFirst line\nbar\tbar\nsome\tstuff\nto  test\ntab\\stripping\nLast line\nFirst line\nbar\tbar\nsome\tstuff\nto  test\ntab\\stripping\nLast line\n",
+    "stderr": "",
+    "stdout_b64": "Rmlyc3QgbGluZQpiYXIJYmFyCnNvbWUJc3R1ZmYKdG8gIHRlc3QKdGFiXHN0cmlwcGluZwpMYXN0IGxpbmUKRmlyc3QgbGluZQpiYXIJYmFyCnNvbWUJc3R1ZmYKdG8gIHRlc3QKdGFiXHN0cmlwcGluZwpMYXN0IGxpbmUKRmlyc3QgbGluZQpiYXIJYmFyCnNvbWUJc3R1ZmYKdG8gIHRlc3QKdGFiXHN0cmlwcGluZwpMYXN0IGxpbmUK",
+    "stderr_b64": ""
+  }
+}

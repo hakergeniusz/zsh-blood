@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-21-redirection-with-fd-in-variable-error-mess",
+  "script": "A04redirect-21-redirection-with-fd-in-variable-error-mess.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 21,
+    "status_line": 225,
+    "code_start_line": 221
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "'<&-' redirection with fd in variable (error message on failure)",
+    "stdout": [],
+    "stderr": [
+      "About to close a second time",
+      "\\(eval\\):*: failed to close file descriptor *"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": true
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "About to close a second time\n(eval):4: failed to close file descriptor 11: bad file descriptor\n",
+    "stdout_b64": "",
+    "stderr_b64": "QWJvdXQgdG8gY2xvc2UgYSBzZWNvbmQgdGltZQooZXZhbCk6NDogZmFpbGVkIHRvIGNsb3NlIGZpbGUgZGVzY3JpcHRvciAxMTogYmFkIGZpbGUgZGVzY3JpcHRvcgo="
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A07control-14-status-from-expansion-not-propagated-after",
+  "script": "A07control-14-status-from-expansion-not-propagated-after.sh",
+  "source": {
+    "file": "A07control.ztst",
+    "block": 14,
+    "status_line": 147,
+    "code_start_line": 143
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Status from expansion not propagated after unexecuted for loop",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

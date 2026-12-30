@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-55-append-to-array-element-with-negative-inde",
+  "script": "A06assign-55-append-to-array-element-with-negative-inde.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 55,
+    "status_line": 396,
+    "code_start_line": 393
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "append to array element with negative index",
+    "stdout": [
+      "a b cool d"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a b cool d\n",
+    "stderr": "",
+    "stdout_b64": "YSBiIGNvb2wgZAo=",
+    "stderr_b64": ""
+  }
+}

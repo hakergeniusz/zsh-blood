@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-22-regression-test-for-off-by-one-in-varid-ch",
+  "script": "A04redirect-22-regression-test-for-off-by-one-in-varid-ch.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 22,
+    "status_line": 231,
+    "code_start_line": 229
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test for off-by-one in varid check",
+    "stdout": [
+      "fn-varid () {",
+      "  print {?} <<0",
+      "0",
+      "}",
+      "{?}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "fn-varid () {\n  print {?} <<0\n0\n}\n{?}\n",
+    "stderr": "",
+    "stdout_b64": "Zm4tdmFyaWQgKCkgewogIHByaW50IHs/fSA8PDAKMAp9Cns/fQo=",
+    "stderr_b64": ""
+  }
+}

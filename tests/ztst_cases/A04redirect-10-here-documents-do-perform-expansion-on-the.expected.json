@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-10-here-documents-do-perform-expansion-on-the",
+  "script": "A04redirect-10-here-documents-do-perform-expansion-on-the.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 10,
+    "status_line": 71,
+    "code_start_line": 67
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Here-documents do perform $'...' expansion on the initial word",
+    "stdout": [
+      "This message is unfathomable."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "This message is unfathomable.\n",
+    "stderr": "",
+    "stdout_b64": "VGhpcyBtZXNzYWdlIGlzIHVuZmF0aG9tYWJsZS4K",
+    "stderr_b64": ""
+  }
+}

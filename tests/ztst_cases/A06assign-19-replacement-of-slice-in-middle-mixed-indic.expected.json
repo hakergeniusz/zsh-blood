@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-19-replacement-of-slice-in-middle-mixed-indic",
+  "script": "A06assign-19-replacement-of-slice-in-middle-mixed-indic.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 19,
+    "status_line": 132,
+    "code_start_line": 127
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Replacement of slice in middle, mixed indices",
+    "stdout": [
+      "1 2 42 43 44 5",
+      "1 2 42 100 99 5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 2 42 43 44 5\n1 2 42 100 99 5\n",
+    "stderr": "",
+    "stdout_b64": "MSAyIDQyIDQzIDQ0IDUKMSAyIDQyIDEwMCA5OSA1Cg==",
+    "stderr_b64": ""
+  }
+}

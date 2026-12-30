@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-22-append-to-2-element-array-by-range",
+  "script": "A06assign-22-append-to-2-element-array-by-range.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 22,
+    "status_line": 158,
+    "code_start_line": 154
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Append to 2-element array by range",
+    "stdout": [
+      "a b 1 2 3",
+      "a b '' '' 1 2 3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a b 1 2 3\na b '' '' 1 2 3\n",
+    "stderr": "",
+    "stdout_b64": "YSBiIDEgMiAzCmEgYiAnJyAnJyAxIDIgMwo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-14-re-evaluation-of-function-output-with-here",
+  "script": "A04redirect-14-re-evaluation-of-function-output-with-here.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 14,
+    "status_line": 125,
+    "code_start_line": 113
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Re-evaluation of function output with here document, quoted",
+    "stdout": [
+      "First line",
+      "    $foo$foo met celeste  'but with extra'  \"stuff to test quoting\"\\",
+      "Last line",
+      "First line",
+      "    $foo$foo met celeste  'but with extra'  \"stuff to test quoting\"\\",
+      "Last line",
+      "First line",
+      "    $foo$foo met celeste  'but with extra'  \"stuff to test quoting\"\\",
+      "Last line"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "First line\n    $foo$foo met celeste  'but with extra'  \"stuff to test quoting\"\\\nLast line\nFirst line\n    $foo$foo met celeste  'but with extra'  \"stuff to test quoting\"\\\nLast line\nFirst line\n    $foo$foo met celeste  'but with extra'  \"stuff to test quoting\"\\\nLast line\n",
+    "stderr": "",
+    "stdout_b64": "Rmlyc3QgbGluZQogICAgJGZvbyRmb28gbWV0IGNlbGVzdGUgICdidXQgd2l0aCBleHRyYScgICJzdHVmZiB0byB0ZXN0IHF1b3RpbmciXApMYXN0IGxpbmUKRmlyc3QgbGluZQogICAgJGZvbyRmb28gbWV0IGNlbGVzdGUgICdidXQgd2l0aCBleHRyYScgICJzdHVmZiB0byB0ZXN0IHF1b3RpbmciXApMYXN0IGxpbmUKRmlyc3QgbGluZQogICAgJGZvbyRmb28gbWV0IGNlbGVzdGUgICdidXQgd2l0aCBleHRyYScgICJzdHVmZiB0byB0ZXN0IHF1b3RpbmciXApMYXN0IGxpbmUK",
+    "stderr_b64": ""
+  }
+}

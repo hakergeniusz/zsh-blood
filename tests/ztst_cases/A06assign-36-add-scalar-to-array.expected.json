@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-36-add-scalar-to-array",
+  "script": "A06assign-36-add-scalar-to-array.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 36,
+    "status_line": 259,
+    "code_start_line": 256
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "add scalar to array",
+    "stdout": [
+      "first",
+      "second",
+      "last"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "first\nsecond\nlast\n",
+    "stderr": "",
+    "stdout_b64": "Zmlyc3QKc2Vjb25kCmxhc3QK",
+    "stderr_b64": ""
+  }
+}

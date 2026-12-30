@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-46-add-array-to-float",
+  "script": "A06assign-46-add-array-to-float.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 46,
+    "status_line": 332,
+    "code_start_line": 329
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "add array to float",
+    "stdout": [
+      "2.5",
+      "3.5",
+      "4.5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "2.5\n3.5\n4.5\n",
+    "stderr": "",
+    "stdout_b64": "Mi41CjMuNQo0LjUK",
+    "stderr_b64": ""
+  }
+}

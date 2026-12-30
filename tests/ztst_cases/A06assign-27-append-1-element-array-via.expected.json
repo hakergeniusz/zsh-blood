@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-27-append-1-element-array-via",
+  "script": "A06assign-27-append-1-element-array-via.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 27,
+    "status_line": 198,
+    "code_start_line": 194
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Append 1-element array via +=",
+    "stdout": [
+      "a 1 2 3",
+      "a 1 2 3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a 1 2 3\na 1 2 3\n",
+    "stderr": "",
+    "stdout_b64": "YSAxIDIgMwphIDEgMiAzCg==",
+    "stderr_b64": ""
+  }
+}

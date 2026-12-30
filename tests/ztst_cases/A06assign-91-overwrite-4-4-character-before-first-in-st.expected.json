@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-91-overwrite-4-4-character-before-first-in-st",
+  "script": "A06assign-91-overwrite-4-4-character-before-first-in-st.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 91,
+    "status_line": 659,
+    "code_start_line": 656
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "overwrite [-4,-4] character (before first) in string",
+    "stdout": [
+      "xabc"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "xabc\n",
+    "stderr": "",
+    "stdout_b64": "eGFiYwo=",
+    "stderr_b64": ""
+  }
+}

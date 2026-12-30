@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-57-append-to-array-element-with-ksharrays-set",
+  "script": "A06assign-57-append-to-array-element-with-ksharrays-set.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 57,
+    "status_line": 410,
+    "code_start_line": 405
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "append to array element with ksharrays set",
+    "stdout": [
+      "a0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a0\n",
+    "stderr": "",
+    "stdout_b64": "YTAK",
+    "stderr_b64": ""
+  }
+}

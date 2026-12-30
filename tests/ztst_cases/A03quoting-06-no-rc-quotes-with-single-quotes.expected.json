@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A03quoting-06-no-rc-quotes-with-single-quotes",
+  "script": "A03quoting-06-no-rc-quotes-with-single-quotes.sh",
+  "source": {
+    "file": "A03quoting.ztst",
+    "block": 6,
+    "status_line": 38,
+    "code_start_line": 34
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "No RC_QUOTES with single quotes",
+    "stdout": [
+      ""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "\n",
+    "stderr": "",
+    "stdout_b64": "Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-66-text-output-of-function-with-redirections",
+  "script": "A04redirect-66-text-output-of-function-with-redirections.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 66,
+    "status_line": 576,
+    "code_start_line": 575
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "text output of function with redirections",
+    "stdout": [
+      "redirfn () {",
+      "\tlocal var",
+      "\tread var",
+      "\tprint I want to tell you about $var",
+      "\tprint Also, this might be an error >&2",
+      "} < input2 > output2 2>&1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "redirfn () {\n\tlocal var\n\tread var\n\tprint I want to tell you about $var\n\tprint Also, this might be an error >&2\n} < input2 > output2 2>&1\n",
+    "stderr": "",
+    "stdout_b64": "cmVkaXJmbiAoKSB7Cglsb2NhbCB2YXIKCXJlYWQgdmFyCglwcmludCBJIHdhbnQgdG8gdGVsbCB5b3UgYWJvdXQgJHZhcgoJcHJpbnQgQWxzbywgdGhpcyBtaWdodCBiZSBhbiBlcnJvciA+JjIKfSA8IGlucHV0MiA+IG91dHB1dDIgMj4mMQo=",
+    "stderr_b64": ""
+  }
+}

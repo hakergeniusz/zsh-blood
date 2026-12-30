@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-71-saving-and-restoring-of-exported-special-p",
+  "script": "A06assign-71-saving-and-restoring-of-exported-special-p.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 71,
+    "status_line": 491,
+    "code_start_line": 490
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "saving and restoring of exported special parameters",
+    "stdout": [
+      "hello",
+      "hello",
+      "hello",
+      "hello",
+      "hello",
+      "hello",
+      "hello",
+      "hello",
+      "hello",
+      "hello"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "hello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\nhello\n",
+    "stderr": "",
+    "stdout_b64": "aGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8KaGVsbG8K",
+    "stderr_b64": ""
+  }
+}

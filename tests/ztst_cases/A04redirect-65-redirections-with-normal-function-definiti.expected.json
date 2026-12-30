@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-65-redirections-with-normal-function-definiti",
+  "script": "A04redirect-65-redirections-with-normal-function-definiti.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 65,
+    "status_line": 570,
+    "code_start_line": 560
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "redirections with normal function definition",
+    "stdout": [
+      "No output until after this",
+      "I want to tell you about something I heard on the radio",
+      "Also, this might be an error"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "No output until after this\nI want to tell you about something I heard on the radio\nAlso, this might be an error\n",
+    "stderr": "",
+    "stdout_b64": "Tm8gb3V0cHV0IHVudGlsIGFmdGVyIHRoaXMKSSB3YW50IHRvIHRlbGwgeW91IGFib3V0IHNvbWV0aGluZyBJIGhlYXJkIG9uIHRoZSByYWRpbwpBbHNvLCB0aGlzIG1pZ2h0IGJlIGFuIGVycm9yCg==",
+    "stderr_b64": ""
+  }
+}

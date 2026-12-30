@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A03quoting-04-style-quotes-with-backslashed-backslashes",
+  "script": "A03quoting-04-style-quotes-with-backslashed-backslashes.sh",
+  "source": {
+    "file": "A03quoting.ztst",
+    "block": 4,
+    "status_line": 17,
+    "code_start_line": 16
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "$'-style quotes with backslashed backslashes",
+    "stdout": [
+      "'a \\' is 'a backslash' is 'a \\'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "'a \\' is 'a backslash' is 'a \\'\n",
+    "stderr": "",
+    "stdout_b64": "J2EgXCcgaXMgJ2EgYmFja3NsYXNoJyBpcyAnYSBcJwo=",
+    "stderr_b64": ""
+  }
+}

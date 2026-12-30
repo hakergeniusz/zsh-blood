@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A03quoting-11-extended-minimal-quoting-of-quotes-and-bac",
+  "script": "A03quoting-11-extended-minimal-quoting-of-quotes-and-bac.sh",
+  "source": {
+    "file": "A03quoting.ztst",
+    "block": 11,
+    "status_line": 84,
+    "code_start_line": 82
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Extended minimal quoting of quotes and backslashes",
+    "stdout": [
+      "$'one\\\\two\\n\\'buckle\\'\\tmy\\\\shoe\\n'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "$'one\\\\two\\n\\'buckle\\'\\tmy\\\\shoe\\n'\n",
+    "stderr": "",
+    "stdout_b64": "JCdvbmVcXHR3b1xuXCdidWNrbGVcJ1x0bXlcXHNob2VcbicK",
+    "stderr_b64": ""
+  }
+}

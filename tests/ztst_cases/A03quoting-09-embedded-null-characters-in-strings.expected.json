@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A03quoting-09-embedded-null-characters-in-strings",
+  "script": "A03quoting-09-embedded-null-characters-in-strings.sh",
+  "source": {
+    "file": "A03quoting.ztst",
+    "block": 9,
+    "status_line": 66,
+    "code_start_line": 57
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Embedded null characters in $'...' strings.",
+    "stdout": [
+      ":",
+      "16#61",
+      "16#62",
+      "16#0",
+      "16#63",
+      "16#64",
+      ":",
+      "16#61",
+      "16#62",
+      "16#64"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": ":\n16#61\n16#62\n16#0\n16#63\n16#64\n:\n16#61\n16#62\n16#64\n",
+    "stderr": "",
+    "stdout_b64": "OgoxNiM2MQoxNiM2MgoxNiMwCjE2IzYzCjE2IzY0CjoKMTYjNjEKMTYjNjIKMTYjNjQK",
+    "stderr_b64": ""
+  }
+}

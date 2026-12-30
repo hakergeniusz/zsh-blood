@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A07control-09-break-error-case-1",
+  "script": "A07control-09-break-error-case-1.sh",
+  "source": {
+    "file": "A07control.ztst",
+    "block": 9,
+    "status_line": 111,
+    "code_start_line": 107
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "break error case -1",
+    "stdout": [],
+    "stderr": [
+      "(eval):break:2: argument is not positive: -1"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):break:2: argument is not positive: -1\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOmJyZWFrOjI6IGFyZ3VtZW50IGlzIG5vdCBwb3NpdGl2ZTogLTEK"
+  }
+}

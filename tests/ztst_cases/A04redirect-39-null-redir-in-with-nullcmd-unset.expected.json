@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-39-null-redir-in-with-nullcmd-unset",
+  "script": "A04redirect-39-null-redir-in-with-nullcmd-unset.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 39,
+    "status_line": 360,
+    "code_start_line": 358
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "null redir in $(...) with NULLCMD unset",
+    "stdout": [
+      "this should still work"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "this should still work\n",
+    "stderr": "",
+    "stdout_b64": "dGhpcyBzaG91bGQgc3RpbGwgd29yawo=",
+    "stderr_b64": ""
+  }
+}

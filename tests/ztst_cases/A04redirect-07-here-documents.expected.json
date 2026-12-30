@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A04redirect-07-here-documents",
+  "script": "A04redirect-07-here-documents.sh",
+  "source": {
+    "file": "A04redirect.ztst",
+    "block": 7,
+    "status_line": 45,
+    "code_start_line": 40
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Here-documents",
+    "stdout": [
+      "  $foo",
+      "bar"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "  $foo\nbar\n",
+    "stderr": "",
+    "stdout_b64": "ICAkZm9vCmJhcgo=",
+    "stderr_b64": ""
+  }
+}

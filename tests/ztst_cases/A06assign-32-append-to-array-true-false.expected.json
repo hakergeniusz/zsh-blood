@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A06assign-32-append-to-array-true-false",
+  "script": "A06assign-32-append-to-array-true-false.sh",
+  "source": {
+    "file": "A06assign.ztst",
+    "block": 32,
+    "status_line": 234,
+    "code_start_line": 228
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Append $? to array (true+false)",
+    "stdout": [
+      "0 1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0 1\n",
+    "stderr": "",
+    "stdout_b64": "MCAxCg==",
+    "stderr_b64": ""
+  }
+}
