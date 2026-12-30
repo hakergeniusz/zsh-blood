@@ -1,0 +1,1972 @@
+ /// Clean-room helper APIs for the missing builtins seen in the zsh-blood
+ /// parity corpus: `read`, `getopts`, `alias`/`unalias`, `readonly`,
+ /// `setopt`/`unsetopt`, `trap`, `ulimit`, and small `history`/`fc` stubs.
+ ///
+ /// This file is deliberately self-contained: it only depends on `core` and
+ /// the Blood standard library. It does NOT edit `exec.blood`,
+ /// `builtins.blood` or `builtins_extra.blood`. Every private helper is
+ /// prefixed `bm_` so the merged `exec` namespace cannot collide with the
+ /// older files.
+ ///
+ /// # Oracle basis
+ ///
+ /// Behaviour and literal expectations were measured against the system
+ /// `/usr/bin/zsh` 5.9.3 (`zsh -f -c ...`, clean `LC_ALL=C` environment) and
+ /// the locked corpus in `/tmp/ai-agent/zsh-oracle-full1.json`. No zsh C
+ /// source was copied; zsh 5.9.3 is used purely as a behaviour/specification
+ /// oracle, which the project AGENTS.md permits.
+ ///
+ /// # Integration guide (for the execution agent)
+ ///
+ /// All functions are pure with respect to host capabilities (no
+ /// `std.sys.*` needs): they take `core.Env` plus plain data and return
+ /// results the engine can render. None of them print directly.
+ ///
+ /// * `read`: call [`builtin_read`] with the bytes already decoded as UTF-8
+ ///   lossy text. In `run_simple_captured` the pipeline bytes are
+ ///   `stage_input: Vec<u8>`; use [`builtin_read_bytes`] (or
+ ///   `std.text.from_utf8_lossy` then [`builtin_read`]). Write
+ ///   `result.prompt` to stderr only when `result.emit_prompt` is set, write
+ ///   nothing to stdout, set the command status to `result.status`, and when
+ ///   `result.fatal` is true stop the script with status 1 (zsh treats a
+ ///   readonly/identifier error from the special `read` builtin as fatal in
+ ///   a non-interactive shell). `result.remaining` is the unconsumed tail of
+ ///   the input: a `while read` loop fed by one buffered stream must keep it
+ ///   and pass it back on the next iteration. For inherited stdin the engine
+ ///   should first slurp `std.sys.Stdio.read_in` into a buffer.
+ /// * `getopts`: the shell owns one [`GetoptsState`] per parsing stream
+ ///   (create with [`GetoptsState.new`], store it in the executor context or a
+ ///   side table). Each `getopts` simple command calls
+ ///   [`builtin_getopts`], which writes the option variable, `OPTARG` and
+ ///   `OPTIND` into `env` and returns the step plus the next state. Use
+ ///   `out.step.status` as the command status (0 while an option/`?`/`:`
+ ///   result was produced, 1 at end) and push `out.step.err` to stderr. The
+ ///   returned `out.state` must be stored for the next call. Resetting
+ ///   `OPTIND=1` in the shell automatically resynchronises the cursor.
+ /// * `alias`/`unalias`: the engine owns one [`AliasTable`] (zsh keeps aliases
+ ///   in parser state). Call [`builtin_alias`] / [`builtin_unalias`]. Alias
+ ///   expansion itself happens at parse time in zsh (a whole `-c` string is
+ ///   parsed before execution, so runtime `alias` does not affect the current
+ ///   compound line); for script files zsh reads incrementally, so aliases
+ ///   defined on earlier lines apply to later lines. The integration should
+ ///   consult [`AliasTable.lookup`] during word expansion/parsing.
+ /// * `readonly`: prefer [`builtin_readonly`] over the status-only
+ ///   `apply_readonly` wrapper when the corpus message/abort behaviour matters.
+ ///   Map `fatal == true` to a script-stopping result with `status`.
+ /// * `setopt`/`unsetopt`: [`builtin_setopt`] / [`builtin_unsetopt`] wrap the
+ ///   existing `core::Env::set_option` / `unset_option` normalisation and
+ ///   render the measured `no such option:` diagnostic.
+ /// * `trap`: the engine owns one [`TrapTable`]. [`builtin_trap`] only stores
+ ///   handlers; actual signal delivery is out of scope. At normal script exit
+ ///   the engine should fetch [`trap_exit_command`] and evaluate that string
+ ///   through the existing `eval` path, matching the corpus
+ ///   `trap 'echo trapped' EXIT`.
+ /// * `ulimit`: [`builtin_ulimit`] is the stateless stub (set operations
+ ///   return 0 with no output, matching `basic/ulimit_sh.sh`; get operations
+ ///   print the documented `unlimited` placeholder). An engine that wants
+ ///   set-then-get consistency owns a [`UlimitTable`] and calls
+ ///   [`ulimit_with_table`]. No external `ulimit` process is spawned.
+ /// * `history`/`fc`: optional [`HistoryTable`] stubs; not required by the
+ ///   locked corpus.
+namespace exec
+
+// ===========================================================================
+// Shared command result
+// ===========================================================================
+
+/// Outcome of a builtin that only needs status + text streams + error shape.
+///
+/// `shell_level` selects the zsh diagnostic prefix:
+/// * `true`  -> `<location>: <err>` (shell/assignment errors such as
+///   `read-only variable: x`, measured with no builtin name),
+/// * `false` -> `<location>: <prefix-or-invoked-name>: <err>` (builtin errors
+///   such as `zsh:ulimit:1: bad option: -Z`).
+///
+/// `fatal` marks the special-builtin errors that make a non-interactive zsh
+/// stop reading the script (readonly redefinition, invalid identifier).
+pub struct MoreResult {
+    pub status: i32
+    pub out: str
+    pub err: str
+    pub shell_level: bool
+    pub prefix: str
+    pub fatal: bool
+}
+
+fn bm_mr_ok() -> MoreResult {
+    MoreResult { status: 0, out: "", err: "", shell_level: false, prefix: "", fatal: false }
+}
+
+fn bm_mr_out(out: str) -> MoreResult {
+    MoreResult { status: 0, out: out.clone(), err: "", shell_level: false, prefix: "", fatal: false }
+}
+
+fn bm_mr_err(status: i32, err: str, shell_level: bool, prefix: str, fatal: bool) -> MoreResult {
+    MoreResult {
+        status: status, out: "", err: err.clone(),
+        shell_level: shell_level, prefix: prefix.clone(), fatal: fatal,
+    }
+}
+
+// ===========================================================================
+// Small text/byte helpers (all bm_ prefixed)
+// ===========================================================================
+
+fn bm_char_str(c: u8) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(c)
+    b.into_str_lossy()
+}
+
+/// Owned substring of `s` by byte range, using the proven 0.0.26 range API.
+fn bm_slice(s: str, lo: u64, hi: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str_range(s, lo, hi - lo)
+    b.into_str_lossy()
+}
+
+/// Render a byte range of a byte buffer as a lossy UTF-8 string.
+fn bm_range(data: [u8], lo: u64, hi: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    let i: u64 = lo
+    while i < hi {
+        b.push_byte(data[i])
+        i += 1
+    }
+    b.into_str_lossy()
+}
+
+fn bm_contains_u8(hay: [u8], needle: u8) -> bool {
+    let i: u64 = 0
+    while i < hay.len() {
+        if hay[i] == needle {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+fn bm_i64_str(v: i64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_i64(v)
+    b.into_str_lossy()
+}
+
+fn bm_int_or(s: str, default: i64) -> i64 {
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 {
+        return default
+    }
+    let neg = b[0] == 45
+    let start: u64 = if neg { 1 } else { 0 }
+    if start >= b.len() {
+        return default
+    }
+    let v: i64 = 0
+    let i: u64 = start
+    while i < b.len() {
+        let c = b[i]
+        if c < 48 || c > 57 {
+            return default
+        }
+        v = v * 10 + (c - 48).to_i64()
+        i += 1
+    }
+    if neg {
+        0 - v
+    } else {
+        v
+    }
+}
+
+/// Conservative "needs no quoting" character set for zsh-style word display.
+fn bm_safe_word_byte(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
+        c == 95 || c == 64 || c == 37 || c == 43 || c == 61 || c == 58 ||
+        c == 44 || c == 46 || c == 47 || c == 45
+}
+
+fn bm_is_safe_word(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        if !bm_safe_word_byte(s.byte(i)) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+/// The four bytes `'`, `\`, `'`, `'` used to escape one quote inside a
+/// single-quoted shell string.
+fn bm_sq_escape() -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(39)
+    b.push_byte(92)
+    b.push_byte(39)
+    b.push_byte(39)
+    b.into_str_lossy()
+}
+
+/// Standard single-quote wrapping with `'\''` escaping.
+fn bm_quote_always(value: str) -> str {
+    let esc = value.replace("'", bm_sq_escape())
+    let b = std.bytes.Bytes.new()
+    b.push_byte(39)
+    b.push_str(esc)
+    b.push_byte(39)
+    b.into_str_lossy()
+}
+
+/// zsh `alias` listing quote style, measured with `od -c` on 5.9.3.
+///
+/// Simple words print bare (`q=hi`); empty prints `''`; values needing
+/// quoting are rendered by splitting on `'`: every non-empty run is wrapped
+/// in single quotes and each literal quote becomes `\'` outside quotes. This
+/// is why a trailing quote renders as `q='a'\'` rather than a balanced
+/// conventional wrap.
+fn bm_alias_quote(value: str) -> str {
+    if value.len() == 0 {
+        return "''"
+    }
+    if bm_is_safe_word(value) {
+        return value.clone()
+    }
+    let parts = value.split("'")
+    let out = ""
+    let i: u64 = 0
+    while i < parts.len() {
+        if i > 0 {
+            out.push("\\'")
+        }
+        let run = parts[i].clone()
+        if run.len() > 0 {
+            out.push("'")
+            out.push(run)
+            out.push("'")
+        }
+        i += 1
+    }
+    out
+}
+
+// ===========================================================================
+// read
+// ===========================================================================
+
+/// Result of a `read` builtin invocation.
+///
+/// `assignments` are the `(name, value)` pairs that were written into `env`
+/// (also present here for callers that prefer data over env mutation).
+/// `remaining` is the unconsumed input tail, enabling streaming `while read`
+/// loops over one buffered input. `prompt` is the parsed prompt text and
+/// `emit_prompt` says whether the engine should write it to stderr.
+pub struct ReadResult {
+    pub status: i32
+    pub fatal: bool
+    pub err: str
+    pub shell_level: bool
+    pub prompt: str
+    pub emit_prompt: bool
+    pub remaining: str
+    pub assignments: Vec<(str, str)>
+}
+
+struct BmReadArgs {
+    names: Vec<str>
+    raw: bool
+    delim: u8
+    has_delim: bool
+    coprocess: bool
+    prompt: str
+    prompt_from_flag: bool
+    status: i32
+    err: str
+}
+
+struct BmRec {
+    data: Vec<u8>
+    quoted: Vec<bool>
+    consumed: u64
+    terminated: bool
+}
+
+fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
+    let raw = false
+    let has_delim = false
+    let delim: u8 = 10
+    let coprocess = false
+    let prompt = ""
+    let prompt_from_flag = false
+    let status = 0
+    let err = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            break
+        }
+        if a.len() >= 2 && a.byte(0) == 45 && a != "-" {
+            let j: u64 = 1
+            let consume_next = false
+            while j < a.len() {
+                let c = a.byte(j)
+                if c == 114 {
+                    // -r raw: backslash is literal, no continuation/quoting.
+                    raw = true
+                    j += 1
+                } else if c == 65 || c == 97 {
+                    // -A / -a array (accepted; scalar fallback documented)
+                    j += 1
+                } else if c == 112 {
+                    if bash_prompt {
+                        if j + 1 < a.len() {
+                            prompt = bm_slice(a, j + 1, a.len())
+                            prompt_from_flag = true
+                        } else if i + 1 < args.len() {
+                            prompt = args[i + 1].clone()
+                            prompt_from_flag = true
+                            consume_next = true
+                        }
+                    } else {
+                        // zsh: -p reads from the coprocess, not a prompt.
+                        coprocess = true
+                    }
+                    j += 1
+                } else if c == 100 {
+                    // -d delimiter
+                    has_delim = true
+                    if j + 1 < a.len() {
+                        delim = a.byte(j + 1)
+                        j = a.len()
+                    } else if i + 1 < args.len() {
+                        let dv = args[i + 1].clone()
+                        delim = dv.byte(0)
+                        consume_next = true
+                        j += 1
+                    } else {
+                        j += 1
+                    }
+                } else if c == 117 || c == 116 || c == 107 {
+                    // -u fd, -t timeout, -k chars: accepted, value skipped.
+                    if j + 1 < a.len() {
+                        j = a.len()
+                    } else {
+                        consume_next = true
+                        j += 1
+                    }
+                } else if c == 115 || c == 122 || c == 113 || c == 101 || c == 69 ||
+                    c == 99 || c == 108 || c == 110 {
+                    // -s -z -q -e -E -c -l -n: accepted no-ops for our pure read.
+                    j += 1
+                } else {
+                    let mb = std.bytes.Bytes.new()
+                    mb.push_str("bad option: -")
+                    mb.push_byte(c)
+                    return BmReadArgs {
+                        names: Vec.new<str>(), raw: false, delim: 10, has_delim: false,
+                        coprocess: false, prompt: "", prompt_from_flag: false,
+                        status: 1, err: mb.into_str_lossy(),
+                    }
+                }
+            }
+            i += 1
+            if consume_next {
+                i += 1
+            }
+            continue
+        }
+        // First non-option token: everything from here is a name.
+        break
+    }
+    let raw_names = Vec.new<str>()
+    let k = i
+    while k < args.len() {
+        raw_names.push(args[k].clone())
+        k += 1
+    }
+    let names = Vec.new<str>()
+    if raw_names.len() == 0 {
+        names.push("REPLY")
+    } else {
+        let first = raw_names[0].clone()
+        if first.contains("?") {
+            let q = first.find("?") catch { NotFound { .. } => 0 }
+            let before = bm_slice(first, 0, q)
+            let after = bm_slice(first, q + 1, first.len())
+            if prompt.len() == 0 {
+                prompt = after
+            }
+            if before.len() == 0 {
+                names.push("REPLY")
+            } else {
+                names.push(before)
+            }
+        } else {
+            names.push(first)
+        }
+        let m: u64 = 1
+        while m < raw_names.len() {
+            names.push(raw_names[m].clone())
+            m += 1
+        }
+    }
+    BmReadArgs {
+        names: names, raw: raw, delim: delim, has_delim: has_delim,
+        coprocess: coprocess, prompt: prompt, prompt_from_flag: prompt_from_flag,
+        status: status, err: err,
+    }
+}
+
+/// Extract one logical record, applying backslash quoting / line continuation
+/// unless `raw`. The terminating delimiter (newline by default) is consumed
+/// but excluded from the record.
+fn bm_build_record(input: str, raw: bool, delim: u8) -> BmRec {
+    let data = Vec.new<u8>()
+    let quoted = Vec.new<bool>()
+    let n = input.len()
+    let i: u64 = 0
+    let terminated = false
+    let consumed = n
+    while i < n {
+        let c = input.byte(i)
+        if !raw && c == 92 && i + 1 < n {
+            let nx = input.byte(i + 1)
+            if nx == 10 {
+                // Backslash-newline is line continuation: drop both.
+                i += 2
+                continue
+            }
+            // Backslash quotes the next byte: keep it, marked quoted.
+            data.push(nx)
+            quoted.push(true)
+            i += 2
+            continue
+        }
+        if c == delim {
+            terminated = true
+            consumed = i + 1
+            break
+        }
+        data.push(c)
+        quoted.push(false)
+        i += 1
+    }
+    BmRec { data: data, quoted: quoted, consumed: consumed, terminated: terminated }
+}
+
+/// Classify each record byte: 0 = ordinary/quoted, 1 = IFS whitespace,
+/// 2 = IFS non-whitespace delimiter.
+fn bm_classify(data: [u8], quoted: [bool], ifs: str) -> Vec<u8> {
+    let ifs_bytes = std.bytes.of_str(ifs)
+    let set = Vec.new<u8>()
+    let k: u64 = 0
+    while k < ifs_bytes.len() {
+        // The zsh default IFS carries a trailing NUL metafication byte; it
+        // never delimits text read from a stream, so omit it.
+        if ifs_bytes[k] != 0 {
+            set.push(ifs_bytes[k])
+        }
+        k += 1
+    }
+    let cls = Vec.new<u8>()
+    let i: u64 = 0
+    while i < data.len() {
+        let c = data[i]
+        if quoted[i] {
+            cls.push(0)
+        } else if !bm_contains_u8(set.view_of(), c) {
+            cls.push(0)
+        } else if c == 32 || c == 9 || c == 10 {
+            cls.push(1)
+        } else {
+            cls.push(2)
+        }
+        i += 1
+    }
+    cls
+}
+
+/// Trim leading and trailing IFS whitespace (class 1); returns `(lo, hi)`.
+fn bm_trim_ws(cls: [u8]) -> (u64, u64) {
+    let n = cls.len()
+    let lo: u64 = 0
+    while lo < n && cls[lo] == 1 {
+        lo += 1
+    }
+    // Forward scan for the last non-whitespace index.
+    let last_non_w: i64 = -1
+    let scan: u64 = 0
+    while scan < n {
+        if cls[scan] != 1 {
+            last_non_w = scan.to_i64()
+        }
+        scan += 1
+    }
+    if last_non_w < 0 {
+        return (n, n)
+    }
+    let hi = last_non_w.to_u64() + 1
+    (lo, hi)
+}
+
+/// Index after the last non-whitespace byte at or before `start` region end.
+fn bm_rtrim_ws(cls: [u8], start: u64) -> u64 {
+    let n = cls.len()
+    let last: i64 = -1
+    let i = start
+    while i < n {
+        if cls[i] != 1 {
+            last = i.to_i64()
+        }
+        i += 1
+    }
+    if last < 0 {
+        return start
+    }
+    last.to_u64() + 1
+}
+
+/// Extract one field for an intermediate variable, consuming one separator.
+/// Returns `(field_value, next_position)`.
+fn bm_extract(data: [u8], cls: [u8], start: u64) -> (str, u64) {
+    let n = data.len()
+    let i = start
+    while i < n && cls[i] == 1 {
+        i += 1
+    }
+    if i >= n {
+        return ("", n)
+    }
+    if cls[i] == 2 {
+        i += 1
+        while i < n && cls[i] == 1 {
+            i += 1
+        }
+        return ("", i)
+    }
+    let fs = i
+    while i < n && cls[i] == 0 {
+        i += 1
+    }
+    let val = bm_range(data, fs, i)
+    if i >= n {
+        return (val, n)
+    }
+    if cls[i] == 2 {
+        i += 1
+        while i < n && cls[i] == 1 {
+            i += 1
+        }
+        return (val, i)
+    }
+    // Whitespace run terminates the field; consume the run and, when it is
+    // adjacent to a non-whitespace delimiter, that delimiter too.
+    while i < n && cls[i] == 1 {
+        i += 1
+    }
+    if i < n && cls[i] == 2 {
+        i += 1
+        while i < n && cls[i] == 1 {
+            i += 1
+        }
+    }
+    (val, i)
+}
+
+/// Core `read` implementation. `bash_prompt` opts into the bash-style
+/// `read -p PROMPT`; the default follows zsh where `-p` means coprocess.
+/// `interactive` controls whether the zsh `name?prompt` text is emitted.
+pub fn builtin_read_cfg(
+    mut env: core.Env,
+    args: Vec<str>,
+    input: str,
+    bash_prompt: bool,
+    interactive: bool,
+) -> ReadResult {
+    let plan = bm_read_parse(args, bash_prompt)
+    let empty_assigns = Vec.new<(str, str)>()
+    if plan.status != 0 {
+        return ReadResult {
+            status: 1, fatal: false, err: plan.err, shell_level: false,
+            prompt: "", emit_prompt: false, remaining: "", assignments: empty_assigns,
+        }
+    }
+    if plan.coprocess {
+        return ReadResult {
+            status: 1, fatal: false, err: "-p: no coprocess", shell_level: false,
+            prompt: "", emit_prompt: false, remaining: "", assignments: Vec.new<(str, str)>(),
+        }
+    }
+    let ifs = env.ifs_value()
+    let rec = bm_build_record(input, plan.raw, plan.delim)
+    let cls = bm_classify(rec.data.view_of(), rec.quoted.view_of(), ifs)
+
+    // Readonly targets are rejected before any mutation (zsh aborts the
+    // non-interactive script with a shell-level read-only error).
+    let ri: u64 = 0
+    while ri < plan.names.len() {
+        let nm = plan.names[ri].clone()
+        if env.is_readonly(nm) {
+            let msg = "read-only variable: $nm"
+            return ReadResult {
+                status: 1, fatal: true, err: msg, shell_level: true,
+                prompt: "", emit_prompt: false, remaining: "",
+                assignments: Vec.new<(str, str)>(),
+            }
+        }
+        ri += 1
+    }
+
+    let assigns = Vec.new<(str, str)>()
+    let nnames = plan.names.len()
+    if nnames == 1 {
+        let tr = bm_trim_ws(cls.view_of())
+        let v = bm_range(rec.data.view_of(), tr.0, tr.1)
+        assigns.push((plan.names[0].clone(), v))
+    } else {
+        let pos: u64 = 0
+        let k: u64 = 0
+        let last = nnames - 1
+        while k < nnames {
+            let nm = plan.names[k].clone()
+            if k < last {
+                let got = bm_extract(rec.data.view_of(), cls.view_of(), pos)
+                let next_pos = got.1
+                let val = got.0
+                assigns.push((nm, val))
+                pos = next_pos
+            } else {
+                let hi = bm_rtrim_ws(cls.view_of(), pos)
+                let v = bm_range(rec.data.view_of(), pos, hi)
+                assigns.push((nm, v))
+            }
+            k += 1
+        }
+    }
+
+    // Apply assignments to env preserving the export attribute.
+    let ai: u64 = 0
+    while ai < assigns.len() {
+        let nm = assigns[ai].0.clone()
+        let vl = assigns[ai].1.clone()
+        let exported = env.is_exported(nm)
+        env.vars.insert(
+            nm,
+            core.Variable.Scalar { value: vl, exported: exported, readonly: false },
+        )
+        ai += 1
+    }
+
+    let status = if rec.terminated { 0 } else { 1 }
+    let remaining = bm_slice(input, rec.consumed, input.len())
+    let emit = if plan.prompt_from_flag {
+        plan.prompt.len() > 0
+    } else {
+        interactive && plan.prompt.len() > 0
+    }
+    ReadResult {
+        status: status, fatal: false, err: "", shell_level: false,
+        prompt: plan.prompt, emit_prompt: emit, remaining: remaining,
+        assignments: assigns,
+    }
+}
+
+/// zsh-faithful `read` entry point (non-interactive): `-p` is the coprocess
+/// flag and the `name?prompt` prompt is parsed but not emitted.
+pub fn builtin_read(mut env: core.Env, args: Vec<str>, input: str) -> ReadResult {
+    builtin_read_cfg(mut env, args, input, false, false)
+}
+
+/// Bash-compatible `read -p PROMPT` entry point: the next argument after
+/// `-p` (or the rest of the same flag token) is treated as a prompt and
+/// returned with `emit_prompt = true`. zsh itself uses `name?prompt`.
+pub fn builtin_read_bash(mut env: core.Env, args: Vec<str>, input: str) -> ReadResult {
+    builtin_read_cfg(mut env, args, input, true, false)
+}
+
+/// Byte-input variant for pipeline stages that carry `Vec<u8>`.
+pub fn builtin_read_bytes(mut env: core.Env, args: Vec<str>, input: Vec<u8>) -> ReadResult {
+    let text = std.text.from_utf8_lossy(input.view_of())
+    builtin_read_cfg(mut env, args, text, false, false)
+}
+
+// ===========================================================================
+// getopts
+// ===========================================================================
+
+/// Persistent cursor for one `getopts` parsing stream. The executor stores
+/// this between calls; `optind` mirrors the shell `OPTIND` parameter.
+pub struct GetoptsState {
+    pub optind: i64
+    pub idx: u64
+    pub off: u64
+}
+
+pub fn GetoptsState.new() -> GetoptsState {
+    GetoptsState { optind: 1, idx: 0, off: 1 }
+}
+
+/// One getopts result. `status` is 0 while an option / `?` / `:` result was
+/// produced and 1 when option processing is finished.
+pub struct GetoptsStep {
+    pub status: i32
+    pub opt: str
+    pub optarg: str
+    pub optind: i64
+    pub err: str
+}
+
+fn bm_opt_known(optstring: str, c: u8) -> bool {
+    let i: u64 = 0
+    while i < optstring.len() {
+        if optstring.byte(i) == c {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+fn bm_opt_takes_arg(optstring: str, c: u8) -> bool {
+    let i: u64 = 0
+    while i < optstring.len() {
+        if optstring.byte(i) == c {
+            if i + 1 < optstring.len() && optstring.byte(i + 1) == 58 {
+                return true
+            }
+            return false
+        }
+        i += 1
+    }
+    false
+}
+
+/// Advance the cursor by one getopts result, mutating `st` in place. The
+/// returned step carries the option char / OPTARG / OPTIND / diagnostic.
+fn bm_go(optstring: str, argv: Vec<str>, mut st: GetoptsState) -> GetoptsStep {
+    let silent = optstring.len() > 0 && optstring.byte(0) == 58
+    loop {
+        if st.idx >= argv.len() {
+            let endind = argv.len().to_i64() + 1
+            st.optind = endind
+            return GetoptsStep { status: 1, opt: "", optarg: "", optind: endind, err: "" }
+        }
+        let word = argv[st.idx].clone()
+        let wl = word.len()
+        if st.off >= wl {
+            st.idx += 1
+            st.off = 1
+            continue
+        }
+        if st.off == 1 {
+            if wl == 0 || word.byte(0) != 45 || word == "-" {
+                let ei = st.idx.to_i64() + 1
+                st.optind = ei
+                return GetoptsStep { status: 1, opt: "", optarg: "", optind: ei, err: "" }
+            }
+            if word == "--" {
+                st.idx += 1
+                st.off = 1
+                let ei = st.idx.to_i64() + 1
+                st.optind = ei
+                return GetoptsStep { status: 1, opt: "", optarg: "", optind: ei, err: "" }
+            }
+        }
+        let c = word.byte(st.off)
+        st.off += 1
+        let wi = st.idx.to_i64() + 1
+        if !bm_opt_known(optstring, c) {
+            st.optind = wi
+            if silent {
+                return GetoptsStep {
+                    status: 0, opt: "?", optarg: bm_char_str(c), optind: wi, err: "",
+                }
+            }
+            let mb = std.bytes.Bytes.new()
+            mb.push_str("bad option: -")
+            mb.push_byte(c)
+            return GetoptsStep {
+                status: 0, opt: "?", optarg: "", optind: wi, err: mb.into_str_lossy(),
+            }
+        }
+        if bm_opt_takes_arg(optstring, c) {
+            if st.off < wl {
+                let arg = bm_slice(word, st.off, wl)
+                st.idx += 1
+                st.off = 1
+                let ind = wi + 1
+                st.optind = ind
+                return GetoptsStep {
+                    status: 0, opt: bm_char_str(c), optarg: arg, optind: ind, err: "",
+                }
+            } else if st.idx + 1 < argv.len() {
+                let arg = argv[st.idx + 1].clone()
+                st.idx += 2
+                st.off = 1
+                let ind = wi + 2
+                st.optind = ind
+                return GetoptsStep {
+                    status: 0, opt: bm_char_str(c), optarg: arg, optind: ind, err: "",
+                }
+            } else {
+                st.idx += 1
+                st.off = 1
+                st.optind = wi
+                if silent {
+                    return GetoptsStep {
+                        status: 0, opt: ":", optarg: bm_char_str(c), optind: wi, err: "",
+                    }
+                }
+                let mb = std.bytes.Bytes.new()
+                mb.push_str("argument expected after -")
+                mb.push_byte(c)
+                mb.push_str(" option")
+                return GetoptsStep {
+                    status: 0, opt: "?", optarg: "", optind: wi, err: mb.into_str_lossy(),
+                }
+            }
+        }
+        // No-argument option.
+        st.optind = wi
+        return GetoptsStep {
+            status: 0, opt: bm_char_str(c), optarg: "", optind: wi, err: "",
+        }
+    }
+}
+
+/// Pure getopts step over an explicit argv vector; the cursor is mutated in
+/// place through `mut st`.
+pub fn getopts_advance(optstring: str, argv: Vec<str>, mut st: GetoptsState) -> GetoptsStep {
+    bm_go(optstring, argv, mut st)
+}
+
+/// Shell-facing getopts. `args` are the builtin arguments
+/// (`OPTSTRING NAME [PARSE_ARGS...]`); when no explicit parse args are given
+/// the shell positional parameters are used. Changing `OPTIND` resets the
+/// cursor. Writes `NAME`, `OPTARG` and `OPTIND` into `env` and returns the
+/// step; the caller's `state` is updated in place for the next call.
+pub fn builtin_getopts(
+    mut env: core.Env,
+    args: Vec<str>,
+    mut st: GetoptsState,
+) -> GetoptsStep {
+    if args.len() < 2 {
+        return GetoptsStep {
+            status: 2, opt: "", optarg: "", optind: st.optind,
+            err: "usage: getopts optstring name [arg ...]",
+        }
+    }
+    let optstring = args[0].clone()
+    let varname = args[1].clone()
+    let argv = if args.len() > 2 {
+        args.slice(2, args.len())
+    } else {
+        env.positional.clone()
+    }
+    let env_ind = match env.get_scalar("OPTIND") {
+        .Some(s) => bm_int_or(s, 1),
+        .None => 1,
+    }
+    if env_ind != st.optind {
+        let v = if env_ind < 1 { 1 } else { env_ind }
+        st.optind = v
+        st.idx = (v - 1).to_u64()
+        st.off = 1
+    }
+    let step = bm_go(optstring, argv, mut st)
+    let ind_str = bm_i64_str(step.optind)
+    env.vars.insert(
+        "OPTIND",
+        core.Variable.Scalar { value: ind_str, exported: false, readonly: false },
+    )
+    if step.status == 0 {
+        env.vars.insert(
+            varname,
+            core.Variable.Scalar { value: step.opt.clone(), exported: false, readonly: false },
+        )
+        env.vars.insert(
+            "OPTARG",
+            core.Variable.Scalar { value: step.optarg.clone(), exported: false, readonly: false },
+        )
+    }
+    step
+}
+
+// ===========================================================================
+// alias / unalias
+// ===========================================================================
+
+/// Owned alias name -> expansion text table. The executor owns one of these.
+pub struct AliasTable {
+    pub entries: Map<str, str>
+}
+
+pub fn AliasTable.new() -> AliasTable {
+    AliasTable { entries: Map.new<str, str>() }
+}
+
+pub fn alias_define(mut table: AliasTable, name: str, value: str) {
+    table.entries.insert(name.clone(), value.clone())
+}
+
+/// Parse and store one `name=value` token. Returns false when the token has
+/// no non-empty name before its first `=`.
+pub fn alias_define_token(mut table: AliasTable, token: str) -> bool {
+    if !token.contains("=") {
+        return false
+    }
+    let eq = token.find("=") catch { NotFound { .. } => 0 }
+    if eq == 0 {
+        return false
+    }
+    let name = bm_slice(token, 0, eq)
+    let value = bm_slice(token, eq + 1, token.len())
+    table.entries.insert(name, value)
+    true
+}
+
+pub fn alias_get(table: AliasTable, name: str) -> Option<str> {
+    table.entries.lookup(name)
+}
+
+pub fn alias_remove(mut table: AliasTable, name: str) -> bool {
+    match table.entries.remove(name) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+/// Alias names in zsh display order (alphabetical).
+pub fn alias_names(table: AliasTable) -> Vec<str> {
+    let names = table.entries.keys()
+    names.sort()
+    names
+}
+
+/// Render one alias the way zsh 5.9.3 lists it.
+pub fn alias_format_one(name: str, value: str) -> str {
+    let q = bm_alias_quote(value)
+    "${name}=${q}"
+}
+
+/// Render the full sorted `alias` listing (trailing newline per entry).
+pub fn alias_format_list(table: AliasTable) -> str {
+    let names = alias_names(table)
+    let out = ""
+    let i: u64 = 0
+    while i < names.len() {
+        let nm = names[i].clone()
+        let val = match table.entries.lookup(nm.clone()) {
+            .Some(v) => v,
+            .None => "",
+        }
+        out.push(alias_format_one(nm, val))
+        out.push("\n")
+        i += 1
+    }
+    out
+}
+
+/// `alias` builtin over an owned table. With no name/value operands it lists
+/// all aliases; `name` prints one alias; `name=value` defines it. A missing
+/// name prints nothing and returns 1, matching zsh.
+pub fn builtin_alias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
+    let operands = Vec.new<str>()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            while i < args.len() {
+                operands.push(args[i].clone())
+                i += 1
+            }
+            break
+        }
+        if a.len() >= 1 && a.byte(0) == 45 {
+            // Flags such as -p/-L are accepted; listing is the default.
+            i += 1
+            continue
+        }
+        operands.push(a)
+        i += 1
+    }
+    if operands.len() == 0 {
+        return bm_mr_out(alias_format_list(table))
+    }
+    let out = ""
+    let missing = false
+    let k: u64 = 0
+    while k < operands.len() {
+        let tok = operands[k].clone()
+        if tok.contains("=") {
+            let _ = alias_define_token(mut table, tok)
+        } else {
+            match table.entries.lookup(tok.clone()) {
+                .Some(v) => {
+                    out.push(alias_format_one(tok, v))
+                    out.push("\n")
+                }
+                .None => {
+                    // zsh: `alias missing` is silent with status 1.
+                    missing = true
+                }
+            }
+        }
+        k += 1
+    }
+    MoreResult {
+        status: if missing { 1 } else { 0 },
+        out: out, err: "", shell_level: false, prefix: "", fatal: false,
+    }
+}
+
+/// `unalias` builtin. `-a` clears the table. Missing names produce the
+/// measured `no such hash table element:` diagnostic and status 1.
+pub fn builtin_unalias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
+    let clear_all = false
+    let names = Vec.new<str>()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-a" {
+            clear_all = true
+        } else if a == "--" {
+            i += 1
+            while i < args.len() {
+                names.push(args[i].clone())
+                i += 1
+            }
+            break
+        } else if a.len() >= 1 && a.byte(0) == 45 {
+            // ignore other flags
+        } else {
+            names.push(a)
+        }
+        i += 1
+    }
+    if clear_all {
+        table.entries = Map.new<str, str>()
+        return bm_mr_ok()
+    }
+    let err = ""
+    let bad = false
+    let k: u64 = 0
+    while k < names.len() {
+        let nm = names[k].clone()
+        if !alias_remove(mut table, nm.clone()) {
+            if err.len() > 0 {
+                err.push("\n")
+            }
+            err.push("no such hash table element: ")
+            err.push(nm)
+            bad = true
+        }
+        k += 1
+    }
+    if bad {
+        return bm_mr_err(1, err, false, "unalias", false)
+    }
+    bm_mr_ok()
+}
+
+// ===========================================================================
+// readonly
+// ===========================================================================
+
+fn bm_render_one(env: core.Env, name: str) -> str {
+    match env.vars.lookup(name.clone()) {
+        .None => "",
+        .Some(v) => match v {
+            core.Variable.Scalar { value, exported, readonly } => {
+                if !readonly {
+                    return ""
+                }
+                let prefix = if exported { "export -r " } else { "typeset -r " }
+                let qv = bm_quote_always(value)
+                // zsh prints simple scalar values unquoted in `readonly -p`.
+                let shown = if bm_is_safe_word(value) { value.clone() } else { qv }
+                "${prefix}${name}=${shown}\n"
+            }
+            core.Variable.Array { values, readonly, .. } => {
+                if !readonly {
+                    return ""
+                }
+                let line = "typeset -ar ${name}=("
+                let out = line
+                let i: u64 = 0
+                while i < values.len() {
+                    out.push(" ")
+                    out.push(values[i].clone())
+                    i += 1
+                }
+                out.push(" )\n")
+                out
+            }
+            core.Variable.Assoc { .. } => "",
+        },
+    }
+}
+
+/// Render all readonly variables in zsh `readonly -p` / `typeset -r` format.
+pub fn readonly_render(env: core.Env) -> str {
+    let out = ""
+    for name in env.vars.keys() {
+        out.push(bm_render_one(env, name))
+    }
+    out
+}
+
+/// `readonly` builtin. Supports `readonly NAME=value`, `readonly NAME`,
+/// combined flags and `-p` listing. Returns a structured result so the engine
+/// can emit the measured diagnostic and stop the script on the fatal
+/// special-builtin errors.
+pub fn builtin_readonly(mut env: core.Env, args: Vec<str>) -> MoreResult {
+    let list_mode = false
+    let operands = Vec.new<str>()
+    let flags_done = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if !flags_done && a == "--" {
+            flags_done = true
+            i += 1
+            continue
+        }
+        if !flags_done && a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 112 {
+                    list_mode = true
+                }
+                // r/x/a/A/i/g accepted; readonly is implicit for this builtin.
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        flags_done = true
+        operands.push(a)
+        i += 1
+    }
+
+    if list_mode {
+        if operands.len() == 0 {
+            return bm_mr_out(readonly_render(env))
+        }
+        let out = ""
+        let err = ""
+        let bad = false
+        let k: u64 = 0
+        while k < operands.len() {
+            let nm = operands[k].clone()
+            if !env.vars.contains(nm.clone()) {
+                if err.len() > 0 {
+                    err.push("\n")
+                }
+                err.push("no such variable: ")
+                err.push(nm)
+                bad = true
+            } else {
+                out.push(bm_render_one(env, nm))
+            }
+            k += 1
+        }
+        if bad {
+            return bm_mr_err(1, err, false, "readonly", false)
+        }
+        return bm_mr_out(out)
+    }
+
+    if operands.len() == 0 {
+        // zsh bare `readonly` also lists dynamic special parameters, which
+        // this flat env does not model; listing user readonly vars is the
+        // documented subset.
+        return bm_mr_out(readonly_render(env))
+    }
+
+    let k: u64 = 0
+    while k < operands.len() {
+        let tok = operands[k].clone()
+        let is_plus = tok.contains("+=")
+        let is_eq = tok.contains("=")
+        let name = ""
+        let value = ""
+        if is_plus {
+            let pe = tok.find("+=") catch { NotFound { .. } => 0 }
+            name = bm_slice(tok, 0, pe)
+            value = bm_slice(tok, pe + 2, tok.len())
+        } else if is_eq {
+            let eq = tok.find("=") catch { NotFound { .. } => 0 }
+            name = bm_slice(tok, 0, eq)
+            value = bm_slice(tok, eq + 1, tok.len())
+        } else {
+            name = tok
+        }
+        if !valid_identifier(name.clone()) {
+            let msg = "not an identifier: $name"
+            return bm_mr_err(1, msg, false, "readonly", true)
+        }
+        if is_eq || is_plus {
+            if env.is_readonly(name.clone()) {
+                let msg = "read-only variable: $name"
+                return MoreResult {
+                    status: 1, out: "", err: msg, shell_level: true,
+                    prefix: "", fatal: true,
+                }
+            }
+            let newval = if is_plus {
+                let old = match env.get_scalar(name.clone()) {
+                    .Some(s) => s,
+                    .None => "",
+                }
+                "${old}${value}"
+            } else {
+                value.clone()
+            }
+            let exported = env.is_exported(name.clone())
+            env.vars.insert(
+                name,
+                core.Variable.Scalar { value: newval, exported: exported, readonly: true },
+            )
+        } else {
+            env.mark_readonly(name)
+        }
+        k += 1
+    }
+    bm_mr_ok()
+}
+
+// ===========================================================================
+// setopt / unsetopt
+// ===========================================================================
+
+fn bm_ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= 65 && c <= 90 {
+            b.push_byte(c + 32)
+        } else {
+            b.push_byte(c)
+        }
+        i += 1
+    }
+    b.into_str_lossy()
+}
+
+/// `(canonical_name, enabled)` for every option core knows about.
+pub fn option_states(env: core.Env) -> Vec<(str, bool)> {
+    let out = Vec.new<(str, bool)>()
+    let names = core.known_option_names()
+    let i: u64 = 0
+    while i < names.len() {
+        let n = names[i].clone()
+        out.push((n.clone(), env.option_enabled(n)))
+        i += 1
+    }
+    out
+}
+
+/// Lower-case compact listing of enabled managed options (zsh `setopt`
+/// style, e.g. `shwordsplit`). Only the core-managed subset is listed.
+pub fn format_option_list(env: core.Env) -> str {
+    let states = option_states(env)
+    let out = ""
+    let i: u64 = 0
+    while i < states.len() {
+        if states[i].1 {
+            let compact = core.normalize_option_key(states[i].0.clone())
+            out.push(bm_ascii_lower(compact))
+            out.push("\n")
+        }
+        i += 1
+    }
+    out
+}
+
+fn bm_option_apply(mut env: core.Env, args: Vec<str>, setopt_cmd: bool) -> MoreResult {
+    let prefix = if setopt_cmd { "setopt" } else { "unsetopt" }
+    let err = ""
+    let bad = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            continue
+        }
+        if a == "-o" || a == "+o" {
+            let sign_on = a.byte(0) == 45
+            if i + 1 >= args.len() {
+                return bm_mr_err(1, "string expected after -o", false, prefix, false)
+            }
+            let nm = args[i + 1].clone()
+            // For setopt: -o sets, +o unsets. For unsetopt the command
+            // default is inverted but an explicit sign still wins.
+            let want_on = if setopt_cmd { sign_on } else { !sign_on }
+            let res = if want_on {
+                env.set_option(nm.clone())
+            } else {
+                env.unset_option(nm.clone())
+            }
+            if res.is_err() {
+                if err.len() > 0 {
+                    err.push("\n")
+                }
+                err.push("no such option: ")
+                err.push(nm)
+                bad = true
+            }
+            i += 2
+            continue
+        }
+        if a.len() >= 3 && (a.starts_with("-o") || a.starts_with("+o")) {
+            let sign_on = a.byte(0) == 45
+            let nm = bm_slice(a, 2, a.len())
+            let want_on = if setopt_cmd { sign_on } else { !sign_on }
+            let res = if want_on { env.set_option(nm.clone()) } else { env.unset_option(nm.clone()) }
+            if res.is_err() {
+                if err.len() > 0 {
+                    err.push("\n")
+                }
+                err.push("no such option: ")
+                err.push(nm)
+                bad = true
+            }
+            i += 1
+            continue
+        }
+        if a.len() >= 1 && a.byte(0) == 45 {
+            // Letter clusters (set -e style) are owned by `set`, not setopt;
+            // ignore unknown flag tokens here rather than mis-report.
+            i += 1
+            continue
+        }
+        // Plain option name.
+        let res = if setopt_cmd {
+            env.set_option(a.clone())
+        } else {
+            env.unset_option(a.clone())
+        }
+        if res.is_err() {
+            if err.len() > 0 {
+                err.push("\n")
+            }
+            err.push("no such option: ")
+            err.push(a)
+            bad = true
+        }
+        i += 1
+    }
+    if bad {
+        return bm_mr_err(1, err, false, prefix, false)
+    }
+    bm_mr_ok()
+}
+
+/// `setopt` entry point.
+pub fn builtin_setopt(mut env: core.Env, args: Vec<str>) -> MoreResult {
+    bm_option_apply(mut env, args, true)
+}
+
+/// `unsetopt` entry point.
+pub fn builtin_unsetopt(mut env: core.Env, args: Vec<str>) -> MoreResult {
+    bm_option_apply(mut env, args, false)
+}
+
+// ===========================================================================
+// trap
+// ===========================================================================
+
+/// Signal name -> handler command. Keys are canonical upper-case zsh names.
+pub struct TrapTable {
+    pub entries: Map<str, str>
+}
+
+pub fn TrapTable.new() -> TrapTable {
+    TrapTable { entries: Map.new<str, str>() }
+}
+
+/// Numeric OS signal number for a canonical name; pseudo traps use >= 100.
+/// Returns -1 for unknown names (including lower-case spellings, which
+/// zsh 5.9.3 rejects as `undefined signal`).
+pub fn trap_signal_number(name: str) -> i64 {
+    if name == "EXIT" { 0 }
+    else if name == "HUP" { 1 }
+    else if name == "INT" { 2 }
+    else if name == "QUIT" { 3 }
+    else if name == "ILL" { 4 }
+    else if name == "TRAP" { 5 }
+    else if name == "ABRT" { 6 }
+    else if name == "BUS" { 7 }
+    else if name == "FPE" { 8 }
+    else if name == "KILL" { 9 }
+    else if name == "USR1" { 10 }
+    else if name == "SEGV" { 11 }
+    else if name == "USR2" { 12 }
+    else if name == "PIPE" { 13 }
+    else if name == "ALRM" { 14 }
+    else if name == "TERM" { 15 }
+    else if name == "STKFLT" { 16 }
+    else if name == "CHLD" { 17 }
+    else if name == "CONT" { 18 }
+    else if name == "STOP" { 19 }
+    else if name == "TSTP" { 20 }
+    else if name == "TTIN" { 21 }
+    else if name == "TTOU" { 22 }
+    else if name == "URG" { 23 }
+    else if name == "XCPU" { 24 }
+    else if name == "XFSZ" { 25 }
+    else if name == "VTALRM" { 26 }
+    else if name == "PROF" { 27 }
+    else if name == "WINCH" { 28 }
+    else if name == "IO" { 29 }
+    else if name == "PWR" { 30 }
+    else if name == "SYS" { 31 }
+    else if name == "ERR" { 100 }
+    else if name == "DEBUG" { 101 }
+    else if name == "ZERR" { 102 }
+    else { -1 }
+}
+
+fn bm_signal_by_number(n: i64) -> str {
+    if n == 0 { "EXIT" }
+    else if n == 1 { "HUP" }
+    else if n == 2 { "INT" }
+    else if n == 3 { "QUIT" }
+    else if n == 4 { "ILL" }
+    else if n == 5 { "TRAP" }
+    else if n == 6 { "ABRT" }
+    else if n == 7 { "BUS" }
+    else if n == 8 { "FPE" }
+    else if n == 9 { "KILL" }
+    else if n == 10 { "USR1" }
+    else if n == 11 { "SEGV" }
+    else if n == 12 { "USR2" }
+    else if n == 13 { "PIPE" }
+    else if n == 14 { "ALRM" }
+    else if n == 15 { "TERM" }
+    else if n == 16 { "STKFLT" }
+    else if n == 17 { "CHLD" }
+    else if n == 18 { "CONT" }
+    else if n == 19 { "STOP" }
+    else if n == 20 { "TSTP" }
+    else if n == 21 { "TTIN" }
+    else if n == 22 { "TTOU" }
+    else if n == 23 { "URG" }
+    else if n == 24 { "XCPU" }
+    else if n == 25 { "XFSZ" }
+    else if n == 26 { "VTALRM" }
+    else if n == 27 { "PROF" }
+    else if n == 28 { "WINCH" }
+    else if n == 29 { "IO" }
+    else if n == 30 { "PWR" }
+    else if n == 31 { "SYS" }
+    else { "" }
+}
+
+/// Canonicalise a trap signal spelling: `0` -> `EXIT`, numeric signals to
+/// names, and an optional `SIG` prefix stripped. Returns None for unknown
+/// (including lower-case) names, matching measured zsh behaviour.
+pub fn trap_normalize(raw: str) -> Option<str> {
+    if bm_all_decimal(raw.clone()) {
+        let n = bm_parse_dec(raw)
+        let nm = bm_signal_by_number(n)
+        if nm.len() > 0 {
+            return .Some(nm)
+        }
+        return .None
+    }
+    let candidate = if raw.starts_with("SIG") && raw.len() > 3 {
+        bm_slice(raw, 3, raw.len())
+    } else {
+        raw.clone()
+    }
+    if trap_signal_number(candidate.clone()) >= 0 {
+        return .Some(candidate)
+    }
+    // Also accept the raw name itself when it did not have SIG prefix.
+    if trap_signal_number(raw.clone()) >= 0 {
+        return .Some(raw.clone())
+    }
+    .None
+}
+
+fn bm_all_decimal(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48 || c > 57 {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn bm_parse_dec(s: str) -> i64 {
+    let v: i64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        v = v * 10 + (s.byte(i) - 48).to_i64()
+        i += 1
+    }
+    v
+}
+
+/// zsh trap listing order: EXIT first, real signals by number, then pseudos.
+fn bm_trap_order() -> Vec<str> {
+    let v = Vec.new<str>()
+    v.push("EXIT")
+    v.push("HUP")
+    v.push("INT")
+    v.push("QUIT")
+    v.push("ILL")
+    v.push("TRAP")
+    v.push("ABRT")
+    v.push("BUS")
+    v.push("FPE")
+    v.push("KILL")
+    v.push("USR1")
+    v.push("SEGV")
+    v.push("USR2")
+    v.push("PIPE")
+    v.push("ALRM")
+    v.push("TERM")
+    v.push("STKFLT")
+    v.push("CHLD")
+    v.push("CONT")
+    v.push("STOP")
+    v.push("TSTP")
+    v.push("TTIN")
+    v.push("TTOU")
+    v.push("URG")
+    v.push("XCPU")
+    v.push("XFSZ")
+    v.push("VTALRM")
+    v.push("PROF")
+    v.push("WINCH")
+    v.push("IO")
+    v.push("PWR")
+    v.push("SYS")
+    v.push("ERR")
+    v.push("DEBUG")
+    v.push("ZERR")
+    v
+}
+
+pub fn trap_add(mut table: TrapTable, signal: str, command: str) -> bool {
+    match trap_normalize(signal) {
+        .Some(canon) => {
+            table.entries.insert(canon, command.clone())
+            true
+        }
+        .None => false,
+    }
+}
+
+pub fn trap_remove(mut table: TrapTable, signal: str) -> bool {
+    match trap_normalize(signal) {
+        .Some(canon) => match table.entries.remove(canon) {
+            .Some(_) => true,
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+pub fn trap_get(table: TrapTable, signal: str) -> Option<str> {
+    match trap_normalize(signal) {
+        .Some(canon) => table.entries.lookup(canon),
+        .None => .None,
+    }
+}
+
+/// Command registered for the EXIT pseudo-signal, if any.
+pub fn trap_exit_command(table: TrapTable) -> Option<str> {
+    table.entries.lookup("EXIT")
+}
+
+/// Rendered `trap -- 'cmd' SIG` lines in zsh order.
+pub fn trap_lines(table: TrapTable) -> Vec<str> {
+    let lines = Vec.new<str>()
+    let order = bm_trap_order()
+    let i: u64 = 0
+    while i < order.len() {
+        let sig = order[i].clone()
+        match table.entries.lookup(sig.clone()) {
+            .Some(cmd) => {
+                let q = bm_quote_always(cmd)
+                lines.push("trap -- ${q} ${sig}")
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    lines
+}
+
+/// `trap` builtin. Forms:
+/// * `trap` list handlers,
+/// * `trap 'CMD' SIG...` add,
+/// * `trap - SIG...` remove,
+/// * `trap '' SIG...` ignore (empty command stored).
+pub fn builtin_trap(mut table: TrapTable, args: Vec<str>) -> MoreResult {
+    if args.len() == 0 {
+        let lines = trap_lines(table)
+        let out = std.text.join(lines, "\n")
+        if out.len() > 0 {
+            return bm_mr_out("${out}\n")
+        }
+        return bm_mr_ok()
+    }
+    let first = args[0].clone()
+    if first == "-" {
+        let err = ""
+        let bad = false
+        let i: u64 = 1
+        while i < args.len() {
+            let sig = args[i].clone()
+            if !trap_remove(mut table, sig.clone()) {
+                if err.len() > 0 {
+                    err.push("\n")
+                }
+                err.push("undefined signal: ")
+                err.push(sig)
+                bad = true
+            }
+            i += 1
+        }
+        if bad {
+            return bm_mr_err(1, err, false, "trap", false)
+        }
+        return bm_mr_ok()
+    }
+    let command = first
+    let err = ""
+    let bad = false
+    let i: u64 = 1
+    while i < args.len() {
+        let sig = args[i].clone()
+        if !trap_add(mut table, sig.clone(), command.clone()) {
+            if err.len() > 0 {
+                err.push("\n")
+            }
+            err.push("undefined signal: ")
+            err.push(sig)
+            bad = true
+        }
+        i += 1
+    }
+    if bad {
+        return bm_mr_err(1, err, false, "trap", false)
+    }
+    bm_mr_ok()
+}
+
+// ===========================================================================
+// ulimit (documented stub)
+// ===========================================================================
+
+/// Soft/hard limit table. The pure stub seeds nothing; missing resources
+/// render as `unlimited`. An integration with real rlimits can populate this.
+pub struct UlimitTable {
+    pub soft: Map<str, str>
+    pub hard: Map<str, str>
+}
+
+pub fn UlimitTable.stub() -> UlimitTable {
+    UlimitTable { soft: Map.new<str, str>(), hard: Map.new<str, str>() }
+}
+
+fn bm_ulimit_desc(c: u8) -> str {
+    if c == 116 { "cpu time (seconds)" }
+    else if c == 102 { "file size (blocks)" }
+    else if c == 100 { "data seg size (kbytes)" }
+    else if c == 115 { "stack size (kbytes)" }
+    else if c == 99 { "core file size (blocks)" }
+    else if c == 109 { "resident set size (kbytes)" }
+    else if c == 117 { "processes" }
+    else if c == 110 { "file descriptors" }
+    else if c == 108 { "locked-in-memory size (kbytes)" }
+    else if c == 118 { "address space (kbytes)" }
+    else if c == 120 { "file locks" }
+    else if c == 105 { "pending signals" }
+    else if c == 113 { "bytes in POSIX msg queues" }
+    else if c == 101 { "max nice" }
+    else if c == 114 { "max rt priority" }
+    else { "resource" }
+}
+
+fn bm_ulimit_order() -> Vec<u8> {
+    let v = Vec.new<u8>()
+    v.push(116) // t
+    v.push(102) // f
+    v.push(100) // d
+    v.push(115) // s
+    v.push(99)  // c
+    v.push(109) // m
+    v.push(117) // u
+    v.push(110) // n
+    v.push(108) // l
+    v.push(118) // v
+    v.push(120) // x
+    v.push(105) // i
+    v.push(113) // q
+    v.push(101) // e
+    v.push(114) // r
+    v
+}
+
+fn bm_is_limit_value(a: str) -> bool {
+    if a == "unlimited" || a == "hard" || a == "soft" {
+        return true
+    }
+    bm_all_decimal(a)
+}
+
+fn bm_ulimit_get(table: UlimitTable, letter: u8, hard: bool) -> str {
+    let key = bm_char_str(letter)
+    if hard {
+        match table.hard.lookup(key) {
+            .Some(v) => v,
+            .None => "unlimited",
+        }
+    } else {
+        match table.soft.lookup(key) {
+            .Some(v) => v,
+            .None => "unlimited",
+        }
+    }
+}
+
+/// Parse + apply + render a ulimit invocation against an owned table.
+pub fn ulimit_with_table(mut table: UlimitTable, args: Vec<str>) -> MoreResult {
+    let hard = false
+    let soft = false
+    let all = false
+    let pending = Vec.new<u8>()
+    let queries = Vec.new<(u8, bool, bool)>()
+    let sets = Vec.new<(u8, bool, bool, str)>()
+    let err = ""
+    let bad = false
+
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                let c = a.byte(j)
+                if c == 72 {
+                    hard = true
+                } else if c == 83 {
+                    soft = true
+                } else if c == 97 {
+                    all = true
+                } else if bm_ulimit_desc(c) != "resource" || c == 102 {
+                    // Known resource letter (f is the default and always known).
+                    pending.push(c)
+                } else {
+                    let mb = std.bytes.Bytes.new()
+                    mb.push_str("bad option: -")
+                    mb.push_byte(c)
+                    return bm_mr_err(1, mb.into_str_lossy(), false, "ulimit", false)
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        // Non-flag token: a limit value.
+        if !bm_is_limit_value(a.clone()) {
+            let msg = "invalid number: $a"
+            return bm_mr_err(1, msg, false, "ulimit", false)
+        }
+        if pending.len() == 0 {
+            sets.push((102, hard, soft, a.clone()))
+        } else {
+            let pi: u64 = 0
+            while pi < pending.len() {
+                sets.push((pending[pi], hard, soft, a.clone()))
+                pi += 1
+            }
+        }
+        pending.clear()
+        i += 1
+    }
+    // Remaining resource letters are queries.
+    let qi: u64 = 0
+    while qi < pending.len() {
+        queries.push((pending[qi], hard, soft))
+        qi += 1
+    }
+
+    // Apply sets.
+    let si: u64 = 0
+    while si < sets.len() {
+        let letter = sets[si].0
+        let is_hard = sets[si].1
+        let is_soft = sets[si].2
+        let val = sets[si].3.clone()
+        let key = bm_char_str(letter)
+        if is_hard {
+            table.hard.insert(key.clone(), val.clone())
+        }
+        if is_soft || !is_hard {
+            // Default manipulation is soft; `-H` alone sets hard only.
+            if !is_hard || is_soft {
+                table.soft.insert(key, val)
+            }
+        }
+        si += 1
+    }
+
+    if bad {
+        return bm_mr_err(1, err, false, "ulimit", false)
+    }
+
+    // Render.
+    if all {
+        let out = ""
+        let order = bm_ulimit_order()
+        let oi: u64 = 0
+        while oi < order.len() {
+            let c = order[oi]
+            let val = bm_ulimit_get(table, c, hard)
+            let desc = bm_ulimit_desc(c)
+            let key = bm_char_str(c)
+            out.push("-")
+            out.push(key)
+            out.push(": ")
+            out.push(desc)
+            // Pad to a plausible column (best-effort; not byte-asserted).
+            let label_len = 4 + desc.len()
+            let pad: i64 = 34 - label_len.to_i64()
+            let p: u64 = if pad > 0 { pad.to_u64() } else { 1 }
+            let pi2: u64 = 0
+            while pi2 < p {
+                out.push(" ")
+                pi2 += 1
+            }
+            out.push(val)
+            out.push("\n")
+            oi += 1
+        }
+        return bm_mr_out(out)
+    }
+    if queries.len() == 0 {
+        if sets.len() > 0 {
+            // Pure set operation: zsh prints nothing.
+            return bm_mr_ok()
+        }
+        // Bare `ulimit` defaults to `-f` query.
+        let v = bm_ulimit_get(table, 102, false)
+        return bm_mr_out("${v}\n")
+    }
+    if queries.len() == 1 {
+        let q = queries[0]
+        let v = bm_ulimit_get(table, q.0, q.1)
+        return bm_mr_out("${v}\n")
+    }
+    let out = ""
+    let k: u64 = 0
+    while k < queries.len() {
+        let q = queries[k]
+        let key = bm_char_str(q.0)
+        let val = bm_ulimit_get(table, q.0, q.1)
+        let desc = bm_ulimit_desc(q.0)
+        out.push("-")
+        out.push(key)
+        out.push(": ")
+        out.push(desc)
+        out.push(" ")
+        out.push(val)
+        out.push("\n")
+        k += 1
+    }
+    bm_mr_out(out)
+}
+
+/// Stateless `ulimit` entry point: each call uses a fresh stub table. This
+/// matches the corpus set case (`ulimit -S 1024` -> status 0, no output) and
+/// prints `unlimited` for the default/-f query.
+pub fn builtin_ulimit(args: Vec<str>) -> MoreResult {
+    let table = UlimitTable.stub()
+    ulimit_with_table(mut table, args)
+}
+
+// ===========================================================================
+// history / fc (optional stubs)
+// ===========================================================================
+
+/// Ordered command history for the optional `history`/`fc` stubs.
+pub struct HistoryTable {
+    pub entries: Vec<str>
+}
+
+pub fn HistoryTable.new() -> HistoryTable {
+    HistoryTable { entries: Vec.new<str>() }
+}
+
+pub fn history_push(mut table: HistoryTable, line: str) {
+    table.entries.push(line.clone())
+}
+
+fn bm_history_render(table: HistoryTable) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < table.entries.len() {
+        let n = i + 1
+        out.push("  ")
+        out.push(bm_i64_str(n.to_i64()))
+        out.push("  ")
+        out.push(table.entries[i].clone())
+        out.push("\n")
+        i += 1
+    }
+    out
+}
+
+/// `history` is zsh's `fc -l` alias; the empty-history diagnostic even uses
+/// the `fc:` prefix, measured as `zsh:fc:1: no such event: 1`.
+pub fn builtin_history(mut table: HistoryTable, args: Vec<str>) -> MoreResult {
+    builtin_fc(mut table, args)
+}
+
+/// Minimal `fc` stub. `-l` lists buffered entries; with no entries it returns
+/// the measured `no such event: 1`. Editing/re-execution modes are documented
+/// as unsupported.
+pub fn builtin_fc(mut table: HistoryTable, args: Vec<str>) -> MoreResult {
+    // `fc` with no editing command and `fc -l` both list history.
+    let want_list = args.len() == 0 || bm_args_have(args, "-l")
+    if want_list {
+        if table.entries.len() == 0 {
+            return bm_mr_err(1, "no such event: 1", false, "fc", false)
+        }
+        return bm_mr_out(bm_history_render(table))
+    }
+    bm_mr_err(1, "fc: history editing/re-execution is not supported in this build", false, "fc", false)
+}
+
+fn bm_args_have(args: Vec<str>, needle: str) -> bool {
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == needle {
+            return true
+        }
+        i += 1
+    }
+    false
+}
