@@ -10,3 +10,243 @@ pub fn is_builtin(name: str) -> bool {
         name == "exit" || name == "return" || name == "builtin" ||
         name == "command"
 }
+
+fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if name == ":" || name == "true" { return er(0) }
+    if name == "false" { return er(1) }
+    if name == "echo" {
+        let i: u64 = 0
+        let nflag = false
+        // very basic: no option parsing except -n
+        let start: u64 = 0
+        if args.len() > 0 && args[0] == "-n" { nflag = true; start = 1 }
+        let j = start
+        while j < args.len() {
+            if j > start { out.push(" ") }
+            out.push(args[j].clone())
+            j = j + 1
+        }
+        if !nflag { out.push("\n") }
+        return er(0)
+    }
+    if name == "print" {
+        // basic print: -r (raw), -n (no newline), -- end
+        let nflag = false
+        let i: u64 = 0
+        while i < args.len() {
+            let a = args[i].clone()
+            if a == "-n" { nflag = true; i = i + 1; continue }
+            if a == "-r" { i = i + 1; continue }
+            if a == "-rn" || a == "-nr" { nflag = true; i = i + 1; continue }
+            if a == "--" { i = i + 1; break }
+            break
+        }
+        let first = true
+        while i < args.len() {
+            if !first { out.push(" ") }
+            out.push(args[i].clone())
+            first = false
+            i = i + 1
+        }
+        if !nflag { out.push("\n") }
+        return er(0)
+    }
+    if name == "pwd" {
+        let p = env_get_scalar(env, "PWD")
+        if p.len() > 0 { out.push(p) } else { out.push("/") }
+        out.push("\n")
+        return er(0)
+    }
+    if name == "cd" {
+        let raw = if args.len() > 0 { args[0].clone() } else {
+            match std.sys.Env.var("HOME") { .Some(h) => h, .None => "/" }
+        }
+        let old_pwd = env_get_scalar(env, "PWD")
+        let requested = if raw == "-" {
+            let old = env_get_scalar(env, "OLDPWD")
+            if old.len() > 0 { old } else { old_pwd.clone() }
+        } else {
+            raw
+        }
+        let target = shell_resolve_path(env, requested)
+        let exists = std.sys.Fs.exists(target.clone()) catch { _ => false }
+        if !exists {
+            err.push("zsh-blood: cd: no such file or directory: ")
+            err.push(requested)
+            err.push("\n")
+            return er(1)
+        }
+        let is_dir: bool = try {
+            let _entries = std.sys.Fs.list(target.clone())?
+            true
+        } catch {
+            _ => false
+        }
+        if !is_dir {
+            err.push("zsh-blood: cd: not a directory: ")
+            err.push(requested)
+            err.push("\n")
+            return er(1)
+        }
+        env.vars.insert("OLDPWD".clone(), core.Variable.Scalar { value: old_pwd, exported: false, readonly: false })
+        env.vars.insert("PWD".clone(), core.Variable.Scalar { value: target.clone(), exported: true, readonly: false })
+        if raw == "-" {
+            out.push(target)
+            out.push("\n")
+        }
+        return er(0)
+    }
+    if name == "export" {
+        let i: u64 = 0
+        while i < args.len() {
+            let a = args[i].clone()
+            if a.contains("=") {
+                let eq = a.find("=") catch { _ => 0 }
+                let k = a[0..eq]
+                let v = a[eq + 1..a.len()]
+                env.vars.insert(k.clone(), core.Variable.Scalar { value: v.clone(), exported: true, readonly: false })
+            } else {
+                // mark existing as exported
+                let k = a
+                let cur = env_get_scalar(env, k.clone())
+                env.vars.insert(k.clone(), core.Variable.Scalar { value: cur, exported: true, readonly: false })
+            }
+            i = i + 1
+        }
+        return er(0)
+    }
+    if name == "unset" {
+        for a in args { env.vars.remove(a.clone()); let _ = a }
+        return er(0)
+    }
+    if name == "set" {
+        let positionals: Vec<str> = Vec.new<str>()
+        let saw_dashdash = false
+        let i: u64 = 0
+        while i < args.len() {
+            let a = args[i].clone()
+            if saw_dashdash {
+                positionals.push(a)
+                i = i + 1
+                continue
+            }
+            if a == "--" {
+                saw_dashdash = true
+                i = i + 1
+                continue
+            }
+            if a.starts_with("-") || a.starts_with("+") {
+                env.options.insert(a, true)
+                i = i + 1
+                continue
+            }
+            // `set a b c` also sets positional parameters in the basic non-option form.
+            let j = i
+            while j < args.len() {
+                positionals.push(args[j].clone())
+                j = j + 1
+            }
+            break
+        }
+        if saw_dashdash || positionals.len() > 0 {
+            env.positional = positionals
+        }
+        return er(0)
+    }
+    if name == "shift" {
+        let n: u64 = if args.len() > 0 { std.num.parse_u64(args[0]) catch { _ => 1 } } else { 1 }
+        let i: u64 = 0
+        while i < n && env.positional.len() > 0 {
+            let _ = env.positional.remove(0) catch { _ => "" }
+            i = i + 1
+        }
+        return er(0)
+    }
+    if name == "exit" {
+        let code: i32 = if args.len() > 0 { std.num.parse_i64(args[0]).to_i32() catch { _ => 0 } } else { env.status }
+        return er_exit(code)
+    }
+    if name == "return" {
+        let code: i32 = if args.len() > 0 { std.num.parse_i64(args[0]).to_i32() catch { _ => 0 } } else { env.status }
+        return er_return(code)
+    }
+    if name == "eval" {
+        let src = std.text.join(args, " ")
+        let script = syntax.parse(src) catch { e => {
+            err.push("zsh-blood: ")
+            err.push(e.message)
+            err.push("\n")
+            return er(1)
+        } }
+        return run_script_state(mut env, script)
+    }
+    if name == "." || name == "source" {
+        if args.len() == 0 { return er(0) }
+        let path = shell_resolve_path(env, args[0].clone())
+        let src = std.sys.Fs.read_text(path) catch { _ => {
+            err.push("zsh-blood: source: cannot open ")
+            err.push(args[0].clone())
+            err.push("\n")
+            return er(1)
+        } }
+        let script = syntax.parse(src) catch { e => {
+            err.push("zsh-blood: ")
+            err.push(e.message)
+            err.push("\n")
+            return er(1)
+        } }
+        return run_script_state(mut env, script)
+    }
+    if name == "[[" {
+        let end = args.len()
+        if end > 0 && args[end - 1] == "]]" {
+            end = end - 1
+        }
+        let expr_parts: Vec<str> = Vec.new<str>()
+        let i: u64 = 0
+        while i < end {
+            expr_parts.push(args[i].clone())
+            i = i + 1
+        }
+        let expr = std.text.join(expr_parts, " ")
+        return run_cond(mut env, expr)
+    }
+    if name == "test" || name == "[" {
+        return run_test_builtin(args, name == "[")
+    }
+    if name == "typeset" || name == "local" || name == "declare" {
+        // minimal: treat as assignment/export-ish
+        let i: u64 = 0
+        while i < args.len() {
+            let a = args[i].clone()
+            if a.starts_with("-") { i = i + 1; continue }
+            if a.contains("=") {
+                let eq = a.find("=") catch { _ => 0 }
+                let k = a[0..eq].clone()
+                let v = a[eq + 1..a.len()].clone()
+                env_set_scalar(mut env, k, v, false)
+            } else {
+                if !env.vars.contains(a.clone()) {
+                    env_set_scalar(mut env, a.clone(), "", false)
+                }
+            }
+            i = i + 1
+        }
+        return er(0)
+    }
+    if name == "builtin" || name == "command" {
+        if args.len() == 0 { return er(0) }
+        let inner = args[0].clone()
+        let rest: Vec<str> = Vec.new<str>()
+        let i: u64 = 1
+        while i < args.len() { rest.push(args[i].clone()); i = i + 1 }
+        if is_builtin(inner) {
+            return run_builtin_inner(mut env, inner, rest, mut out, mut err)
+        }
+        return run_external(mut env, inner, rest, [], [])
+    }
+    err.push("zsh-blood: unknown builtin: ")
+    err.push(name)
+    err.push("\n")
+    er(127)
+}

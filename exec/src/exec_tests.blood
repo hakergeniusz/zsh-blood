@@ -1,0 +1,311 @@
+namespace exec
+
+fn test_lit(text: str) -> core.Word {
+    core.Word {
+        parts: [core.WordPart.Lit { text: text.clone(), quote: core.QuoteKind.Unquoted }],
+    }
+}
+
+fn test_var(name: str) -> core.Word {
+    core.Word {
+        parts: [core.WordPart.Var { name: name.clone() }],
+    }
+}
+
+fn test_simple(move args: Vec<core.Word>, move redirs: Vec<core.Redirect>) -> core.Command {
+    core.Command.Simple(core.SimpleCmd {
+        assigns: [],
+        args,
+        redirs,
+    })
+}
+
+fn test_assign(name: str, value: str) -> core.Command {
+    core.Command.Simple(core.SimpleCmd {
+        assigns: [(name.clone(), test_lit(value))],
+        args: [],
+        redirs: [],
+    })
+}
+
+fn test_redirect(path: str) -> core.Redirect {
+    core.Redirect {
+        fd: 1,
+        kind: core.RedirectKind.Write,
+        target: test_lit(path),
+        heredoc: "",
+    }
+}
+
+test "true and false builtins return their statuses" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let ok_script = core.Script { commands: [test_simple([test_lit("true")], [])] }
+        assert exec.run_script(env, ok_script) == 0
+
+        let env2 = core.Env.new()
+        let bad_script = core.Script { commands: [test_simple([test_lit("false")], [])] }
+        assert exec.run_script(env2, bad_script) == 1
+    }
+}
+
+test "assignment, parameter expansion, echo, and file redirection work" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/out.txt"
+
+        let echo = test_simple(
+            [test_lit("echo"), test_var("FOO")],
+            [test_redirect(path.clone())],
+        )
+        let script = core.Script {
+            commands: [test_assign("FOO", "bar"), echo],
+        }
+        let env = core.Env.new()
+        let status = exec.run_script(env, script)
+        assert status == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "bar\n"
+    }
+}
+
+test "echo -n and exit status expansion are handled" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-status")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/status.txt"
+
+        let false_cmd = test_simple([test_lit("false")], [])
+        let echo_status = test_simple(
+            [test_lit("echo"), test_lit("-n"), test_var("?")],
+            [test_redirect(path.clone())],
+        )
+        let script = core.Script { commands: [false_cmd, echo_status] }
+        let env = core.Env.new()
+        let status = exec.run_script(env, script)
+        assert status == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "1"
+    }
+}
+
+fn test_redirect_fd(path: str, kind: core.RedirectKind, fd: i32) -> core.Redirect {
+    core.Redirect {
+        fd,
+        kind,
+        target: test_lit(path),
+        heredoc: "",
+    }
+}
+
+test "if branches execute the selected body" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-if")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/if.txt"
+
+        let cond = test_simple([test_lit("true")], [])
+        let yes = test_simple([test_lit("echo"), test_lit("YES")], [test_redirect(path.clone())])
+        let no = test_simple([test_lit("echo"), test_lit("NO")], [test_redirect(path.clone())])
+        let cmd = core.Command.If {
+            branches: [(cond, yes)],
+            else_body: Option.Some(std.Box.new(no)),
+        }
+        let env = core.Env.new()
+        assert exec.run_script(env, core.Script { commands: [cmd] }) == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "YES\n"
+    }
+}
+
+test "for loops split words and append each body output" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-for")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/for.txt"
+        let append = test_redirect_fd(path.clone(), core.RedirectKind.Append, 1)
+        let body = test_simple([test_lit("echo"), test_var("x")], [append])
+        let cmd = core.Command.For {
+            name: "x",
+            words: Option.Some([test_lit("a"), test_lit("b")]),
+            body: std.Box.new(body),
+        }
+        let env = core.Env.new()
+        assert exec.run_script(env, core.Script { commands: [cmd] }) == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "a\nb\n"
+    }
+}
+
+test "or lists run the right-hand command after failure" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-or")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/or.txt"
+
+        let failed = test_simple([test_lit("false")], [])
+        let recovered = test_simple(
+            [test_lit("echo"), test_lit("recovered")],
+            [test_redirect(path.clone())],
+        )
+        let cmd = core.Command.AndOr {
+            first: std.Box.new(failed),
+            rest: [(false, recovered)],
+        }
+        let env = core.Env.new()
+        assert exec.run_script(env, core.Script { commands: [cmd] }) == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "recovered\n"
+    }
+}
+
+test "cd updates PWD and relative redirections resolve there" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-cd")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let relative = "pwd.txt"
+        let absolute = "${dir_path}/pwd.txt"
+
+        let cd = test_simple([test_lit("cd"), test_lit(dir_path.clone())], [])
+        let pwd = test_simple([test_lit("pwd")], [test_redirect(relative.clone())])
+        let env = core.Env.new()
+        let status = exec.run_script(env, core.Script { commands: [cd, pwd] })
+        assert status == 0
+
+        let got = std.sys.Fs.read_text(absolute.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        let expected = "${dir_path}\n"
+        assert got == expected
+    }
+}
+
+test "stderr redirection captures builtin error text" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-err")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/stderr.txt"
+        let redir = test_redirect_fd(path.clone(), core.RedirectKind.Write, 2)
+        let source = test_simple(
+            [test_lit("source"), test_lit("/nonexistent/zshblood/exec/script.zsh")],
+            [redir],
+        )
+        let env = core.Env.new()
+        let status = exec.run_script(env, core.Script { commands: [source] })
+        assert status == 1
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got.contains("cannot open")
+    }
+}
+
+test "external commands run and honor stdout redirection" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-ext")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/external.txt"
+        let cmd = test_simple(
+            [test_lit("/bin/echo"), test_lit("external-ok")],
+            [test_redirect(path.clone())],
+        )
+        let env = core.Env.new()
+        assert exec.run_script(env, core.Script { commands: [cmd] }) == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "external-ok\n"
+    }
+}
+
+test "pipelines pass captured stdout between external stages" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-pipe")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/pipeline.txt"
+
+        let producer = test_simple([test_lit("/bin/echo"), test_lit("pipe-data")], [])
+        let consumer = test_simple([test_lit("/bin/cat")], [test_redirect(path.clone())])
+        let pipe = core.Command.Pipeline {
+            negated: false,
+            parts: [producer, consumer],
+        }
+        let env = core.Env.new()
+        assert exec.run_script(env, core.Script { commands: [pipe] }) == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "pipe-data\n"
+    }
+}
+
+test "unquoted variables split on IFS and arithmetic expands" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-split")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let words_path = "${dir_path}/words.txt"
+        let arith_path = "${dir_path}/arith.txt"
+
+        let append = test_redirect_fd(words_path.clone(), core.RedirectKind.Append, 1)
+        let loop_body = test_simple([test_lit("echo"), test_var("ITEM")], [append])
+        let loop_cmd = core.Command.For {
+            name: "ITEM",
+            words: Option.Some([test_var("ITEMS")]),
+            body: std.Box.new(loop_body),
+        }
+        let arith_word = core.Word { parts: [core.WordPart.Arith { body: "2 + 3" }] }
+        let arith_echo = test_simple(
+            [test_lit("echo"), arith_word],
+            [test_redirect(arith_path.clone())],
+        )
+        let script = core.Script {
+            commands: [test_assign("ITEMS", "one two"), loop_cmd, arith_echo],
+        }
+        let env = core.Env.new()
+        assert exec.run_script(env, script) == 0
+
+        let words_got = std.sys.Fs.read_text(words_path.clone()) catch { _ => "READ_FAILED" }
+        let arith_got = std.sys.Fs.read_text(arith_path.clone()) catch { _ => "READ_FAILED" }
+        let arith_true = core.Command.Arith { expr: "3 < 5" }
+        let arith_false = core.Command.Arith { expr: "3 > 5" }
+        assert exec.run_script(core.Env.new(), core.Script { commands: [arith_true] }) == 0
+        assert exec.run_script(core.Env.new(), core.Script { commands: [arith_false] }) == 1
+
+        std.r#test.TempDir.close(move dir)?
+        assert words_got == "one\ntwo\n"
+        assert arith_got == "5\n"
+    }
+}
+
+test "set -- populates numeric and hash positional parameters" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-exec-set")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let path = "${dir_path}/positionals.txt"
+
+        let set_cmd = test_simple(
+            [test_lit("set"), test_lit("--"), test_lit("a"), test_lit("b")],
+            [],
+        )
+        let echo_cmd = test_simple(
+            [test_lit("echo"), test_var("#"), test_var("1"), test_var("2")],
+            [test_redirect(path.clone())],
+        )
+        let env = core.Env.new()
+        assert exec.run_script(env, core.Script { commands: [set_cmd, echo_cmd] }) == 0
+
+        let got = std.sys.Fs.read_text(path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert got == "2 a b\n"
+    }
+}

@@ -1,8 +1,1327 @@
 /// AST execution engine: pipelines, redirections, commands, control flow.
 namespace exec
 
+pub struct ExecResult {
+    pub status: i32
+    pub exit_shell: bool
+    pub return_func: bool
+}
+
+fn er(status: i32) -> ExecResult {
+    ExecResult { status, exit_shell: false, return_func: false }
+}
+
+fn er_exit(status: i32) -> ExecResult {
+    let normalized = status % 256
+    let code = if normalized < 0 { normalized + 256 } else { normalized }
+    ExecResult { status: code, exit_shell: true, return_func: false }
+}
+
+fn er_return(status: i32) -> ExecResult {
+    ExecResult { status, exit_shell: false, return_func: true }
+}
+
 pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let _ = env
+    let state = clone_env(env)
+    init_env(mut state)
+    let r = run_script_state(mut state, script)
+    r.status
+}
+
+fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Process } {
+    if !env.vars.contains("PWD") {
+        let pwd = std.sys.Env.var("PWD") ?? "/"
+        env.vars.insert("PWD".clone(), core.Variable.Scalar { value: pwd, exported: true, readonly: false })
+    }
+    env.status = 0
+}
+
+pub fn run_script_state(mut env: core.Env, script: core.Script) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let last: i32 = 0
+    for cmd in script.commands {
+        let r = run_command(mut env, cmd)
+        last = r.status
+        env.status = r.status
+        if r.exit_shell || r.return_func {
+            return r
+        }
+    }
+    er(last)
+}
+
+fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    match cmd {
+        .Simple(sc) => run_simple(mut env, sc),
+        .Pipeline { negated, parts } => {
+            let r = run_pipeline(mut env, negated, parts)
+            env.status = r.status
+            r
+        },
+        .AndOr { first, rest } => {
+            let r = run_command(mut env, std.Box.view(first))
+            let status = r.status
+            env.status = status
+            if r.exit_shell || r.return_func { return r }
+            let cur = status
+            for pair in rest {
+                let want = pair.0
+                let should_run = if want { cur == 0 } else { cur != 0 }
+                if should_run {
+                    let rr = run_command(mut env, pair.1)
+                    cur = rr.status
+                    env.status = cur
+                    if rr.exit_shell || rr.return_func { return rr }
+                }
+            }
+            er(cur)
+        },
+        .List { items } => {
+            let last: i32 = 0
+            for item in items {
+                let r = run_command(mut env, item.0)
+                last = r.status
+                env.status = last
+                if r.exit_shell || r.return_func { return r }
+                // background '&' ignored for now (run foreground)
+                let _ = item.1
+            }
+            er(last)
+        },
+        .If { branches, else_body } => {
+            for br in branches {
+                let cr = run_command(mut env, br.0)
+                if cr.exit_shell || cr.return_func { return cr }
+                if cr.status == 0 {
+                    return run_command(mut env, br.1)
+                }
+            }
+            match else_body {
+                .Some(b) => run_command(mut env, std.Box.view(b)),
+                .None => er(0),
+            }
+        },
+        .While { until, cond, body } => {
+            let last: i32 = 0
+            loop {
+                let cr = run_command(mut env, std.Box.view(cond))
+                if cr.exit_shell || cr.return_func { return cr }
+                let take = if until { cr.status != 0 } else { cr.status == 0 }
+                if !take { break }
+                let br = run_command(mut env, std.Box.view(body))
+                last = br.status
+                env.status = last
+                if br.exit_shell || br.return_func { return br }
+            }
+            er(last)
+        },
+        .For { name, words, body } => {
+            let items: Vec<str> = match words {
+                .Some(ws) => expand_words(mut env, ws),
+                .None => env.positional.clone(),
+            }
+            let last: i32 = 0
+            for item in items {
+                env_set_scalar(mut env, name.clone(), item.clone(), false)
+                let br = run_command(mut env, std.Box.view(body))
+                last = br.status
+                env.status = last
+                if br.exit_shell || br.return_func { return br }
+            }
+            er(last)
+        },
+        .Case { word, arms } => {
+            let vals = expand_word_simple(mut env, word)
+            let w = if vals.len() > 0 { vals[0].clone() } else { "" }
+            for arm in arms {
+                for pat in arm.0 {
+                    let pats = expand_word_simple(mut env, pat)
+                    let p = if pats.len() > 0 { pats[0].clone() } else { "" }
+                    if pattern_match(w, p) {
+                        return run_command(mut env, arm.1)
+                    }
+                }
+            }
+            er(0)
+        },
+        .Function { name, body } => {
+            env.functions.insert(name.clone(), clone_command(std.Box.view(body)))
+            er(0)
+        },
+        .Group(inner) => run_command(mut env, std.Box.view(inner)),
+        .Subshell(inner) => {
+            // best-effort subshell: run in cloned env state
+            let sub = clone_env(env)
+            let r = run_command(mut sub, std.Box.view(inner))
+            // subshell does not propagate return/exit to parent except status
+            er(r.status)
+        },
+        .Arith { expr } => {
+            let v = eval_arith_simple(mut env, expr)
+            if v == 0 { er(1) } else { er(0) }
+        },
+        .Cond { expr } => run_cond(mut env, expr),
+        .Noop => er(0),
+    }
+}
+
+fn clone_env(env: core.Env) -> core.Env {
+    // shallow-ish clone: maps/vecs/strings are cloned by assignment where possible
+    let vars: Map<str, core.Variable> = Map.new<str, core.Variable>()
+    for k in env.vars.keys_view() {
+        let v = env.vars.get(k) catch { _ => continue }
+        vars.insert(k.clone(), clone_var(v))
+    }
+    let opts: Map<str, bool> = Map.new<str, bool>()
+    for k in env.options.keys_view() {
+        let v = env.options.get(k) catch { _ => continue }
+        opts.insert(k.clone(), v)
+    }
+    let funcs: Map<str, core.Command> = Map.new<str, core.Command>()
+    for k in env.functions.keys_view() {
+        let v = env.functions.get(k) catch { _ => continue }
+        funcs.insert(k.clone(), clone_command(v))
+    }
+    let pos: Vec<str> = Vec.new<str>()
+    for p in env.positional { pos.push(p.clone()) }
+    core.Env { vars, positional: pos, argv0: env.argv0.clone(), status: env.status, options: opts, functions: funcs }
+}
+
+fn clone_var(v: core.Variable) -> core.Variable {
+    match v {
+        .Scalar { value, exported, readonly } => core.Variable.Scalar { value: value.clone(), exported, readonly },
+        .Array { values, exported, readonly } => {
+            let out: Vec<str> = Vec.new<str>()
+            for x in values { out.push(x.clone()) }
+            core.Variable.Array { values: out, exported, readonly }
+        },
+        .Assoc { entries, exported, readonly } => {
+            let out: Map<str, str> = Map.new<str, str>()
+            for k in entries.keys_view() {
+                let val = entries.get(k) catch { _ => continue }
+                out.insert(k.clone(), val.clone())
+            }
+            core.Variable.Assoc { entries: out, exported, readonly }
+        },
+    }
+}
+
+fn clone_command(c: core.Command) -> core.Command {
+    // Commands are structural data; clone by rebuilding common cases.
+    // For v0.1 we clone what we need; fallback to Noop is unsafe so do a conservative clone.
+    match c {
+        .Simple(sc) => .Simple(clone_simple(sc)),
+        .Pipeline { negated, parts } => {
+            let ps: Vec<core.Command> = Vec.new<core.Command>()
+            for p in parts { ps.push(clone_command(p)) }
+            .Pipeline { negated, parts: ps }
+        },
+        .AndOr { first, rest } => {
+            let rs: Vec<(bool, core.Command)> = Vec.new<(bool, core.Command)>()
+            for r in rest { rs.push((r.0, clone_command(r.1))) }
+            .AndOr { first: std.Box.new(clone_command(std.Box.view(first))), rest: rs }
+        },
+        .List { items } => {
+            let xs: Vec<(core.Command, bool)> = Vec.new<(core.Command, bool)>()
+            for it in items { xs.push((clone_command(it.0), it.1)) }
+            .List { items: xs }
+        },
+        .If { branches, else_body } => {
+            let bs: Vec<(core.Command, core.Command)> = Vec.new<(core.Command, core.Command)>()
+            for b in branches { bs.push((clone_command(b.0), clone_command(b.1))) }
+            let eb: Option<std.Box<core.Command>> = match else_body {
+                .Some(b) => Option.Some(std.Box.new(clone_command(std.Box.view(b)))),
+                .None => Option.None,
+            }
+            .If { branches: bs, else_body: eb }
+        },
+        .While { until, cond, body } => .While { until, cond: std.Box.new(clone_command(std.Box.view(cond))), body: std.Box.new(clone_command(std.Box.view(body))) },
+        .For { name, words, body } => {
+            let ws: Option<Vec<core.Word>> = match words {
+                .Some(ww) => {
+                    let out: Vec<core.Word> = Vec.new<core.Word>()
+                    for w in ww { out.push(clone_word(w)) }
+                    Option.Some(out)
+                },
+                .None => Option.None,
+            }
+            .For { name: name.clone(), words: ws, body: std.Box.new(clone_command(std.Box.view(body))) }
+        },
+        .Case { word, arms } => {
+            let as_: Vec<(Vec<core.Word>, core.Command)> = Vec.new<(Vec<core.Word>, core.Command)>()
+            for a in arms {
+                let pats: Vec<core.Word> = Vec.new<core.Word>()
+                for p in a.0 { pats.push(clone_word(p)) }
+                as_.push((pats, clone_command(a.1)))
+            }
+            .Case { word: clone_word(word), arms: as_ }
+        },
+        .Function { name, body } => .Function { name: name.clone(), body: std.Box.new(clone_command(std.Box.view(body))) },
+        .Group(inner) => .Group(std.Box.new(clone_command(std.Box.view(inner)))),
+        .Subshell(inner) => .Subshell(std.Box.new(clone_command(std.Box.view(inner)))),
+        .Arith { expr } => .Arith { expr: expr.clone() },
+        .Cond { expr } => .Cond { expr: expr.clone() },
+        .Noop => .Noop,
+    }
+}
+
+fn clone_simple(sc: core.SimpleCmd) -> core.SimpleCmd {
+    let assigns: Vec<(str, core.Word)> = Vec.new<(str, core.Word)>()
+    for a in sc.assigns { assigns.push((a.0.clone(), clone_word(a.1))) }
+    let args: Vec<core.Word> = Vec.new<core.Word>()
+    for a in sc.args { args.push(clone_word(a)) }
+    let redirs: Vec<core.Redirect> = Vec.new<core.Redirect>()
+    for r in sc.redirs { redirs.push(clone_redirect(r)) }
+    core.SimpleCmd { assigns, args, redirs }
+}
+
+fn clone_word(w: core.Word) -> core.Word {
+    let parts: Vec<core.WordPart> = Vec.new<core.WordPart>()
+    for p in w.parts { parts.push(clone_part(p)) }
+    core.Word { parts }
+}
+
+fn clone_part(p: core.WordPart) -> core.WordPart {
+    match p {
+        .Lit { text, quote } => .Lit { text: text.clone(), quote },
+        .Var { name } => .Var { name: name.clone() },
+        .Param { body, quote } => .Param { body: body.clone(), quote },
+        .Arith { body } => .Arith { body: body.clone() },
+        .CmdSub { body, backtick } => .CmdSub { body: body.clone(), backtick },
+        .Tilde { name } => .Tilde { name: name.clone() },
+    }
+}
+
+fn clone_redirect(r: core.Redirect) -> core.Redirect {
+    core.Redirect { fd: r.fd, kind: r.kind, target: clone_word(r.target), heredoc: r.heredoc.clone() }
+}
+
+fn env_set_scalar(mut env: core.Env, name: str, value: str, exported: bool) {
+    let was_exported = match env.vars.lookup(name.clone()) {
+        .Some(v) => match v { .Scalar { exported: e, .. } => e, .Array { exported: e, .. } => e, .Assoc { exported: e, .. } => e },
+        .None => false,
+    }
+    let ex = exported || was_exported
+    env.vars.insert(name.clone(), core.Variable.Scalar { value: value.clone(), exported: ex, readonly: false })
+}
+
+fn env_get_scalar(env: core.Env, name: str) -> str needs { std.sys.Env, std.sys.Process } {
+    match name {
+        "?" => std.text.show(env.status),
+        "#" => std.text.show(env.positional.len()),
+        "0" => env.argv0.clone(),
+        "*" => std.text.join(env.positional, " "),
+        "@" => std.text.join(env.positional, " "),
+        "$" => std.text.show(std.sys.Process.pid().to_u64()),
+        _ => {
+            if is_numeric_name(name) {
+                let idx = std.num.parse_u64(name) catch { _ => 0 }
+                if idx > 0 && idx <= env.positional.len() {
+                    return env.positional[idx - 1].clone()
+                }
+                return "".clone()
+            }
+            match env.vars.lookup(name) {
+                .Some(v) => match v {
+                    .Scalar { value, .. } => value.clone(),
+                    .Array { values, .. } => if values.len() > 0 { values[0].clone() } else { "" },
+                    .Assoc { .. } => "",
+                },
+                .None => match std.sys.Env.var(name) { .Some(v) => v, .None => "" },
+            }
+        },
+    }
+}
+
+fn expand_words(mut env: core.Env, words: Vec<core.Word>) -> Vec<str> needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let out: Vec<str> = Vec.new<str>()
+    for w in words {
+        let xs = expand_word_simple(mut env, w)
+        for x in xs { out.push(x.clone()) }
+    }
+    out
+}
+
+fn expand_word_simple(mut env: core.Env, w: core.Word) -> Vec<str> needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if w.parts.len() == 1 {
+        match w.parts[0] {
+            .Var { name } => {
+                if name == "@" { return env.positional.clone() }
+                let value = env_get_scalar(env, name)
+                return split_ifs(env, value)
+            },
+            .Param { body, quote } => {
+                if body == "@" { return env.positional.clone() }
+                let value = expand_param(mut env, body.clone())
+                if quote == core.QuoteKind.Unquoted {
+                    return split_ifs(env, value)
+                }
+                return [value.clone()]
+            },
+            _ => (),
+        }
+    }
+    let s = expand_word_to_str(mut env, w)
+    [s]
+}
+
+fn split_ifs(env: core.Env, value: str) -> Vec<str> {
+    if value.len() == 0 { return Vec.new<str>() }
+    let custom = env.vars.lookup("IFS")
+    match custom {
+        .Some(v) => match v {
+            .Scalar { value: ifs, .. } => {
+                if ifs.len() == 0 { return [value.clone()] }
+                return split_on_bytes(value, ifs, false)
+            },
+            _ => split_on_bytes(value, " \t\n", true),
+        },
+        .None => split_on_bytes(value, " \t\n", true),
+    }
+}
+
+fn split_on_bytes(value: str, delims: str, collapse_whitespace: bool) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let cur = ""
+    let i: u64 = 0
+    while i < value.len() {
+        let c = value.byte(i)
+        let is_delim = byte_in_str(c, delims)
+        if is_delim {
+            if collapse_whitespace {
+                if cur.len() > 0 {
+                    out.push(cur.clone())
+                    cur = ""
+                }
+            } else {
+                out.push(cur.clone())
+                cur = ""
+            }
+        } else {
+            cur.push(value[i..i + 1])
+        }
+        i = i + 1
+    }
+    if !collapse_whitespace || cur.len() > 0 {
+        out.push(cur)
+    }
+    out
+}
+
+fn byte_in_str(c: u8, s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == c { return true }
+        i = i + 1
+    }
+    false
+}
+
+fn expand_word_to_str(mut env: core.Env, w: core.Word) -> str needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let out = ""
+    for p in w.parts {
+        match p {
+            .Lit { text, quote } => {
+                let _ = quote
+                out.push(text)
+            },
+            .Var { name } => {
+                out.push(env_get_scalar(env, name))
+            },
+            .Param { body, .. } => {
+                out.push(expand_param(mut env, body))
+            },
+            .Arith { body } => {
+                let v = eval_arith_simple(mut env, body)
+                std.text.push_i64(mut out, v)
+            },
+            .CmdSub { body, .. } => {
+                out.push(run_cmdsub(mut env, body))
+            },
+            .Tilde { name } => {
+                if name.len() == 0 {
+                    match std.sys.Env.var("HOME") { .Some(h) => out.push(h), .None => out.push("~") }
+                } else {
+                    out.push("~")
+                    out.push(name)
+                }
+            },
+        }
+    }
+    out
+}
+
+fn expand_param(mut env: core.Env, body: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    // very small ${...} support: $name, ${name}, ${name:-def}, ${name:=def}, ${name:+alt}, ${name:?msg}, ${#name}
+    if body.len() == 0 { return "" }
+    if body.starts_with("#") {
+        let name = body[1..body.len()]
+        let v = env_get_scalar(env, name)
+        return std.text.show(v.len())
+    }
+    // find operator
+    let op_idx: u64 = 0
+    let op_kind = ""
+    let i: u64 = 0
+    while i < body.len() {
+        let c = body.byte(i)
+        if c == ':' {
+            if i + 1 < body.len() {
+                let c2 = body.byte(i + 1)
+                if c2 == '-' { op_idx = i; op_kind = ":-"; break }
+                if c2 == '=' { op_idx = i; op_kind = ":="; break }
+                if c2 == '+' { op_idx = i; op_kind = ":+"; break }
+                if c2 == '?' { op_idx = i; op_kind = ":?"; break }
+            }
+        } else if c == '-' || c == '=' || c == '+' || c == '?' {
+            // only if name so far is plain
+            let name_part = body[0..i]
+            if is_plain_name(name_part) {
+                op_idx = i
+                op_kind = body[i..i+1]
+                break
+            }
+        }
+        i = i + 1
+    }
+    if op_kind == "" {
+        return env_get_scalar(env, body)
+    }
+    let name = body[0..op_idx]
+    let arg_start = if op_kind.len() == 2 { op_idx + 2 } else { op_idx + 1 }
+    let arg = if arg_start <= body.len() { body[arg_start..body.len()] } else { "" }
+    let val = env_get_scalar(env, name)
+    let unset_or_null = val.len() == 0
+    if op_kind == ":-" || op_kind == "-" {
+        if unset_or_null { return arg.clone() } else { return val.clone() }
+    }
+    if op_kind == ":=" || op_kind == "=" {
+        if unset_or_null {
+            env_set_scalar(mut env, name.clone(), arg.clone(), false)
+            return arg.clone()
+        }
+        return val.clone()
+    }
+    if op_kind == ":+" || op_kind == "+" {
+        if unset_or_null { return "".clone() } else { return arg.clone() }
+    }
+    if op_kind == ":?" || op_kind == "?" {
+        if unset_or_null {
+            let msg = if arg.len() > 0 { arg.clone() } else { "parameter not set".clone() }
+            std.sys.Stdio.eprintln("zsh-blood: ${name}: $msg")
+            return "".clone()
+        }
+        return val.clone()
+    }
+    val.clone()
+}
+
+fn is_numeric_name(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn is_plain_name(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '?' || c == '#' || c == '*' || c == '@' || c == '$' || c == '-' || c == '!'
+        if !ok { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn run_cmdsub(mut env: core.Env, body: str) -> str {
+    // Minimal command substitution: parse and run in a captured context.
+    // Since parser is currently a stub, this only works once parser is implemented.
+    let script = syntax.parse(body) catch { _ => return "" }
+    // Run with capture by spawning ourselves? No. Instead run in-process and capture via temp file.
+    // Pragmatic: execute via system sh as fallback for now? No, that breaks clean-room semantics of behavior.
+    // Better: run script against cloned env, but we need to capture stdout. We don't have capture.
+    // Fallback: return empty for now.
     let _ = script
-    2
+    let _ = env
+    ""
+}
+
+fn pattern_match(text: str, pat: str) -> bool {
+    // Simple glob match: * ? and literal
+    pm(text, 0, pat, 0)
+}
+
+fn pm(text: str, ti: u64, pat: str, pi: u64) -> bool {
+    if pi >= pat.len() {
+        return ti >= text.len()
+    }
+    let pc = pat.byte(pi)
+    if pc == '*' {
+        // try matching zero or more chars
+        let j = ti
+        loop {
+            if pm(text, j, pat, pi + 1) { return true }
+            if j >= text.len() { break }
+            j = j + 1
+        }
+        return false
+    }
+    if ti >= text.len() { return false }
+    let tc = text.byte(ti)
+    if pc == '?' {
+        return pm(text, ti + 1, pat, pi + 1)
+    }
+    if pc == tc {
+        return pm(text, ti + 1, pat, pi + 1)
+    }
+    false
+}
+
+fn eval_arith_simple(mut env: core.Env, expr: str) -> i64 needs { std.sys.Env, std.sys.Process } {
+    // very small integer arithmetic: supports literals, vars, + - * / % () unary -
+    let p = ArithParser { src: expr.clone(), pos: 0, env: clone_env(env) }
+    let v = p.parse_expr() catch { _ => 0 }
+    // copy back any assignments? not for now
+    v
+}
+
+struct ArithParser {
+    src: str
+    pos: u64
+    env: core.Env
+}
+
+fn ArithParser.peek(mut p: ArithParser) -> u8 {
+    p.skip_ws()
+    if p.pos >= p.src.len() { return 0 }
+    p.src.byte(p.pos)
+}
+
+fn ArithParser.skip_ws(mut p: ArithParser) {
+    while p.pos < p.src.len() {
+        let c = p.src.byte(p.pos)
+        if c == ' ' || c == '\t' || c == '\n' { p.pos = p.pos + 1 } else { break }
+    }
+}
+
+fn ArithParser.eat(mut p: ArithParser, c: u8) -> bool {
+    p.skip_ws()
+    if p.pos < p.src.len() && p.src.byte(p.pos) == c {
+        p.pos = p.pos + 1
+        return true
+    }
+    false
+}
+
+fn ArithParser.eat_str(mut p: ArithParser, op: str) -> bool {
+    p.skip_ws()
+    let end = p.pos + op.len()
+    if end <= p.src.len() && p.src[p.pos..end] == op {
+        p.pos = end
+        return true
+    }
+    false
+}
+
+fn arith_bool(v: i64) -> i64 {
+    if v != 0 { 1 } else { 0 }
+}
+
+fn ArithParser.parse_expr(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    p.parse_or()?
+}
+
+fn ArithParser.parse_or(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    let v = p.parse_and()?
+    loop {
+        if p.eat_str("||") {
+            let r = p.parse_and()?
+            if v != 0 || r != 0 { v = 1 } else { v = 0 }
+            continue
+        }
+        break
+    }
+    v
+}
+
+fn ArithParser.parse_and(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    let v = p.parse_eq()?
+    loop {
+        if p.eat_str("&&") {
+            let r = p.parse_eq()?
+            if v != 0 && r != 0 { v = 1 } else { v = 0 }
+            continue
+        }
+        break
+    }
+    v
+}
+
+fn ArithParser.parse_eq(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    let v = p.parse_cmp()?
+    loop {
+        if p.eat_str("==") {
+            let r = p.parse_cmp()?
+            v = arith_bool(if v == r { 1 } else { 0 })
+            continue
+        }
+        if p.eat_str("!=") {
+            let r = p.parse_cmp()?
+            v = arith_bool(if v != r { 1 } else { 0 })
+            continue
+        }
+        break
+    }
+    v
+}
+
+fn ArithParser.parse_cmp(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    let v = p.parse_add()?
+    loop {
+        if p.eat_str("<=") {
+            let r = p.parse_add()?
+            v = arith_bool(if v <= r { 1 } else { 0 })
+            continue
+        }
+        if p.eat_str(">=") {
+            let r = p.parse_add()?
+            v = arith_bool(if v >= r { 1 } else { 0 })
+            continue
+        }
+        if p.eat('<') {
+            let r = p.parse_add()?
+            v = arith_bool(if v < r { 1 } else { 0 })
+            continue
+        }
+        if p.eat('>') {
+            let r = p.parse_add()?
+            v = arith_bool(if v > r { 1 } else { 0 })
+            continue
+        }
+        break
+    }
+    v
+}
+
+fn ArithParser.parse_add(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    let v = p.parse_mul()?
+    loop {
+        p.skip_ws()
+        if p.eat('+') { v = v + p.parse_mul()?; continue }
+        if p.eat('-') { v = v - p.parse_mul()?; continue }
+        break
+    }
+    v
+}
+
+fn ArithParser.parse_mul(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    let v = p.parse_unary()?
+    loop {
+        p.skip_ws()
+        if p.eat('*') { v = v * p.parse_unary()?; continue }
+        if p.eat('/') {
+            let d = p.parse_unary()?
+            if d == 0 { v = 0 } else { v = v / d }
+            continue
+        }
+        if p.eat('%') {
+            let d = p.parse_unary()?
+            if d == 0 { v = 0 } else { v = v % d }
+            continue
+        }
+        break
+    }
+    v
+}
+
+fn ArithParser.parse_unary(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    p.skip_ws()
+    if p.eat('-') { return 0 - p.parse_unary()? }
+    if p.eat('+') { return p.parse_unary()? }
+    if p.eat('!') { let v = p.parse_unary()?; if v == 0 { return 1 } else { return 0 } }
+    p.parse_primary()?
+}
+
+fn ArithParser.parse_primary(mut p: ArithParser) -> i64 needs { std.sys.Env, std.sys.Process } fails { core.ParseError } {
+    p.skip_ws()
+    if p.eat('(') {
+        let v = p.parse_expr()?
+        p.eat(')')
+        return v
+    }
+    if p.pos >= p.src.len() { return 0 }
+    let c = p.src.byte(p.pos)
+    if c >= '0' && c <= '9' {
+        let start = p.pos
+        while p.pos < p.src.len() && p.src.byte(p.pos) >= '0' && p.src.byte(p.pos) <= '9' {
+            p.pos = p.pos + 1
+        }
+        let s = p.src[start..p.pos]
+        return std.num.parse_i64(s) catch { _ => 0 }
+    }
+    // identifier / var
+    if is_ident_start(c) {
+        let start = p.pos
+        while p.pos < p.src.len() && is_ident_cont(p.src.byte(p.pos)) {
+            p.pos = p.pos + 1
+        }
+        let name = p.src[start..p.pos]
+        let sval = env_get_scalar(p.env, name)
+        return std.num.parse_i64(sval) catch { _ => 0 }
+    }
+    // unknown char - skip
+    p.pos = p.pos + 1
+    0
+}
+
+fn is_ident_start(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+fn is_ident_cont(c: u8) -> bool {
+    is_ident_start(c) || (c >= '0' && c <= '9')
+}
+
+fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // expand args
+    let argv = expand_words(mut env, sc.args)
+
+    // handle assignments-only command
+    if argv.len() == 0 {
+        for a in sc.assigns {
+            let name = a.0
+            let val = expand_word_to_str(mut env, a.1)
+            env_set_scalar(mut env, name, val, false)
+        }
+        // apply redirections even with no command? best-effort
+        let _ = apply_redirections_only(mut env, sc.redirs)
+        return er(0)
+    }
+
+    // command name + args
+    let name = argv[0].clone()
+    let args: Vec<str> = Vec.new<str>()
+    let i: u64 = 1
+    while i < argv.len() {
+        args.push(argv[i].clone())
+        i = i + 1
+    }
+
+    // function?
+    if env.functions.contains(name.clone()) {
+        let body = clone_command(env.functions.get(name.clone()) catch { _ => core.Command.Noop })
+        let saved_pos = env.positional.clone()
+        env.positional = args.clone()
+        // apply assignments as locals for function call (simplified)
+        for a in sc.assigns {
+            let an = a.0
+            let val = expand_word_to_str(mut env, a.1)
+            env_set_scalar(mut env, an, val, false)
+        }
+        let r = run_command(mut env, body)
+        env.positional = saved_pos
+        if r.return_func { return er(r.status) }
+        return r
+    }
+
+    // builtin?
+    if is_builtin(name) {
+        // For builtins, apply temp redirections by handling >file cases via capture.
+        // Minimal: support output redirection for echo/print/pwd by capturing ourselves.
+        return run_builtin_cmd(mut env, name, args, sc.assigns, sc.redirs)
+    }
+
+    // external command
+    run_external(mut env, name, args, sc.assigns, sc.redirs)
+}
+
+fn apply_redirections_only(mut env: core.Env, redirs: Vec<core.Redirect>) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    for r in redirs {
+        match r.kind {
+            .Write | .Clobber => {
+                let path = expand_word_to_str(mut env, r.target)
+                std.sys.Fs.write(path, []) catch { _ => return 1 }
+            },
+            .Append => {
+                let path = expand_word_to_str(mut env, r.target)
+                // append by reading existing then writing
+                let existing = std.sys.Fs.read(path) catch { _ => Vec.new<u8>() }
+                std.sys.Fs.write(path, existing) catch { _ => return 1 }
+            },
+            .Read => {
+                let path = expand_word_to_str(mut env, r.target)
+                let _ = std.sys.Fs.read(path) catch { _ => return 1 }
+            },
+            _ => (),
+        }
+    }
+    0
+}
+
+fn shell_resolve_path(env: core.Env, path: str) -> str needs { std.sys.Env, std.sys.Process } {
+    if path.starts_with("/") { return path.clone() }
+    let base = env_get_scalar(env, "PWD")
+    if base.len() == 0 { return path.clone() }
+    if base == "/" {
+        let out = "/"
+        out.push(path)
+        return out
+    }
+    let out = base.clone()
+    out.push("/")
+    out.push(path)
+    out
+}
+
+enum RedirSink {
+    ParentOut
+    ParentErr
+    File { path: str, append: bool }
+}
+
+struct RedirPlan {
+    stdin_file: str
+    stdin_data: str
+    out: RedirSink
+    err: RedirSink
+    had_error: bool
+}
+
+fn clone_sink(sink: RedirSink) -> RedirSink {
+    match sink {
+        .ParentOut => .ParentOut,
+        .ParentErr => .ParentErr,
+        .File { path, append } => .File { path: path.clone(), append },
+    }
+}
+
+fn prepare_redir_file(path: str, append: bool) -> bool needs { std.sys.Fs } {
+    if append {
+        let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+        if exists { return true }
+    }
+    std.sys.Fs.write(path.clone(), Vec.new<u8>()) catch { _ => return false }
+    true
+}
+
+fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let plan = RedirPlan {
+        stdin_file: "",
+        stdin_data: "",
+        out: RedirSink.ParentOut,
+        err: RedirSink.ParentErr,
+        had_error: false,
+    }
+    for r in redirs {
+        let expanded = expand_word_to_str(mut env, clone_word(r.target))
+        match r.kind {
+            .Read => {
+                plan.stdin_file = shell_resolve_path(env, expanded)
+            },
+            .Write | .Clobber => {
+                let path = shell_resolve_path(env, expanded)
+                if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
+                let sink = RedirSink.File { path, append: false }
+                if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+            },
+            .Append => {
+                let path = shell_resolve_path(env, expanded)
+                if !prepare_redir_file(path.clone(), true) { plan.had_error = true }
+                let sink = RedirSink.File { path, append: true }
+                if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+            },
+            .Both => {
+                let path = shell_resolve_path(env, expanded)
+                if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
+                plan.out = RedirSink.File { path: path.clone(), append: false }
+                plan.err = RedirSink.File { path, append: false }
+            },
+            .BothAppend => {
+                let path = shell_resolve_path(env, expanded)
+                if !prepare_redir_file(path.clone(), true) { plan.had_error = true }
+                plan.out = RedirSink.File { path: path.clone(), append: true }
+                plan.err = RedirSink.File { path, append: true }
+            },
+            .HereString => {
+                plan.stdin_data = expanded.clone()
+                plan.stdin_data.push("\n")
+            },
+            .HereDoc | .HereDocStrip => {
+                plan.stdin_data = r.heredoc.clone()
+            },
+            .DupOut => {
+                let dup_to_out = expanded == "&1" || expanded == "1"
+                let dup_to_err = expanded == "&2" || expanded == "2"
+                if dup_to_out {
+                    if r.fd == 2 { plan.err = clone_sink(plan.out) }
+                } else if dup_to_err {
+                    if r.fd != 2 { plan.out = clone_sink(plan.err) }
+                } else {
+                    let path = shell_resolve_path(env, expanded)
+                    if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
+                    let sink = RedirSink.File { path, append: false }
+                    if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+                }
+            },
+            .DupIn => {
+                if expanded != "&0" && expanded != "0" {
+                    plan.stdin_file = shell_resolve_path(env, expanded)
+                }
+            },
+        }
+    }
+    plan
+}
+
+fn append_output_file(path: str, content: str) needs { std.sys.Fs } {
+    if content.len() == 0 { return }
+    let existing = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
+    let bytes = std.bytes.Bytes.with_capacity(existing.len() + content.len())
+    for byte in existing { bytes.push_byte(byte) }
+    bytes.push_str(content)
+    std.sys.Fs.write(path, bytes.into_vec()) catch { _ => () }
+}
+
+fn emit_stream(sink: RedirSink, content: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if content.len() == 0 { return }
+    match sink {
+        .ParentOut => {
+            std.sys.Stdio.write_out(std.bytes.of_str(content).view_of()) catch { _ => () }
+        },
+        .ParentErr => {
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str(content).view_of()) catch { _ => () }
+        },
+        .File { path, append: _ } => append_output_file(path, content),
+    }
+}
+
+fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str, core.Word)>, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let plan = make_redir_plan(mut env, redirs)
+    if plan.had_error {
+        std.sys.Stdio.eprintln("zsh-blood: redirection failed")
+        return er(1)
+    }
+
+    // build command
+    let mut_cmd = std.sys.command(name.clone())
+    for a in args {
+        std.sys.arg(mut mut_cmd, a.clone())
+    }
+    let pwd = env_get_scalar(env, "PWD")
+    if pwd.len() > 0 { std.sys.in_dir(mut mut_cmd, pwd) }
+
+    // command-local assignments: we can't inject into Command.env; best-effort by setting process-global is impossible.
+    // So we ignore prefix assignments for external commands for now (limitation).
+
+    // If stdin is redirected from file/data, use spawn_io
+    let need_stdin_pipe = plan.stdin_file.len() > 0 || plan.stdin_data.len() > 0
+    if need_stdin_pipe {
+        return run_external_with_stdin(mut_cmd, plan)
+    }
+
+    let out = std.sys.Process.run_status(mut_cmd) catch { e => {
+        std.sys.Stdio.eprintln("zsh-blood: command not found: $name")
+        return er(127)
+    } }
+
+    // forward output with redirections
+    let stdout_text = out.stdout
+    let stderr_text = out.stderr
+
+    emit_stream(plan.out, stdout_text)
+    emit_stream(plan.err, stderr_text)
+
+    let status = exit_status_to_i32(out.status)
+    er(status)
+}
+
+fn exit_status_to_i32(e: std.sys.Exit) -> i32 {
+    match e {
+        .Code { code } => code.to_i32(),
+        .Signal { number } => 128 + number.to_i32(),
+        .Unknown => 1,
+    }
+}
+
+fn run_external_with_stdin(cmd: std.sys.Command, plan: RedirPlan) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // get stdin bytes
+    let input: Vec<u8> = if plan.stdin_data.len() > 0 {
+        std.bytes.of_str(plan.stdin_data)
+    } else {
+        std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
+    }
+
+    let options = std.sys.SpawnOptions.piped()
+    let child = std.sys.spawn_io(cmd, options) catch { _ => {
+        std.sys.Stdio.eprintln("zsh-blood: command not found")
+        return er(127)
+    } }
+    // write stdin
+    std.sys.IoChild.write_all(mut child, input.view_of()) catch { _ => () }
+    std.sys.IoChild.close_stdin(mut child)
+    let out = std.sys.IoChild.close(move child) catch { _ => return er(1) }
+
+    let stdout_text = out.stdout
+    let stderr_text = out.stderr
+    emit_stream(plan.out, stdout_text)
+    emit_stream(plan.err, stderr_text)
+    er(exit_status_to_i32(out.status))
+}
+
+fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str, core.Word)>, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // apply command-local assignments to env for builtin (simplified)
+    for a in assigns {
+        let an = a.0
+        let val = expand_word_to_str(mut env, a.1)
+        env_set_scalar(mut env, an, val, false)
+    }
+    let plan = make_redir_plan(mut env, redirs)
+    if plan.had_error { return er(1) }
+
+    // capture output by building a string for redirectable builtins
+    let out = ""
+    let err = ""
+    let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err)
+    emit_stream(plan.out, out)
+    emit_stream(plan.err, err)
+    status
+}
+
+fn run_test_builtin(args: Vec<str>, expect_bracket: bool) -> ExecResult needs { std.sys.Fs } {
+    let a = args
+    if expect_bracket {
+        if a.len() == 0 || a[a.len() - 1] != "]" {
+            return er(2)
+        }
+        // strip trailing ]
+        let b: Vec<str> = Vec.new<str>()
+        let i: u64 = 0
+        while i + 1 < a.len() { b.push(a[i].clone()); i = i + 1 }
+        return er(if eval_test_expr(b) { 0 } else { 1 })
+    }
+    er(if eval_test_expr(a) { 0 } else { 1 })
+}
+
+fn eval_test_expr(args: Vec<str>) -> bool needs { std.sys.Fs } {
+    if args.len() == 0 { return false }
+    if args[0] == "!" {
+        let rest = args.slice(1, args.len())
+        return !eval_test_expr(rest)
+    }
+    if args.len() == 1 { return args[0].len() > 0 }
+    if args.len() == 2 {
+        let op = args[0].clone()
+        let v = args[1].clone()
+        if op == "-z" { return v.len() == 0 }
+        if op == "-n" { return v.len() > 0 }
+        if op == "-e" || op == "-a" { return path_exists(v) }
+        if op == "-d" { return path_is_dir(v) }
+        if op == "-f" { return path_exists(v) && !path_is_dir(v) }
+        if op == "-r" || op == "-w" || op == "-x" { return path_exists(v) }
+        return v.len() > 0
+    }
+    if args.len() == 3 {
+        let left = args[0].clone()
+        let op = args[1].clone()
+        let right = args[2].clone()
+        if op == "=" || op == "==" { return left == right }
+        if op == "!=" { return left != right }
+        if op == "-eq" { return parse_i64_or(left, 0) == parse_i64_or(right, 0) }
+        if op == "-ne" { return parse_i64_or(left, 0) != parse_i64_or(right, 0) }
+        if op == "-lt" { return parse_i64_or(left, 0) < parse_i64_or(right, 0) }
+        if op == "-le" { return parse_i64_or(left, 0) <= parse_i64_or(right, 0) }
+        if op == "-gt" { return parse_i64_or(left, 0) > parse_i64_or(right, 0) }
+        if op == "-ge" { return parse_i64_or(left, 0) >= parse_i64_or(right, 0) }
+    }
+    // fallback: non-empty
+    args.len() > 0
+}
+
+fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { _ => false }
+}
+
+fn path_is_dir(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _entries = std.sys.Fs.list(path)?
+        true
+    } catch {
+        _ => false
+    }
+}
+
+fn parse_i64_or(s: str, d: i64) -> i64 {
+    std.num.parse_i64(s) catch { _ => d }
+}
+
+fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // minimal [[ ]] evaluator: handle simple cases
+    let e = expr.trim()
+    if e.len() == 0 { return er(1) }
+    // split naively on whitespace
+    let parts = split_ws(e)
+    // handle: -z str, -n str, str == str, str != str
+    if parts.len() == 2 {
+        if parts[0] == "-z" { return er(if parts[1].len() == 0 { 0 } else { 1 }) }
+        if parts[0] == "-n" { return er(if parts[1].len() > 0 { 0 } else { 1 }) }
+    }
+    if parts.len() == 3 {
+        let op = parts[1].clone()
+        let l = expand_simple_token(mut env, parts[0].clone())
+        let r = expand_simple_token(mut env, parts[2].clone())
+        if op == "==" || op == "=" { return er(if pattern_match(l, r) { 0 } else { 1 }) }
+        if op == "!=" { return er(if !pattern_match(l, r) { 0 } else { 1 }) }
+    }
+    if parts.len() == 1 {
+        let v = expand_simple_token(mut env, parts[0].clone())
+        return er(if v.len() > 0 { 0 } else { 1 })
+    }
+    // fallback: try as test
+    er(if eval_test_expr(parts) { 0 } else { 1 })
+}
+
+fn expand_simple_token(mut env: core.Env, t: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if t.starts_with("${") && t.ends_with("}") && t.len() >= 3 {
+        let body = t[2..t.len() - 1].clone()
+        return expand_param(mut env, body)
+    }
+    if t.starts_with("$") {
+        let name = t[1..t.len()]
+        return env_get_scalar(env, name)
+    }
+    t.clone()
+}
+
+fn split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let cur = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            if cur.len() > 0 { out.push(cur.clone()); cur = "" }
+        } else {
+            // append byte as char-ish
+            let tmp = s[i..i+1]
+            cur.push(tmp)
+        }
+        i = i + 1
+    }
+    if cur.len() > 0 { out.push(cur) }
+    out
+}
+
+fn run_pipeline(mut env: core.Env, negated: bool, parts: Vec<core.Command>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if parts.len() == 0 { return er(0) }
+    if parts.len() == 1 {
+        let r = run_command(mut env, parts[0])
+        if negated { return er(if r.status == 0 { 1 } else { 0 }) }
+        return r
+    }
+
+    // Sequential pipeline approximation: capture each stage's stdout and feed to next.
+    let input: Vec<u8> = Vec.new<u8>()
+    let last_status: i32 = 0
+    let idx: u64 = 0
+    while idx < parts.len() {
+        let is_last = idx + 1 == parts.len()
+        let cmd = clone_command(parts[idx])
+        let r = run_command_captured(mut env, cmd, input, is_last)
+        let next_input = r.0
+        let rr = r.1
+        last_status = rr.status
+        if rr.exit_shell || rr.return_func { return rr }
+        input = next_input
+        idx = idx + 1
+    }
+    let final_status = if negated { if last_status == 0 { 1 } else { 0 } } else { last_status }
+    er(final_status)
+}
+
+fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is_last: bool) -> (Vec<u8>, ExecResult) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // For non-last pipeline stages, we need to capture stdout.
+    // We only support simple external commands in pipeline capture for now.
+    match cmd {
+        .Simple(sc) => run_simple_captured(mut env, sc, input, is_last),
+        _ => {
+            // fallback: run normally, no capture
+            let r = run_command(mut env, cmd)
+            (Vec.new<u8>(), r)
+        },
+    }
+}
+
+fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is_last: bool) -> (Vec<u8>, ExecResult) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let plan = make_redir_plan(mut env, sc.redirs)
+    if plan.had_error { return (Vec.new<u8>(), er(1)) }
+
+    let argv = expand_words(mut env, sc.args)
+    if argv.len() == 0 {
+        // Assignments and redirections on an otherwise empty pipeline stage.
+        for a in sc.assigns {
+            let name = a.0
+            let val = expand_word_to_str(mut env, a.1)
+            env_set_scalar(mut env, name, val, false)
+        }
+        return (Vec.new<u8>(), er(0))
+    }
+    let name = argv[0].clone()
+    let args: Vec<str> = Vec.new<str>()
+    let i: u64 = 1
+    while i < argv.len() { args.push(argv[i].clone()); i = i + 1 }
+
+    let stage_input: Vec<u8> = if plan.stdin_data.len() > 0 {
+        std.bytes.of_str(plan.stdin_data)
+    } else if plan.stdin_file.len() > 0 {
+        std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
+    } else {
+        input.clone()
+    }
+
+    // Builtins in a pipeline are captured as strings and passed to the next stage.
+    if is_builtin(name) {
+        let out = ""
+        let err = ""
+        let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err)
+        if is_last {
+            emit_stream(plan.out, out)
+            emit_stream(plan.err, err)
+            return (Vec.new<u8>(), status)
+        }
+        emit_stream(plan.err, err)
+        return (std.bytes.of_str(out), status)
+    }
+
+    // External command.
+    let mut_cmd = std.sys.command(name.clone())
+    for a in args { std.sys.arg(mut mut_cmd, a.clone()) }
+    let pwd = env_get_scalar(env, "PWD")
+    if pwd.len() > 0 { std.sys.in_dir(mut mut_cmd, pwd) }
+
+    let options = std.sys.SpawnOptions.piped()
+    let child = std.sys.spawn_io(mut_cmd, options) catch { _ => {
+        if is_last {
+            std.sys.Stdio.eprintln("zsh-blood: command not found: $name")
+        }
+        return (Vec.new<u8>(), er(127))
+    } }
+    if stage_input.len() > 0 {
+        std.sys.IoChild.write_all(mut child, stage_input.view_of()) catch { _ => () }
+    }
+    std.sys.IoChild.close_stdin(mut child)
+    let out = std.sys.IoChild.close(move child) catch { _ => return (Vec.new<u8>(), er(1)) }
+    let status = exit_status_to_i32(out.status)
+
+    if is_last {
+        emit_stream(plan.out, out.stdout)
+        emit_stream(plan.err, out.stderr)
+        return (Vec.new<u8>(), er(status))
+    }
+    emit_stream(plan.err, out.stderr)
+    (std.bytes.of_str(out.stdout), er(status))
 }

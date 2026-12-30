@@ -1,5 +1,5 @@
 Package {
     name: "exec"
-    caps: []
+    caps: [.Env, .Fs, .Process, .Stdio]
     deps: [Dep { name: "core" }, Dep { name: "syntax" }, Dep { name: "expand" }]
 }
