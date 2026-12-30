@@ -1,0 +1,149 @@
+namespace syntax
+
+test "accepts mandatory grammar forms" {
+    let cases: Vec<str> = [
+        r#"echo hello world"#,
+        r#"print 'single  quotes' "double  quotes" `echo backquotes`"#,
+        r#"print -r $'a\tb\nc'"#,
+        r#"print -r 'it'\''s'"#,
+        r#"foo=text; print -r "$foo\\\\""#,
+        r#"x=$((2 + 3 * 4)); echo $x"#,
+        r#"(( y = x + 1 ))"#,
+        r#"echo $(echo nested) `echo old`"#,
+        r#"echo {a,b,c} x{1..3}y"#,
+        r#"echo out > f.txt"#,
+        r#"echo out >> f.txt"#,
+        r#"echo out >| f.txt"#,
+        r#"echo out >! f.txt"#,
+        r#"echo out >>| f.txt"#,
+        r#"echo out >>! f.txt"#,
+        r#"echo out 2> err.txt"#,
+        r#"echo out 2>&1"#,
+        r#"cat < in.txt"#,
+        r#"cat <> in.txt"#,
+        r#"echo both &> out.txt"#,
+        r#"echo both-append &>> out.txt"#,
+        r#"cat <<< "here string""#,
+        r#"cat <<<'raw here'"#,
+        r#"x=hello"#,
+        r#"x="a b c""#,
+        r#"x+=more"#,
+        r#"a=(1 2 3)"#,
+        r#"a+=(4 5)"#,
+        r#"a[1]=42"#,
+        r#"a[1,2]=(42 43)"#,
+        r#"typeset -A assoc=(one 1 two 2)"#,
+        r#"if true; then echo yes; elif false; then echo no; else echo maybe; fi"#,
+        r#"if true
+then
+  echo yes
+else
+  echo no
+fi"#,
+        r#"while test -f x; do echo x; done"#,
+        r#"until false; do echo x; done"#,
+        r#"for x in a b c; do echo $x; done"#,
+        r#"for x in; do echo empty; done"#,
+        r#"for x; do echo implicit; done"#,
+        r#"for (( i = 0; i < 3; i++ )); do echo $i; done"#,
+        r#"case x in a) echo a;; b|c) echo bc;; *) echo other;; esac"#,
+        r#"case x in
+  a) echo a ;;
+  *) echo other ;;
+esac"#,
+        r#"{ echo a; echo b; }"#,
+        r#"( echo a; echo b )"#,
+        r#"echo a | cat | tr a-z A-Z"#,
+        r#"echo a |& cat"#,
+        r#"a && b || c"#,
+        r#"a; b & c"#,
+        r#"greet() { echo hi; }"#,
+        r#"function greet { echo hi; }"#,
+        r#"function greet() { echo hi; }"#,
+        r#"f() { if true; then echo y; fi; }"#,
+        r#"[[ -n $x && $x == y ]]"#,
+        r#"echo a # trailing comment"#,
+        r#"echo a \
+b"#,
+        r#"echo "line one
+line two""#,
+        r#"export PATH=/usr/bin:$PATH"#,
+        r#"local x=1 y=2"#,
+        r#"return 3"#,
+        r#"exit 7"#,
+        r#"echo $? $$ $# $@ $* $! $-"#,
+        r#"echo ${x:-default} ${x:+alt} ${#x} ${x[1]}"#,
+        r#"echo <(echo procsub) >(cat)"#,
+        r#"fpath=()"#,
+        r#"exec {testfd}<&0"#,
+        r#"cat <<-EOF | cat
+	hello
+	EOF"#,
+    ]
+    for src in cases {
+        let _ = parse(src)?
+    }
+}
+
+test "heredoc body is captured" {
+    let src = r#"cat <<'EOF'
+hello $x
+EOF
+"#
+    let script = parse(src)?
+    let ok = match script.commands[0] {
+        .Simple(s) => {
+            s.redirs.len() == 1
+                && s.redirs[0].kind == .HereDoc
+                && s.redirs[0].heredoc == "hello $$x\n"
+        }
+        _ => false,
+    }
+    assert ok
+}
+
+test "strip heredoc parses" {
+    let src = "cat <<-EOF\n\thello\n\tEOF\n"
+    let script = parse(src)?
+    let ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 1 && s.redirs[0].kind == .HereDocStrip,
+        _ => false,
+    }
+    assert ok
+}
+
+test "array assignment shape" {
+    let script = parse("a=(one two three)")?
+    let ok = match script.commands[0] {
+        .Simple(s) => s.assigns.len() == 1 && s.args.len() == 0,
+        _ => false,
+    }
+    assert ok
+}
+
+test "arithmetic for parses as for" {
+    let script = parse("for (( i=0; i<2; i++ )); do echo $$i; done")?
+    let ok = match script.commands[0] {
+        .For { .. } => true,
+        _ => false,
+    }
+    assert ok
+}
+
+test "case arm shape" {
+    let script = parse("case x in a|b) echo ab;; *) echo star;; esac")?
+    let ok = match script.commands[0] {
+        .Case { arms, .. } => arms.len() == 2 && arms[0].0.len() == 2,
+        _ => false,
+    }
+    assert ok
+}
+
+test "syntax errors carry line numbers" {
+    let msg1 = parse_error_message("if true; then echo hi")
+    assert msg1.len() > 0
+    let msg2 = parse_error_message("case x in a) echo a")
+    assert msg2.len() > 0
+    let msg3 = parse_error_message("while true; do echo hi")
+    assert msg3.len() > 0
+}

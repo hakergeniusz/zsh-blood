@@ -1,8 +1,912 @@
 /// Lexer for the zsh-blood core language subset.
 namespace syntax
 
-/// Lex `src` into tokens. The syntax agent owns the full implementation.
+struct HeredocPending {
+    delim: str
+    strip_tabs: bool
+    start_line: u64
+}
+
+struct Lexer {
+    src: str
+    len: u64
+    i: u64
+    line: u64
+    heredocs: Vec<HeredocPending>
+}
+
+fn Lexer.new(move src: str) -> Lexer {
+    let len = src.len()
+    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [] }
+}
+
+fn Lexer.at_end(l: Lexer) -> bool {
+    l.i >= l.len
+}
+
+fn Lexer.peek(l: Lexer) -> u8 {
+    if l.i >= l.len { return 0 }
+    l.src.byte(l.i)
+}
+
+fn Lexer.peek_at(l: Lexer, off: u64) -> u8 {
+    let j = l.i + off
+    if j >= l.len { return 0 }
+    l.src.byte(j)
+}
+
+fn Lexer.bump(mut l: Lexer) -> u8 {
+    if l.i >= l.len { return 0 }
+    let b = l.src.byte(l.i)
+    l.i = l.i + 1
+    if b == 10 { l.line = l.line + 1 }
+    b
+}
+
+fn is_space(b: u8) -> bool {
+    b == 32 || b == 9
+}
+
+fn is_newline(b: u8) -> bool {
+    b == 10
+}
+
+fn is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+fn is_name_start(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+fn is_name_cont(b: u8) -> bool {
+    is_name_start(b) || is_digit(b)
+}
+
+fn is_op_start(b: u8) -> bool {
+    b == 59 || b == 38 || b == 124 || b == 40 || b == 41 || b == 60 || b == 62
+}
+
+fn is_word_break(b: u8) -> bool {
+    b == 0 || is_space(b) || is_newline(b) || is_op_start(b)
+}
+
+fn Lexer.skip_space_and_comments(mut l: Lexer) -> bool {
+    let saw_nl = false
+    loop {
+        while !l.at_end() && is_space(l.peek()) {
+            let _ = l.bump()
+        }
+        if !l.at_end() && l.peek() == 35 {
+            while !l.at_end() && !is_newline(l.peek()) {
+                let _ = l.bump()
+            }
+        } else {
+            break
+        }
+    }
+    saw_nl
+}
+
+fn Lexer.skip_line_continuation(mut l: Lexer) -> bool {
+    if l.peek() == 92 && l.peek_at(1) == 10 {
+        let _ = l.bump()
+        let _ = l.bump()
+        return true
+    }
+    false
+}
+
+fn make_token(kind: core.TokenKind, move text: str, line: u64) -> core.Token {
+    core.Token { kind: kind, text: text, line: line }
+}
+
+fn err(move message: str, line: u64) -> core.ParseError {
+    core.ParseError { message: message, line: line }
+}
+
+fn Lexer.lex_operator(mut l: Lexer) -> Option<core.Token> {
+    let line = l.line
+    let b = l.peek()
+    if b == 59 {
+        let _ = l.bump()
+        return .Some(make_token(.Semi, ";", line))
+    }
+    if b == 40 {
+        // Adjacent () is the anonymous/named function parameter marker. Keep
+        // it on one token so the parser can distinguish it from "( )".
+        if l.peek_at(1) == 41 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.Lparen, "()", line))
+        }
+        // (( ... )) arithmetic command is handled as word-like by parser in some cases,
+        // but keep ( as operator; parser can detect ((.
+        let _ = l.bump()
+        return .Some(make_token(.Lparen, "(", line))
+    }
+    if b == 41 {
+        let _ = l.bump()
+        return .Some(make_token(.Rparen, ")", line))
+    }
+    if b == 38 {
+        if l.peek_at(1) == 38 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.And, "&&", line))
+        }
+        if l.peek_at(1) == 62 {
+            // &>, &>>, &>|, &>!, &>>|, &>>!
+            let _ = l.bump(); let _ = l.bump()
+            let append = false
+            if l.peek() == 62 {
+                let _ = l.bump()
+                append = true
+            }
+            if l.peek() == 124 || l.peek() == 33 {
+                let _ = l.bump()
+            }
+            if append {
+                return .Some(make_token(.RedirBothAppend, "&>>", line))
+            }
+            return .Some(make_token(.RedirBoth, "&>", line))
+        }
+        let _ = l.bump()
+        return .Some(make_token(.Amp, "&", line))
+    }
+    if b == 124 {
+        if l.peek_at(1) == 124 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.Or, "||", line))
+        }
+        if l.peek_at(1) == 38 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.PipeAmp, "|&", line))
+        }
+        let _ = l.bump()
+        return .Some(make_token(.Pipe, "|", line))
+    }
+    if b == 60 {
+        // Don't consume <( or >( as redirect operator prefix; process subst is word.
+        if l.peek_at(1) == 40 {
+            return .None
+        }
+        if l.peek_at(1) == 60 {
+            if l.peek_at(2) == 45 {
+                let _ = l.bump(); let _ = l.bump(); let _ = l.bump()
+                return .Some(make_token(.HereDocStrip, "<<-", line))
+            }
+            if l.peek_at(2) == 60 {
+                let _ = l.bump(); let _ = l.bump(); let _ = l.bump()
+                return .Some(make_token(.HereString, "<<<", line))
+            }
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.HereDoc, "<<", line))
+        }
+        if l.peek_at(1) == 38 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.RedirDupIn, "<&", line))
+        }
+        if l.peek_at(1) == 62 {
+            // <> open read-write, treat as RedirIn-like; map to RedirIn for now.
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.RedirIn, "<>", line))
+        }
+        let _ = l.bump()
+        return .Some(make_token(.RedirIn, "<", line))
+    }
+    if b == 62 {
+        if l.peek_at(1) == 40 {
+            return .None
+        }
+        if l.peek_at(1) == 62 {
+            if l.peek_at(2) == 38 {
+                // >>&, >>&|, >>&!
+                let _ = l.bump(); let _ = l.bump(); let _ = l.bump()
+                if l.peek() == 124 || l.peek() == 33 {
+                    let _ = l.bump()
+                }
+                return .Some(make_token(.RedirBothAppend, ">>&", line))
+            }
+            if l.peek_at(2) == 124 || l.peek_at(2) == 33 {
+                let third = l.peek_at(2)
+                let _ = l.bump(); let _ = l.bump(); let _ = l.bump()
+                let text = if third == 124 { ">>|" } else { ">>!" }
+                return .Some(make_token(.RedirAppend, text, line))
+            }
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.RedirAppend, ">>", line))
+        }
+        if l.peek_at(1) == 124 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.RedirClobber, ">|", line))
+        }
+        if l.peek_at(1) == 33 {
+            let _ = l.bump(); let _ = l.bump()
+            return .Some(make_token(.RedirClobber, ">!", line))
+        }
+        if l.peek_at(1) == 38 {
+            let _ = l.bump(); let _ = l.bump()
+            if l.peek() == 124 || l.peek() == 33 {
+                // >&| and >&! are both-output clobber forms in zsh.
+                let _ = l.bump()
+                return .Some(make_token(.RedirBoth, ">&|", line))
+            }
+            return .Some(make_token(.RedirDupOut, ">&", line))
+        }
+        let _ = l.bump()
+        return .Some(make_token(.RedirOut, ">", line))
+    }
+    .None
+}
+
+fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    out.push("'")
+    let _ = l.bump() // '
+    loop {
+        if l.at_end() { fail err("unterminated single quote", start_line) }
+        let b = l.peek()
+        if b == 39 {
+            out.push("'")
+            let _ = l.bump()
+            return out
+        }
+        // push raw byte
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_dollar_single_quoted(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    out.push("$")
+    out.push("'")
+    let _ = l.bump() // $
+    let _ = l.bump() // '
+    loop {
+        if l.at_end() { fail err("unterminated dollar-single quote", start_line) }
+        let b = l.peek()
+        if b == 39 {
+            out.push("'")
+            let _ = l.bump()
+            return out
+        }
+        if b == 92 {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+            if l.at_end() { fail err("unterminated dollar-single quote", start_line) }
+            let chunk2 = l.src[l.i..l.i + 1]
+            out.push(chunk2)
+            let _ = l.bump()
+            continue
+        }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_double_quoted(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    out.push("\"")
+    let _ = l.bump() // "
+    loop {
+        if l.at_end() { fail err("unterminated double quote", start_line) }
+        let b = l.peek()
+        if b == 34 {
+            out.push("\"")
+            let _ = l.bump()
+            return out
+        }
+        if b == 92 {
+            // backslash in double quotes: keep both chars (parser/expander decides)
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+            if l.at_end() { fail err("unterminated double quote", start_line) }
+            let chunk2 = l.src[l.i..l.i + 1]
+            out.push(chunk2)
+            let _ = l.bump()
+            continue
+        }
+        if b == 36 {
+            out = l.lex_dollar(move out)?
+            continue
+        }
+        if b == 96 {
+            out = l.lex_backtick(move out)?
+            continue
+        }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_backtick(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    out.push("`")
+    let _ = l.bump()
+    loop {
+        if l.at_end() { fail err("unterminated backtick", start_line) }
+        let b = l.peek()
+        if b == 96 {
+            out.push("`")
+            let _ = l.bump()
+            return out
+        }
+        if b == 92 {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+            if !l.at_end() {
+                let chunk2 = l.src[l.i..l.i + 1]
+                out.push(chunk2)
+                let _ = l.bump()
+            }
+            continue
+        }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_param_brace(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    out.push("{")
+    let _ = l.bump() // {
+    loop {
+        if l.at_end() { fail err("unterminated parameter expansion", start_line) }
+        let b = l.peek()
+        if b == 125 {
+            out.push("}")
+            let _ = l.bump()
+            return out
+        }
+        if b == 92 {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+            if !l.at_end() {
+                let chunk2 = l.src[l.i..l.i + 1]
+                out.push(chunk2)
+                let _ = l.bump()
+            }
+            continue
+        }
+        if b == 39 {
+            out = l.lex_single_quoted(move out)?
+            continue
+        }
+        if b == 34 {
+            out = l.lex_double_quoted(move out)?
+            continue
+        }
+        if b == 96 {
+            out = l.lex_backtick(move out)?
+            continue
+        }
+        if b == 36 {
+            out = l.lex_dollar(move out)?
+            continue
+        }
+        if b == 123 {
+            // nested brace in ${...} body, keep balanced roughly
+            out.push("{")
+            let _ = l.bump()
+            out = l.lex_nested_braces_body(move out, start_line)?
+            continue
+        }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_nested_braces_body(mut l: Lexer, move out: str, start_line: u64) -> str fails { core.ParseError } {
+    loop {
+        if l.at_end() { fail err("unterminated brace in parameter", start_line) }
+        let b = l.peek()
+        if b == 125 {
+            out.push("}")
+            let _ = l.bump()
+            return out
+        }
+        if b == 123 {
+            out.push("{")
+            let _ = l.bump()
+            // nested
+            out = l.lex_nested_braces_body(move out, start_line)?
+            continue
+        }
+        if b == 92 {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk); let _ = l.bump()
+            if !l.at_end() { let c2 = l.src[l.i..l.i + 1]; out.push(c2); let _ = l.bump() }
+            continue
+        }
+        if b == 39 { out = l.lex_single_quoted(move out)?; continue }
+        if b == 34 { out = l.lex_double_quoted(move out)?; continue }
+        if b == 96 { out = l.lex_backtick(move out)?; continue }
+        if b == 36 { out = l.lex_dollar(move out)?; continue }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    out.push("(")
+    let _ = l.bump() // (
+    let depth: u64 = 1
+    loop {
+        if l.at_end() { fail err("unterminated command substitution", start_line) }
+        let b = l.peek()
+        if b == 41 {
+            out.push(")")
+            let _ = l.bump()
+            depth = depth - 1
+            if depth == 0 { return out }
+            continue
+        }
+        if b == 40 {
+            out.push("(")
+            let _ = l.bump()
+            depth = depth + 1
+            continue
+        }
+        if b == 92 {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk); let _ = l.bump()
+            if !l.at_end() {
+                let c2 = l.src[l.i..l.i + 1]
+                out.push(c2); let _ = l.bump()
+            }
+            continue
+        }
+        if b == 39 { out = l.lex_single_quoted(move out)?; continue }
+        if b == 34 { out = l.lex_double_quoted(move out)?; continue }
+        if b == 96 { out = l.lex_backtick(move out)?; continue }
+        if b == 36 { out = l.lex_dollar(move out)?; continue }
+        if b == 35 {
+            // comment inside cmdsub? only at word boundary usually, but keep simple: treat as char
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk); let _ = l.bump()
+            continue
+        }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_arith_sub(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let start_line = l.line
+    // expects current at first '(' of '((...))' after '$(' was already consumed as '$('
+    // but we call this when we saw $((
+    out.push("(")
+    let _ = l.bump() // second (
+    let depth: u64 = 2
+    loop {
+        if l.at_end() { fail err("unterminated arithmetic expansion", start_line) }
+        let b = l.peek()
+        if b == 40 {
+            out.push("(")
+            let _ = l.bump()
+            depth = depth + 1
+            continue
+        }
+        if b == 41 {
+            out.push(")")
+            let _ = l.bump()
+            depth = depth - 1
+            if depth == 0 { return out }
+            continue
+        }
+        if b == 92 {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk); let _ = l.bump()
+            if !l.at_end() { let c2 = l.src[l.i..l.i + 1]; out.push(c2); let _ = l.bump() }
+            continue
+        }
+        if b == 39 { out = l.lex_single_quoted(move out)?; continue }
+        if b == 34 { out = l.lex_double_quoted(move out)?; continue }
+        if b == 36 { out = l.lex_dollar(move out)?; continue }
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    out
+}
+
+fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
+    let _start_line = l.line
+    // caller sees '$'
+    if l.peek() != 36 { return out }
+    if l.peek_at(1) == 39 {
+        return l.lex_dollar_single_quoted(move out)?
+    }
+    if l.peek_at(1) == 40 {
+        // $( or $((
+        if l.peek_at(2) == 40 {
+            // $(( ... ))  -> produce $(( ... )) as text
+            out.push("$")
+            out.push("(")
+            let _ = l.bump() // $
+            let _ = l.bump() // (
+            // now at second '('
+            out = l.lex_arith_sub(move out)?
+            return out
+        }
+        // $( ... )
+        out.push("$")
+        let _ = l.bump() // $
+        // now at '(' ; lex_cmdsub_paren will push '(' and bump
+        out = l.lex_cmdsub_paren(move out)?
+        return out
+    }
+    if l.peek_at(1) == 123 {
+        out.push("$")
+        let _ = l.bump() // $
+        out = l.lex_param_brace(move out)?
+        return out
+    }
+    // $name, $?, $#, $@, $*, $!, $$, $0-9, $-
+    out.push("$")
+    let _ = l.bump()
+    if l.at_end() { return out }
+    let n = l.peek()
+    if n == 63 || n == 35 || n == 64 || n == 42 || n == 33 || n == 36 || n == 45 {
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+        return out
+    }
+    if is_digit(n) {
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+        return out
+    }
+    if is_name_start(n) {
+        while !l.at_end() && is_name_cont(l.peek()) {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+        }
+        return out
+    }
+    // bare $ followed by something else - keep as just $
+    out
+}
+
+fn compact_paren_end(l: Lexer) -> Option<u64> {
+    let j = l.i + 1
+    let depth: u64 = 1
+    while j < l.len {
+        let b = l.src.byte(j)
+        if b == 40 {
+            depth = depth + 1
+        } else if b == 41 {
+            depth = depth - 1
+            if depth == 0 { return .Some(j) }
+        } else if is_space(b) || is_newline(b) {
+            return .None
+        }
+        j = j + 1
+    }
+    .None
+}
+
+fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
+    let start_line = l.line
+    let out = ""
+    let all_digits = true
+    let saw_any = false
+    loop {
+        if l.at_end() { break }
+        // line continuation
+        if l.peek() == 92 && l.peek_at(1) == 10 {
+            let _ = l.bump(); let _ = l.bump()
+            continue
+        }
+        let b = l.peek()
+        if is_word_break(b) {
+            // but <( and >( can be process subst start
+            if (b == 60 || b == 62) && l.peek_at(1) == 40 {
+                // consume as process substitution word part
+                saw_any = true
+                all_digits = false
+                let chunk = l.src[l.i..l.i + 1]
+                out.push(chunk)
+                let _ = l.bump() // < or >
+                out = l.lex_cmdsub_paren(move out)?
+                continue
+            }
+            // zsh glob qualifiers such as *(N) are attached to the word.
+            // Empty () is left as operators so function definitions parse.
+            if b == 40 && l.peek_at(1) != 41 {
+                let maybe_end = compact_paren_end(l)
+                if maybe_end is .Some(end) {
+                    let chunk = l.src[l.i..end + 1]
+                    out.push(chunk)
+                    while l.i <= end {
+                        let _ = l.bump()
+                    }
+                    saw_any = true
+                    all_digits = false
+                    continue
+                }
+            }
+            break
+        }
+        saw_any = true
+        if !is_digit(b) { all_digits = false }
+        if b == 39 {
+            all_digits = false
+            out = l.lex_single_quoted(move out)?
+            continue
+        }
+        if b == 34 {
+            all_digits = false
+            out = l.lex_double_quoted(move out)?
+            continue
+        }
+        if b == 36 {
+            all_digits = false
+            out = l.lex_dollar(move out)?
+            continue
+        }
+        if b == 96 {
+            all_digits = false
+            out = l.lex_backtick(move out)?
+            continue
+        }
+        if b == 92 {
+            all_digits = false
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+            if !l.at_end() {
+                let c2 = l.src[l.i..l.i + 1]
+                out.push(c2)
+                let _ = l.bump()
+            }
+            continue
+        }
+        if b == 40 {
+            // ( inside a word is unusual but can appear in some forms; treat as break normally
+            // except we already broke on op_start. So this is unreachable.
+            break
+        }
+        // normal char
+        let chunk = l.src[l.i..l.i + 1]
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    // If the word is all digits and followed by a redirection operator, it's IoNumber.
+    if saw_any && all_digits {
+        let nb = l.peek()
+        if nb == 60 || nb == 62 {
+            // but not <( >(
+            if !(l.peek_at(1) == 40) {
+                return make_token(.IoNumber, out, start_line)
+            }
+        }
+    }
+    // Detect assignment-like word: NAME=... or NAME+=...
+    // Only simple heuristic: starts with name char, contains = before any quote/subst weirdness.
+    // We keep as Word; parser will classify. But we can also mark Assign.
+    // Let's mark Assign when it looks like a valid assignment prefix.
+    if is_assignment_word(out) {
+        return make_token(.Assign, out, start_line)
+    }
+    make_token(.Word, out, start_line)
+}
+
+fn hex_digit_value(b: u8) -> u8 {
+    if b >= 48 && b <= 57 { return b - 48 }
+    if b >= 65 && b <= 70 { return b - 55 }
+    if b >= 97 && b <= 102 { return b - 87 }
+    0
+}
+
+fn heredoc_delim_value(raw: str) -> str {
+    let n = raw.len()
+    if n >= 2 {
+        let first = raw.byte(0)
+        let last = raw.byte(n - 1)
+        if first == 39 && last == 39 {
+            return raw[1..n - 1].clone()
+        }
+        if first == 34 && last == 34 {
+            return raw[1..n - 1].clone()
+        }
+        if n >= 3 && first == 36 && raw.byte(1) == 39 && last == 39 {
+            let inner = raw[2..n - 1]
+            let bytes: Vec<u8> = []
+            let i: u64 = 0
+            while i < inner.len() {
+                let b = inner.byte(i)
+                if b == 92 && i + 1 < inner.len() {
+                    let e = inner.byte(i + 1)
+                    if e == 120 && i + 3 < inner.len() {
+                        let code = hex_digit_value(inner.byte(i + 2)) * 16
+                            + hex_digit_value(inner.byte(i + 3))
+                        bytes.push(code)
+                        i = i + 4
+                        continue
+                    }
+                    if e == 110 { bytes.push(10) }
+                    else if e == 116 { bytes.push(9) }
+                    else if e == 114 { bytes.push(13) }
+                    else if e == 92 { bytes.push(92) }
+                    else if e == 39 { bytes.push(39) }
+                    else { bytes.push(e) }
+                    i = i + 2
+                    continue
+                }
+                bytes.push(b)
+                i = i + 1
+            }
+            let decoded = std.text.from_utf8(bytes) catch {
+                std.Malformed { .. } => { return raw.clone() }
+            }
+            return decoded
+        }
+    }
+    raw.clone()
+}
+
+fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails { core.ParseError } {
+    let body = ""
+    loop {
+        if l.at_end() {
+            fail err("unterminated here-document", h.start_line)
+        }
+        let line = ""
+        while !l.at_end() && l.peek() != 10 {
+            line.push(l.src[l.i..l.i + 1])
+            let _ = l.bump()
+        }
+        let skip: u64 = 0
+        if h.strip_tabs {
+            while skip < line.len() && line.byte(skip) == 9 {
+                skip = skip + 1
+            }
+        }
+        if line[skip..line.len()] == h.delim {
+            if l.peek() == 10 {
+                let _ = l.bump()
+            }
+            return make_token(.HereDoc, body, h.start_line)
+        }
+        body.push(line)
+        if l.peek() == 10 {
+            body.push("\n")
+            let _ = l.bump()
+        }
+    }
+}
+
+fn is_assignment_word(s: str) -> bool {
+    let n = s.len()
+    if n == 0 { return false }
+    let b0 = s.byte(0)
+    if !is_name_start(b0) {
+        // also allow arr[...]= form? check for [
+        // but keep simple
+        return false
+    }
+    let i: u64 = 1
+    loop {
+        if i >= n { return false }
+        let b = s.byte(i)
+        if b == 61 { // =
+            return i > 0
+        }
+        if b == 43 && i + 1 < n && s.byte(i + 1) == 61 { // +=
+            return i > 0
+        }
+        if b == 91 {
+            // array subscript assignment like a[0]=x or a+=(...)
+            // scan to ]
+            let j = i + 1
+            loop {
+                if j >= n { return false }
+                if s.byte(j) == 93 {
+                    if j + 1 < n && s.byte(j + 1) == 61 { return true }
+                    if j + 2 < n && s.byte(j + 1) == 43 && s.byte(j + 2) == 61 { return true }
+                    return false
+                }
+                j = j + 1
+            }
+        }
+        if !is_name_cont(b) { return false }
+        i = i + 1
+    }
+    false
+}
+
+/// Lex `src` into tokens.
 pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
-    if src.len() == 0 { return [] }
-    [core.Token { kind: .Eof, text: "", line: 1 }]
+    let l = Lexer.new(src.clone())
+    let out: Vec<core.Token> = []
+    loop {
+        // skip spaces and comments
+        loop {
+            while !l.at_end() && is_space(l.peek()) {
+                let _ = l.bump()
+            }
+            // line continuation
+            if l.peek() == 92 && l.peek_at(1) == 10 {
+                let _ = l.bump(); let _ = l.bump()
+                continue
+            }
+            if !l.at_end() && l.peek() == 35 {
+                // comment: only if at start or after whitespace/operator context.
+                // Lexer is called here after spaces; treat # as comment.
+                while !l.at_end() && !is_newline(l.peek()) {
+                    let _ = l.bump()
+                }
+                continue
+            }
+            break
+        }
+
+        if l.at_end() { break }
+
+        let b = l.peek()
+        if is_newline(b) {
+            let line = l.line
+            let _ = l.bump()
+            out.push(make_token(.Newline, "\n", line))
+            let hi: u64 = 0
+            while hi < l.heredocs.len() {
+                let pending = l.heredocs[hi].clone()
+                let body_tok = l.read_heredoc_body(pending)?
+                out.push(body_tok)
+                hi = hi + 1
+            }
+            l.heredocs.clear()
+            continue
+        }
+
+        // operator / word
+        let op = l.lex_operator()
+        let .Some(tok) = op else {
+            // word (or process subst starting with <( >()
+            let w = l.lex_word()?
+            out.push(w)
+            continue
+        }
+        let op_kind = tok.kind
+        let op_line = tok.line
+        out.push(tok)
+        if op_kind == .HereDoc || op_kind == .HereDocStrip {
+            while !l.at_end() && is_space(l.peek()) {
+                let _ = l.bump()
+            }
+            let delim_tok = l.lex_word()?
+            let delim = heredoc_delim_value(delim_tok.text.clone())
+            l.heredocs.push(HeredocPending {
+                delim: delim,
+                strip_tabs: op_kind == .HereDocStrip,
+                start_line: op_line,
+            })
+            out.push(delim_tok)
+        }
+    }
+    out.push(make_token(.Eof, "", l.line))
+    out
 }

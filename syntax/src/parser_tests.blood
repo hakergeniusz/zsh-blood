@@ -1,0 +1,179 @@
+namespace syntax
+
+fn token_kinds(src: str) -> Vec<core.TokenKind> fails { core.ParseError } {
+    let toks = lex(src)?
+    let out: Vec<core.TokenKind> = []
+    let i: u64 = 0
+    while i < toks.len() {
+        out.push(toks[i].kind)
+        i = i + 1
+    }
+    out
+}
+
+fn parse_error_message(src: str) -> str {
+    let _script = parse(src) catch { e => { return e.message.clone() } }
+    ""
+}
+
+fn parse_error_line(src: str) -> u64 {
+    let _script = parse(src) catch { e => { return e.line } }
+    0
+}
+
+test "lex simple words and newline" {
+    let kinds = token_kinds("echo hi\n") catch { _ => { assert false; return } }
+    assert kinds.len() == 4
+    assert kinds[0] == .Word
+    assert kinds[1] == .Word
+    assert kinds[2] == .Newline
+    assert kinds[3] == .Eof
+}
+
+test "lex operators" {
+    let kinds = token_kinds("a && b || c | d; e&") catch { _ => { assert false; return } }
+    // a && b || c | d ; e & EOF
+    assert kinds[0] == .Word
+    assert kinds[1] == .And
+    assert kinds[2] == .Word
+    assert kinds[3] == .Or
+    assert kinds[4] == .Word
+    assert kinds[5] == .Pipe
+    assert kinds[6] == .Word
+    assert kinds[7] == .Semi
+    assert kinds[8] == .Word
+    assert kinds[9] == .Amp
+    assert kinds[10] == .Eof
+}
+
+test "lex assignment and redirect" {
+    let kinds = token_kinds("x=1 echo >out 2>&1") catch { _ => { assert false; return } }
+    assert kinds[0] == .Assign
+    assert kinds[1] == .Word
+    assert kinds[2] == .RedirOut
+    assert kinds[3] == .Word
+    assert kinds[4] == .IoNumber
+    assert kinds[5] == .RedirDupOut
+    assert kinds[6] == .Word
+    assert kinds[7] == .Eof
+}
+
+test "parse simple command" {
+    let script = parse("echo hello world") catch { _ => { assert false; return } }
+    assert script.commands.len() == 1
+    let cmd = script.commands[0]
+    let ok = match cmd {
+        .Simple(s) => s.args.len() == 3,
+        _ => false,
+    }
+    assert ok
+}
+
+test "parse pipeline and andor" {
+    let script = parse("echo hi | cat && true || false") catch { _ => { assert false; return } }
+    assert script.commands.len() == 1
+    let ok = match script.commands[0] {
+        .AndOr { .. } => true,
+        _ => false,
+    }
+    assert ok
+}
+
+test "parse if/for/while/function" {
+    let src = "if true; then echo y; else echo n; fi\nfor x in a b; do echo $$x; done\nwhile false; do echo no; done\nf() { echo ok; }"
+    let script = parse(src) catch { _ => { assert false; return } }
+    assert script.commands.len() == 4
+    let is_if = match script.commands[0] { .If { .. } => true, _ => false }
+    let is_for = match script.commands[1] { .For { .. } => true, _ => false }
+    let is_while = match script.commands[2] { .While { .. } => true, _ => false }
+    let is_fn = match script.commands[3] { .Function { .. } => true, _ => false }
+    assert is_if
+    assert is_for
+    assert is_while
+    assert is_fn
+}
+
+test "parse case and subshell and group" {
+    let src = "case x in a) echo a;; b) echo b;; esac\n( echo sub )\n{ echo grp; }"
+    let script = parse(src) catch { _ => { assert false; return } }
+    assert script.commands.len() == 3
+    let is_case = match script.commands[0] { .Case { .. } => true, _ => false }
+    let is_sub = match script.commands[1] { .Subshell(_) => true, _ => false }
+    let is_grp = match script.commands[2] { .Group(_) => true, _ => false }
+    assert is_case
+    assert is_sub
+    assert is_grp
+}
+
+test "parse quoted word parts" {
+    let script = parse("echo 'hi' \"$$x\" $(echo y)") catch { _ => { assert false; return } }
+    assert script.commands.len() == 1
+    let ok = match script.commands[0] {
+        .Simple(s) => {
+            if s.args.len() != 4 { false }
+            else {
+                let a1 = s.args[1]
+                let a2 = s.args[2]
+                let a3 = s.args[3]
+                let q1 = match a1.parts[0] { .Lit { quote, .. } => quote == .Single, _ => false }
+                let q2 = match a2.parts[0] { .Var { .. } => true, .Lit { .. } => true, _ => false }
+                let q3 = match a3.parts[0] { .CmdSub { .. } => true, _ => false }
+                q1 && q2 && q3
+            }
+        },
+        _ => false,
+    }
+    assert ok
+}
+
+test "parse redirections" {
+    let script = parse("echo hi >out 2>&1 >>log <in") catch { _ => { assert false; return } }
+    let ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 4,
+        _ => false,
+    }
+    assert ok
+}
+
+test "parse error has line" {
+    let msg = parse_error_message("if true; then echo hi")
+    assert msg.len() > 0
+    let line = parse_error_line("if true; then echo hi")
+    assert line == 1
+    let multiline = parse_error_line("if true; then\n  echo hi\n")
+    assert multiline >= 2
+}
+
+test "assignment names preserve append marker" {
+    let script = parse("x=1")?
+    let ok_set = match script.commands[0] {
+        .Simple(s) => s.assigns.len() == 1 && s.assigns[0].0 == "x",
+        _ => false,
+    }
+    assert ok_set
+
+    let append_script = parse("x+=2")?
+    let ok_append = match append_script.commands[0] {
+        .Simple(s) => s.assigns.len() == 1 && s.assigns[0].0 == "x+",
+        _ => false,
+    }
+    assert ok_append
+}
+
+test "heredoc pipe shape" {
+    let src = "cat <<-EOF | cat\n\thello\n\tEOF\n"
+    let script = parse(src)?
+    let ok = match script.commands[0] {
+        .Pipeline { parts, .. } => {
+            if parts.len() != 2 { false }
+            else {
+                match parts[0] {
+                    .Simple(s) => s.redirs.len() == 1 && s.redirs[0].heredoc.contains("hello"),
+                    _ => false,
+                }
+            }
+        }
+        _ => false,
+    }
+    assert ok
+}
