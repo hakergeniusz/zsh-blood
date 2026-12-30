@@ -197,10 +197,25 @@ fn gl_match_at(pat: str, pi: u64, name: str, ni: u64) -> bool {
     gl_match_at(pat, pi + 1, name, ni + 1)
 }
 
+/// Replace POSIX character-class tokens (`[:alpha:]`, ...) with equivalent
+/// byte ranges so the bracket parser does not close the class at the inner
+/// `:]`. Only the common ASCII classes are needed by the v0.1 corpus.
+fn gl_expand_posix(pat: str) -> str {
+    let s = pat.replace("[:alnum:]", "A-Za-z0-9")
+    s = s.replace("[:alpha:]", "A-Za-z")
+    s = s.replace("[:digit:]", "0-9")
+    s = s.replace("[:lower:]", "a-z")
+    s = s.replace("[:upper:]", "A-Z")
+    s = s.replace("[:blank:]", " \t")
+    s = s.replace("[:space:]", " \t\n\r")
+    s
+}
+
 /// Pure zsh-pattern match of `pattern` against a single `name` (no filesystem
 /// leading-dot rule; see the module docs).
 pub fn glob_match(pattern: str, name: str) -> bool {
-    gl_match_at(pattern, 0, name, 0)
+    let expanded = gl_expand_posix(pattern)
+    gl_match_at(expanded, 0, name, 0)
 }
 
 /// True when a path component pattern explicitly claims a leading dot: a

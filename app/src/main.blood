@@ -256,6 +256,19 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     env.argv0 = invocation.name.clone()
     env.positional = invocation.positional.clone()
 
+    // Inherit the real process environment (PATH/HOME/TMPDIR/...) as exported
+    // scalars so child processes and parameter expansion see the same values
+    // zsh would. The oracle runs with a clean env that deliberately omits PWD.
+    let inherited = std.sys.Env.vars()
+    env.import_environment(inherited)
+
+    // Shell PID for `$$` (exec also projects it into the `$` parameter).
+    env.pid = std.sys.Process.pid().to_u64()
+
+    // The logical cwd/PWD is initialised by exec.init_env via the no-FFI
+    // `/proc/self/cwd` readlink (the oracle launches us with cwd=<sandbox>/work
+    // but a clean environment that omits PWD).
+
     let status = exec.run_script(env, script)
     normalize_status(status)
 }

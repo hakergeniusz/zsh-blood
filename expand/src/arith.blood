@@ -65,7 +65,10 @@ fn parse_int_base(s: str, base: i64) -> i64 fails { core.ParseError } {
 }
 
 fn env_get_int(env: core.Env, name: str) -> i64 {
-    let .Some(v) = env.get_scalar(name) else { return 0 }
+    // Project through the core parameter API so positional (`1`), special
+    // (`?`, `#`, ...) and ordinary scalar names all resolve; get_scalar alone
+    // misses the positional vector.
+    let .Some(v) = env.param_scalar(name) else { return 0 }
     parse_int_base(v, 10) catch { core.ParseError { .. } => 0 }
 }
 

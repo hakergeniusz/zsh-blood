@@ -272,6 +272,9 @@ test "unquoted variables split on IFS and arithmetic expands" {
             commands: [test_assign("ITEMS", "one two"), loop_cmd, arith_echo],
         }
         let env = core.Env.new()
+        // zsh does not word-split unquoted parameter expansions by default;
+        // the old fallback did. Opt in explicitly to keep testing IFS splitting.
+        env.options.insert("SH_WORD_SPLIT".clone(), true)
         assert exec.run_script(env, script) == 0
 
         let words_got = std.sys.Fs.read_text(words_path.clone()) catch { _ => "READ_FAILED" }

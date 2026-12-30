@@ -365,6 +365,163 @@ fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
     values.get_cloned(zero.to_u64()) ?? ""
 }
 
+// --- comma ranges, scalar character subscripts and case/path modifiers ----
+
+fn ascii_lower_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    loop {
+        if i >= s.len() { break }
+        let c = s.byte(i)
+        if c >= 65 && c <= 90 { out.push_byte(c + 32) } else { out.push_byte(c) }
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn ascii_upper_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    loop {
+        if i >= s.len() { break }
+        let c = s.byte(i)
+        if c >= 97 && c <= 122 { out.push_byte(c - 32) } else { out.push_byte(c) }
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+/// Split a subscript on a top-level comma (`a[2,3]`), ignoring commas nested
+/// inside brackets/parentheses. Returns the two endpoint texts.
+fn split_comma_range(sub: str) -> Option<(str, str)> {
+    let depth: i64 = 0
+    let i: u64 = 0
+    loop {
+        if i >= sub.len() { break .None }
+        let c = sub.byte(i)
+        if c == 91 || c == 40 {
+            depth += 1
+        } else if c == 93 || c == 41 {
+            depth -= 1
+        } else if c == 44 && depth == 0 {
+            break .Some((slice_str(sub, 0, i), slice_str(sub, i + 1, sub.len())))
+        }
+        i += 1
+    }
+}
+
+/// Normalise one 1-based (possibly negative) range endpoint to a zero-based
+/// index, clamped into `[0, len-1]`.
+fn range_endpoint(idx: i64, len: i64) -> i64 {
+    let z = if idx > 0 { idx - 1 } else { len + idx }
+    if z < 0 { 0 } else if z >= len { len - 1 } else { z }
+}
+
+fn array_range_values(env: core.Env, values: Vec<str>, lo_text: str, hi_text: str) -> Vec<str>
+    fails { core.ParseError }
+{
+    let lo = eval_arith(env, lo_text)?
+    let hi = eval_arith(env, hi_text)?
+    let n = values.len().to_i64()
+    if n <= 0 { return [] }
+    let a = range_endpoint(lo, n)
+    let b = range_endpoint(hi, n)
+    let out: Vec<str> = []
+    if a > b { return out }
+    let k = a
+    loop {
+        if k > b { break }
+        out.push(values.get_cloned(k.to_u64()) ?? "")
+        k += 1
+    }
+    out
+}
+
+/// Character (byte under LC_ALL=C) indexing for a scalar subscript.
+fn scalar_subscript(env: core.Env, value: str, idx_text: str) -> str fails { core.ParseError } {
+    let idx = eval_arith(env, idx_text)?
+    let n = value.len().to_i64()
+    let z = if idx > 0 { idx - 1 } else { n + idx }
+    if z < 0 || z >= n { return "" }
+    byte_to_str(value.byte(z.to_u64()))
+}
+
+/// Character range for a scalar subscript (`${s[2,4]}` -> bytes 2..=4).
+fn scalar_range(env: core.Env, value: str, lo_text: str, hi_text: str) -> str
+    fails { core.ParseError }
+{
+    let lo = eval_arith(env, lo_text)?
+    let hi = eval_arith(env, hi_text)?
+    let n = value.len().to_i64()
+    if n <= 0 { return "" }
+    let a = range_endpoint(lo, n)
+    let b = range_endpoint(hi, n)
+    if a > b { return "" }
+    slice_str(value, a.to_u64(), (b + 1).to_u64())
+}
+
+/// zsh single-letter parameter modifiers `:l :u :h :t :r :e`. Returns `None`
+/// when `mod` is not one of them so the caller can fall through to substring.
+fn apply_single_modifier(value: str, mod_name: str) -> Option<str> {
+    if str_eq(mod_name, "l") { return .Some(ascii_lower_str(value)) }
+    if str_eq(mod_name, "u") { return .Some(ascii_upper_str(value)) }
+    if str_eq(mod_name, "h") {
+        // dirname: up to and including the last slash; "." when there is none.
+        let slash: Option<u64> = .None
+        let i: u64 = 0
+        loop {
+            if i >= value.len() { break }
+            if value.byte(i) == 47 { slash = .Some(i) }
+            i += 1
+        }
+        return match slash {
+            .Some(p) => {
+                if p == 0 { .Some("/") } else { .Some(slice_str(value, 0, p)) }
+            }
+            .None => .Some(".".clone()),
+        }
+    }
+    if str_eq(mod_name, "t") {
+        let slash: Option<u64> = .None
+        let i: u64 = 0
+        loop {
+            if i >= value.len() { break }
+            if value.byte(i) == 47 { slash = .Some(i) }
+            i += 1
+        }
+        return match slash {
+            .Some(p) => .Some(slice_str(value, p + 1, value.len())),
+            .None => .Some(value.clone()),
+        }
+    }
+    if str_eq(mod_name, "r") || str_eq(mod_name, "e") {
+        // Work on the basename only.
+        let base = match apply_single_modifier(value, "t") { .Some(b) => b, .None => value.clone() }
+        let dot: Option<u64> = .None
+        let i: u64 = 0
+        loop {
+            if i >= base.len() { break }
+            if base.byte(i) == 46 { dot = .Some(i) }
+            i += 1
+        }
+        return match dot {
+            .Some(p) => {
+                if str_eq(mod_name, "r") {
+                    // Keep any directory prefix from the original value.
+                    let dir_end = value.len() - base.len()
+                    .Some(slice_str(value, 0, dir_end + p))
+                } else {
+                    .Some(slice_str(base, p + 1, base.len()))
+                }
+            }
+            .None => {
+                if str_eq(mod_name, "r") { .Some(value.clone()) } else { .Some("".clone()) }
+            }
+        }
+    }
+    .None
+}
+
 fn apply_substring(env: core.Env, val: str, rest: str) -> str fails { core.ParseError } {
     let second_colon = find_char(rest, 58, 1)
     let offset_text = match second_colon {
@@ -404,7 +561,12 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
     if has_prefix(rest, ":=") {
         let def = slice_str(rest, 2, rest.len())
         if val.len() == 0 {
-            if assignable_name(name) { env.set_scalar(name, def) }
+            if assignable_name(name) {
+                match env.assign_scalar(name.clone(), def.clone()) {
+                    .Ok(()) => {}
+                    .Err(ae) => { fail arith_err(ae.message()) }
+                }
+            }
             return def
         }
         return val.clone()
@@ -423,6 +585,13 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
         return val.clone()
     }
     if has_prefix(rest, ":") {
+        // Single-letter history/path/case modifiers (`:l :u :h :t :r :e`) are
+        // distinct from the numeric substring form (`:off[:len]`).
+        let mod_text = slice_str(rest, 1, rest.len())
+        match apply_single_modifier(val, mod_text) {
+            .Some(modified) => return modified,
+            .None => {}
+        }
         return apply_substring(env, val, rest)?
     }
     if has_prefix(rest, "%%") {
@@ -454,7 +623,12 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
     if has_prefix(rest, "=") {
         let def = slice_str(rest, 1, rest.len())
         if !env_is_set(env, name) {
-            if assignable_name(name) { env.set_scalar(name, def) }
+            if assignable_name(name) {
+                match env.assign_scalar(name.clone(), def.clone()) {
+                    .Ok(()) => {}
+                    .Err(ae) => { fail arith_err(ae.message()) }
+                }
+            }
             return def
         }
         return val.clone()
@@ -490,7 +664,37 @@ fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult {
         }
         return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted }
     }
+    // Bare braced array `${arr}`: unquoted behaves like `@` (separate fields),
+    // quoted like `*` (joined with the first IFS character).
+    match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Array { values, .. }) => {
+            if quoted {
+                return one_param(join_with_ifs(env, values), true)
+            }
+            return ParamResult { values: values.clone(), separate: true, quoted: false }
+        }
+        _ => {}
+    }
     one_param(get_scalar(env, name), quoted)
+}
+
+/// Owned view of the variable a subscript addresses, so indexing can mutate
+/// the environment (arithmetic) without holding a map borrow.
+enum SubjData {
+    Scalar(str)
+    Arr(Vec<str>)
+    Other
+}
+
+fn subj_data(env: core.Env, name: str) -> SubjData {
+    match env.vars.lookup(name.clone()) {
+        .Some(v) => match v {
+            core.Variable.Scalar { value, .. } => SubjData.Scalar(value.clone()),
+            core.Variable.Array { values, .. } => SubjData.Arr(values.clone()),
+            _ => SubjData.Other,
+        },
+        .None => SubjData.Other,
+    }
 }
 
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
@@ -539,6 +743,16 @@ fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamRes
         }
         let sub = slice_str(body, i + 1, rb)
         let rest = slice_str(body, rb + 1, body.len())
+        // Associative array: the subscript is a literal map key (P1-9).
+        match env.vars.lookup(name.clone()) {
+            .Some(core.Variable.Assoc { entries, .. }) => {
+                if rest.len() == 0 {
+                    let av = entries.lookup(sub.clone()) ?? ""
+                    return one_param(av, quoted)
+                }
+            }
+            _ => {}
+        }
         let vals = get_array_values(env, name)
         if rest.len() == 0 && str_eq(sub, "@") {
             return ParamResult { values: vals, separate: true, quoted: quoted }
@@ -546,6 +760,44 @@ fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamRes
         if rest.len() == 0 && str_eq(sub, "*") {
             if quoted { return one_param(join_with_ifs(env, vals), quoted) }
             return ParamResult { values: vals, separate: true, quoted: quoted }
+        }
+        // Comma range or scalar character indexing needs the real container
+        // kind (a scalar subscript addresses characters, not a 1-elem array).
+        let subj = subj_data(env, name.clone())
+        let range = split_comma_range(sub)
+        match subj {
+            SubjData.Scalar(svalue) => {
+                let indexed = match range {
+                    .Some(pair) => scalar_range(env, svalue, pair.0, pair.1)?,
+                    .None => scalar_subscript(env, svalue, sub)?,
+                }
+                if rest.len() == 0 { return one_param(indexed, quoted) }
+                let applied = apply_param_op(mut env, indexed, name, rest)?
+                return one_param(applied, quoted)
+            }
+            SubjData.Arr(avalues) => {
+                match range {
+                    .Some(pair) => {
+                        let picked = array_range_values(env, avalues, pair.0, pair.1)?
+                        if rest.len() == 0 {
+                            if quoted {
+                                return one_param(join_with_ifs(env, picked), true)
+                            }
+                            return ParamResult { values: picked, separate: true, quoted: false }
+                        }
+                        let joined = join_with_ifs(env, picked)
+                        let applied = apply_param_op(mut env, joined, name, rest)?
+                        return one_param(applied, quoted)
+                    }
+                    .None => {
+                        let selected = select_subscript(env, avalues, sub)
+                        if rest.len() == 0 { return one_param(selected, quoted) }
+                        let applied = apply_param_op(mut env, selected, name, rest)?
+                        return one_param(applied, quoted)
+                    }
+                }
+            }
+            SubjData.Other => {}
         }
         let selected = select_subscript(env, vals, sub)
         if rest.len() == 0 { return one_param(selected, quoted) }

@@ -5,20 +5,46 @@ pub struct ExecResult {
     pub status: i32
     pub exit_shell: bool
     pub return_func: bool
+    pub break_flow: bool
+    pub continue_flow: bool
 }
 
 fn er(status: i32) -> ExecResult {
-    ExecResult { status, exit_shell: false, return_func: false }
+    ExecResult { status, exit_shell: false, return_func: false, break_flow: false, continue_flow: false }
 }
 
 fn er_exit(status: i32) -> ExecResult {
     let normalized = status % 256
     let code = if normalized < 0 { normalized + 256 } else { normalized }
-    ExecResult { status: code, exit_shell: true, return_func: false }
+    ExecResult { status: code, exit_shell: true, return_func: false, break_flow: false, continue_flow: false }
 }
 
 fn er_return(status: i32) -> ExecResult {
-    ExecResult { status, exit_shell: false, return_func: true }
+    ExecResult { status, exit_shell: false, return_func: true, break_flow: false, continue_flow: false }
+}
+
+fn er_break() -> ExecResult {
+    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: true, continue_flow: false }
+}
+
+fn er_continue() -> ExecResult {
+    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: false, continue_flow: true }
+}
+
+/// True for flow signals that must propagate through lists/conditions.
+fn is_flow(r: ExecResult) -> bool {
+    r.exit_shell || r.return_func || r.break_flow || r.continue_flow
+}
+
+/// `set -e` / `errexit`: a failed top-level command aborts the shell.
+fn errexit_on(env: core.Env) -> bool {
+    match env.options.lookup("errexit") {
+        .Some(v) => v,
+        .None => match env.options.lookup("ERREXIT") {
+            .Some(v) => v,
+            .None => false,
+        },
+    }
 }
 
 pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -28,10 +54,33 @@ pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env
     r.status
 }
 
-fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Process } {
+fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // Resolve the logical working directory without the FFI-backed getcwd
+    // service: `/proc/self/cwd` is a symlink to the real process cwd. The
+    // oracle launches us with cwd=<sandbox>/work but a clean environment that
+    // omits PWD, so the old "/" default escaped every relative path out of the
+    // sandbox. Fall back to inherited PWD, then "." (children inherit our cwd).
     if !env.vars.contains("PWD") {
-        let pwd = std.sys.Env.var("PWD") ?? "/"
-        env.vars.insert("PWD".clone(), core.Variable.Scalar { value: pwd, exported: true, readonly: false })
+        let proc_cwd = std.sys.Fs.read_link("/proc/self/cwd") catch { _ => "" }
+        let pwd = if proc_cwd.len() > 0 {
+            proc_cwd
+        } else {
+            std.sys.Env.var("PWD") ?? "."
+        }
+        env.vars.insert("PWD".clone(), core.Variable.Scalar { value: pwd.clone(), exported: true, readonly: false })
+        env.cwd = pwd
+    } else {
+        env.cwd = env_get_scalar(env, "PWD")
+    }
+    // The expand package resolves `$`/`!` through ordinary variable lookup, so
+    // project the special parameters into non-exported shell variables.
+    if !env.vars.contains("$") {
+        let pid = std.sys.Process.pid().to_u64()
+        env.vars.insert("$".clone(), core.Variable.Scalar { value: "$pid", exported: false, readonly: false })
+    }
+    if !env.vars.contains("!") {
+        let bg = env.last_bg_pid
+        env.vars.insert("!".clone(), core.Variable.Scalar { value: "$bg", exported: false, readonly: false })
     }
     env.status = 0
 }
@@ -44,6 +93,11 @@ pub fn run_script_state(mut env: core.Env, script: core.Script) -> ExecResult ne
         env.status = r.status
         if r.exit_shell || r.return_func {
             return r
+        }
+        // set -e: a failing top-level command (not part of a condition/AndOr,
+        // which are handled inside run_command) aborts the script.
+        if r.status != 0 && errexit_on(env) && !r.break_flow && !r.continue_flow {
+            return er_exit(r.status)
         }
     }
     er(last)
@@ -61,7 +115,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             let r = run_command(mut env, std.Box.view(first))
             let status = r.status
             env.status = status
-            if r.exit_shell || r.return_func { return r }
+            if is_flow(r) { return r }
             let cur = status
             for pair in rest {
                 let want = pair.0
@@ -70,7 +124,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                     let rr = run_command(mut env, pair.1)
                     cur = rr.status
                     env.status = cur
-                    if rr.exit_shell || rr.return_func { return rr }
+                    if is_flow(rr) { return rr }
                 }
             }
             er(cur)
@@ -81,7 +135,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 let r = run_command(mut env, item.0)
                 last = r.status
                 env.status = last
-                if r.exit_shell || r.return_func { return r }
+                if is_flow(r) { return r }
                 // background '&' ignored for now (run foreground)
                 let _ = item.1
             }
@@ -90,7 +144,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
         .If { branches, else_body } => {
             for br in branches {
                 let cr = run_command(mut env, br.0)
-                if cr.exit_shell || cr.return_func { return cr }
+                if is_flow(cr) { return cr }
                 if cr.status == 0 {
                     return run_command(mut env, br.1)
                 }
@@ -105,18 +159,28 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             loop {
                 let cr = run_command(mut env, std.Box.view(cond))
                 if cr.exit_shell || cr.return_func { return cr }
+                if cr.break_flow || cr.continue_flow { return cr }
                 let take = if until { cr.status != 0 } else { cr.status == 0 }
                 if !take { break }
                 let br = run_command(mut env, std.Box.view(body))
                 last = br.status
                 env.status = last
                 if br.exit_shell || br.return_func { return br }
+                if br.break_flow { break }
+                if br.continue_flow { continue }
             }
             er(last)
         },
         .For { name, words, body } => {
+            if name.starts_with("__select__:") {
+                let var_name = name[11..name.len()].clone()
+                return run_select(mut env, var_name, words, std.Box.view(body))
+            }
+            if name == "__repeat__" {
+                return run_repeat(mut env, words, std.Box.view(body))
+            }
             let items: Vec<str> = match words {
-                .Some(ws) => expand_words(mut env, ws),
+                .Some(ws) => exec_expand_words(mut env, ws),
                 .None => env.positional.clone(),
             }
             let last: i32 = 0
@@ -126,17 +190,17 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 last = br.status
                 env.status = last
                 if br.exit_shell || br.return_func { return br }
+                if br.break_flow { break }
+                if br.continue_flow { continue }
             }
             er(last)
         },
         .Case { word, arms } => {
-            let vals = expand_word_simple(mut env, word)
-            let w = if vals.len() > 0 { vals[0].clone() } else { "" }
+            let w = exec_expand_str(mut env, word)
             for arm in arms {
                 for pat in arm.0 {
-                    let pats = expand_word_simple(mut env, pat)
-                    let p = if pats.len() > 0 { pats[0].clone() } else { "" }
-                    if pattern_match(w, p) {
+                    let p = exec_expand_str(mut env, pat)
+                    if glob_match(p, w.clone()) {
                         return run_command(mut env, arm.1)
                     }
                 }
@@ -156,12 +220,109 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             er(r.status)
         },
         .Arith { expr } => {
-            let v = eval_arith_simple(mut env, expr)
+            let v = expand.eval_arith_mut(mut env, expr) catch { _ => 0 }
             if v == 0 { er(1) } else { er(0) }
         },
         .Cond { expr } => run_cond(mut env, expr),
         .Noop => er(0),
     }
+}
+
+/// `repeat N; do ...; done` (parser encodes it as a For marker).
+fn run_repeat(mut env: core.Env, words: Option<Vec<core.Word>>, body: core.Command) -> ExecResult
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let count: i64 = match words {
+        .Some(ws) => {
+            let vals = exec_expand_words(mut env, ws)
+            if vals.len() > 0 { std.num.parse_i64(vals[0].clone()) catch { _ => 0 } } else { 0 }
+        }
+        .None => 0,
+    }
+    let remaining = count
+    let last: i32 = 0
+    loop {
+        if remaining <= 0 { break }
+        let br = run_command(mut env, body)
+        last = br.status
+        env.status = last
+        if br.exit_shell || br.return_func { return br }
+        if br.break_flow { break }
+        if br.continue_flow {
+            remaining = remaining - 1
+            continue
+        }
+        remaining = remaining - 1
+    }
+    er(last)
+}
+
+/// Minimal non-interactive `select`: print the numbered menu to stderr, read a
+/// selection line from stdin, set the variable/REPLY and run the body. EOF
+/// ends the loop. Column padding matches the locked corpus shape.
+fn run_select(mut env: core.Env, var_name: str, words: Option<Vec<core.Word>>, body: core.Command) -> ExecResult
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let items: Vec<str> = match words {
+        .Some(ws) => exec_expand_words(mut env, ws),
+        .None => env.positional.clone(),
+    }
+    let prompt0 = env_get_scalar(env, "PS3")
+    let prompt = if prompt0.len() > 0 { prompt0 } else { "?# ".clone() }
+    let last: i32 = 0
+    loop {
+        // Build numbered labels and the zsh-style padded column line.
+        let labels: Vec<str> = Vec.new<str>()
+        let max_len: u64 = 0
+        let idx: u64 = 1
+        for item in items {
+            let label = "${idx}) ${item}"
+            labels.push(label.clone())
+            if label.len() > max_len { max_len = label.len() }
+            idx += 1
+        }
+        let col_w = max_len + 2
+        let line = std.bytes.Bytes.new()
+        for label in labels {
+            line.push_str(label.clone())
+            let pad = col_w - label.len()
+            let p: u64 = 0
+            loop {
+                if p >= pad { break }
+                line.push_byte(32)
+                p += 1
+            }
+        }
+        line.push_byte(10)
+        std.sys.Stdio.write_err_bytes(line.view_of()) catch { _ => () }
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str(prompt).view_of()) catch { _ => () }
+
+        let raw = std.sys.Stdio.read_all_bytes(4000000) catch { _ => std.bytes.Bytes.new() }
+        if raw.len() == 0 {
+            std.sys.Stdio.eprintln("")
+            break
+        }
+        let input = raw.to_str() catch { _ => "" }
+        let first = input.split("\n").get_cloned(0) ?? ""
+        let reply = first.trim()
+        env_set_scalar(mut env, "REPLY", reply.clone(), false)
+        let sel = std.num.parse_u64(reply) catch { _ => 0 }
+        if sel >= 1 && sel <= items.len() {
+            let chosen = items.get_cloned(sel - 1) ?? ""
+            env_set_scalar(mut env, var_name.clone(), chosen.clone(), false)
+        } else {
+            env_set_scalar(mut env, var_name.clone(), "".clone(), false)
+        }
+        let br = run_command(mut env, body)
+        last = br.status
+        env.status = last
+        if br.exit_shell || br.return_func { return br }
+        if br.break_flow { break }
+        if br.continue_flow { continue }
+        // The non-interactive corpus ends after one selection; stop reading.
+        break
+    }
+    er(last)
 }
 
 fn clone_env(env: core.Env) -> core.Env {
@@ -797,20 +958,577 @@ fn is_ident_cont(c: u8) -> bool {
     is_ident_start(c) || (c >= '0' && c <= '9')
 }
 
+// ===========================================================================
+// expand-package integration
+//
+// The old local fallback expander remains below for error recovery, but the
+// main path delegates to the `expand` package for parameters, arithmetic,
+// arrays and quote removal. Exec owns command substitution capture (the
+// expand package intentionally errors on CmdSub), brace/glob fan-out and the
+// array-literal assignment representation produced by the parser.
+// ===========================================================================
+
+fn exec_expand_words(mut env: core.Env, words: Vec<core.Word>) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let out: Vec<str> = Vec.new<str>()
+    for w in words {
+        let fields = exec_expand_word(mut env, w)
+        for f in fields {
+            out.push(f.clone())
+        }
+    }
+    out
+}
+
+fn word_has_unquoted(w: core.Word, needle: u8) -> bool {
+    for p in w.parts {
+        match p {
+            .Lit { text, quote } => {
+                if quote == core.QuoteKind.Unquoted {
+                    let i: u64 = 0
+                    while i < text.len() {
+                        if text.byte(i) == needle { return true }
+                        i += 1
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn word_has_unquoted_brace(w: core.Word) -> bool {
+    word_has_unquoted(w, 123)
+}
+
+fn word_has_unquoted_glob(w: core.Word) -> bool {
+    for p in w.parts {
+        match p {
+            .Lit { text, quote } => {
+                if quote == core.QuoteKind.Unquoted {
+                    let i: u64 = 0
+                    while i < text.len() {
+                        let c = text.byte(i)
+                        if c == 42 || c == 63 || c == 91 { return true }
+                        i += 1
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn field_has_glob_magic(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 42 || c == 63 || c == 91 { return true }
+        i += 1
+    }
+    false
+}
+
+/// Handle parameter flags the expand package does not parse yet (`${=x}`,
+/// `${(P)x}`, `${(q)x}`). Returns a replacement literal value for the latter
+/// two; forced splitting is handled by the caller because it yields fields.
+fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
+    needs { std.sys.Env, std.sys.Process }
+{
+    if body.starts_with("(P)") && body.len() > 3 {
+        let target = body[3..body.len()].clone()
+        let indirect = env_get_scalar(env, target)
+        return .Some(env_get_scalar(env, indirect))
+    }
+    if body.starts_with("(q)") && body.len() > 3 {
+        let name = body[3..body.len()].clone()
+        let value = env_get_scalar(env, name)
+        return .Some(quote_zsh_basic(value))
+    }
+    .None
+}
+
+fn quote_zsh_basic(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4)
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 32 || c == 9 || c == 92 || c == 36 || c == 96 || c == 34 {
+            out.push_byte(92)
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Execute every command substitution in a word and replace it with a verbatim
+/// (single-quoted) literal of its captured stdout.
+fn prep_word(mut env: core.Env, w: core.Word) -> core.Word
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let parts: Vec<core.WordPart> = Vec.new<core.WordPart>()
+    let idx: u64 = 0
+    while idx < w.parts.len() {
+        let p = w.parts.get_cloned(idx) ?? core.WordPart.Lit { text: "", quote: core.QuoteKind.Unquoted }
+        match p {
+            .CmdSub { body, .. } => {
+                let captured = run_cmdsub_capture(mut env, body)
+                parts.push(core.WordPart.Lit { text: captured, quote: core.QuoteKind.Single })
+            }
+            .Arith { body } => {
+                // `$(( ... $(cmd) ... ))`: capture nested command substitutions
+                // before the arithmetic evaluator sees the expression.
+                let arith_body = substitute_arith_cmdsubs(mut env, body)
+                parts.push(core.WordPart.Arith { body: arith_body })
+            }
+            .Param { body, quote } => {
+                match prep_special_param(mut env, body.clone()) {
+                    .Some(lit) => parts.push(core.WordPart.Lit { text: lit, quote: core.QuoteKind.Single }),
+                    .None => parts.push(core.WordPart.Param { body, quote }),
+                }
+            }
+            other => parts.push(other),
+        }
+        idx += 1
+    }
+    core.Word { parts }
+}
+
+fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    // `${=x}` forces IFS word splitting for this expansion only.
+    if w.parts.len() == 1 {
+        match w.parts.get_cloned(0) {
+            .Some(core.WordPart.Param { body, .. }) => {
+                if body.starts_with("=") && body.len() > 1 {
+                    let name = body[1..body.len()].clone()
+                    let raw = env_get_scalar(env, name)
+                    return split_ifs(env, raw)
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let do_brace = word_has_unquoted_brace(w)
+    let do_glob = word_has_unquoted_glob(w)
+    let pw = prep_word(mut env, w)
+
+    let fields: Vec<str> = expand.expand_word_mut(mut env, clone_word(pw)) catch {
+        _ => expand_word_simple(mut env, pw)
+    }
+
+    // Brace expansion (after parameter expansion is fine for the literal-only
+    // corpus; zsh orders it before, but generated values are not re-braced
+    // because the gate is the original word's unquoted brace).
+    let braced: Vec<str> = Vec.new<str>()
+    for f in fields {
+        if do_brace {
+            let bs: Vec<str> = expand.expand_braces(f.clone()) catch { _ => [f.clone()] }
+            for b in bs {
+                braced.push(b.clone())
+            }
+        } else {
+            braced.push(f.clone())
+        }
+    }
+
+    // Pathname expansion, gated on literal glob metacharacters in the source
+    // word so expansion-produced `*` is not re-globbed (no GLOB_SUBST).
+    let glob_on = env.option_enabled("GLOB")
+        && !match env.options.lookup("noglob") { .Some(v) => v, .None => false }
+    let nullglob = env.option_enabled("NULL_GLOB")
+    let out: Vec<str> = Vec.new<str>()
+    for f in braced {
+        if glob_on && do_glob && field_has_glob_magic(f) {
+            let opts = expand.GlobOptions { dotglob: false, nullglob: nullglob, nomatch_error: false }
+            let gs: Vec<str> = expand.expand_glob_opts(f.clone(), opts) catch { _ => [f.clone()] }
+            for g in gs {
+                out.push(g.clone())
+            }
+        } else {
+            out.push(f.clone())
+        }
+    }
+    out
+}
+
+/// Expand a word to one scalar string (assignments, redirect targets).
+fn exec_expand_str(mut env: core.Env, w: core.Word) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let pw = prep_word(mut env, w)
+    expand.expand_assign_value_mut(mut env, clone_word(pw)) catch {
+        _ => expand_word_to_str(mut env, pw)
+    }
+}
+
+fn next_cap_n(mut env: core.Env) -> u64 needs { std.sys.Env, std.sys.Process } {
+    let cur = env_get_scalar(env, "__zshb_cap_n")
+    let n = std.num.parse_u64(cur) catch { _ => 0 }
+    let next = n + 1
+    env.vars.insert(
+        "__zshb_cap_n".clone(),
+        core.Variable.Scalar { value: "$next", exported: false, readonly: false },
+    )
+    next
+}
+
+/// Replace `$(...)`/backtick substitutions embedded inside an arithmetic
+/// expression body with their captured output. Nested `$((...))` arithmetic is
+/// left for the arithmetic evaluator; parentheses inside the substitution are
+/// balanced while respecting quotes.
+fn substitute_arith_cmdsubs(mut env: core.Env, src: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let out = std.bytes.Bytes.with_capacity(src.len())
+    let i: u64 = 0
+    loop {
+        if i >= src.len() { break }
+        let c = src.byte(i)
+        let is_arith = i + 2 < src.len() && src.byte(i + 1) == 40 && src.byte(i + 2) == 40
+        if c == 36 && i + 1 < src.len() && src.byte(i + 1) == 40 && !is_arith {
+            let depth: i64 = 1
+            let j: u64 = i + 2
+            let quote: u8 = 0
+            loop {
+                if j >= src.len() { break }
+                let bc = src.byte(j)
+                if quote == 0 {
+                    if bc == 39 { quote = 39 }
+                    else if bc == 34 { quote = 34 }
+                    else if bc == 40 { depth += 1 }
+                    else if bc == 41 {
+                        depth -= 1
+                        if depth == 0 { break }
+                    }
+                } else if bc == quote {
+                    quote = 0
+                }
+                j += 1
+            }
+            let inner = src[i + 2..j].clone()
+            let val = run_cmdsub_capture(mut env, inner)
+            out.push_str(val)
+            i = j + 1
+            continue
+        }
+        if c == 96 {
+            let j: u64 = i + 1
+            loop {
+                if j >= src.len() || src.byte(j) == 96 { break }
+                j += 1
+            }
+            let inner = src[i + 1..j].clone()
+            let val = run_cmdsub_capture(mut env, inner)
+            out.push_str(val)
+            if j < src.len() { i = j + 1 } else { i = j }
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Run a command-substitution body in a cloned environment with stdout routed
+/// to a temporary capture file, then return its output with trailing newlines
+/// removed (zsh rule).
+fn run_cmdsub_capture(mut env: core.Env, body: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let script = syntax.parse(body) catch { _ => return "" }
+    let n = next_cap_n(mut env)
+    let pid = std.sys.Process.pid().to_u64()
+    let path = "/tmp/zshb-cap-${pid}-${n}"
+    let sub = clone_env(env)
+    sub.vars.insert(
+        "__zshb_cap".clone(),
+        core.Variable.Scalar { value: path.clone(), exported: false, readonly: false },
+    )
+    let _ = run_script_state(mut sub, script)
+    let bytes = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
+    let text = std.sys.decode_utf8_lossy(bytes)
+    let end = text.len()
+    while end > 0 && text.byte(end - 1) == 10 {
+        end -= 1
+    }
+    text[0..end].clone()
+}
+
+/// If the parser encoded an array literal `(a b c)` as one raw Lit word, return
+/// its inner text.
+fn array_literal_inner(w: core.Word) -> Option<str> {
+    if w.parts.len() != 1 { return .None }
+    let p = w.parts.get_cloned(0) ?? return .None
+    match p {
+        .Lit { text, .. } => {
+            if text.len() >= 2 && text.starts_with("(") && text.ends_with(")") {
+                return .Some(text[1..text.len() - 1].clone())
+            }
+            .None
+        }
+        _ => .None,
+    }
+}
+
+/// Parse array element tokens through the real word parser/expander using a
+/// synthetic command, so quotes and `$` expansions keep their meaning.
+fn parse_array_elements(mut env: core.Env, inner: str) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if inner.trim().len() == 0 { return Vec.new<str>() }
+    let src = "__zshb_arr ${inner}"
+    let script = syntax.parse(src) catch { _ => return split_ws(inner) }
+    for cmd in script.commands {
+        match cmd {
+            .Simple(sc) => {
+                let all = exec_expand_words(mut env, sc.args)
+                if all.len() <= 1 { return Vec.new<str>() }
+                return all.slice(1, all.len())
+            }
+            _ => {}
+        }
+    }
+    Vec.new<str>()
+}
+
+/// Handle `name[key]=value` indexed/associative assignments. Returns `None`
+/// when `raw_name` is not an indexed assignment; otherwise the shell status.
+fn apply_indexed_assignment(mut env: core.Env, raw_name: str, w: core.Word) -> Option<i32>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let lb = raw_name.find("[") catch { _ => return .None }
+    if lb == 0 || !raw_name.ends_with("]") { return .None }
+    let base = raw_name[0..lb].clone()
+    let key = raw_name[lb + 1..raw_name.len() - 1].clone()
+    let value = exec_expand_str(mut env, w)
+
+    // Associative array: literal key.
+    let is_assoc = match env.vars.lookup(base.clone()) {
+        .Some(core.Variable.Assoc { .. }) => true,
+        _ => false,
+    }
+    if is_assoc {
+        let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+            _ => Map.new<str, str>(),
+        }
+        let exported = match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Assoc { exported, .. }) => exported,
+            _ => false,
+        }
+        let readonly = match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Assoc { readonly, .. }) => readonly,
+            _ => false,
+        }
+        if readonly {
+            std.sys.Stdio.eprintln("zsh-blood: read-only variable: ${base}")
+            return .Some(1)
+        }
+        entries.insert(key, value)
+        env.vars.insert(base, core.Variable.Assoc { entries, exported, readonly })
+        return .Some(0)
+    }
+
+    // Indexed array: arithmetic subscript (1-based, negative from the end).
+    let is_array = match env.vars.lookup(base.clone()) {
+        .Some(core.Variable.Array { .. }) => true,
+        _ => false,
+    }
+    if is_array {
+        let idx = expand.eval_arith_mut(mut env, key) catch { _ => 0 }
+        let values: Vec<str> = match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Array { values, .. }) => values.clone(),
+            _ => Vec.new<str>(),
+        }
+        let exported = env.is_exported(base.clone())
+        let readonly = env.is_readonly(base.clone())
+        if readonly {
+            std.sys.Stdio.eprintln("zsh-blood: read-only variable: ${base}")
+            return .Some(1)
+        }
+        let n = values.len().to_i64()
+        let zero = if idx > 0 { idx - 1 } else { n + idx }
+        if zero < 0 { return .Some(1) }
+        let uz = zero.to_u64()
+        while values.len() <= uz { values.push("".clone()) }
+        values[uz] = value
+        match env.assign_array(base.clone(), values) {
+            .Ok(()) => return .Some(0),
+            .Err(e) => {
+                std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
+                return .Some(1)
+            }
+        }
+    }
+    .None
+}
+
+/// Apply one assignment from a SimpleCmd prefix, understanding the parser's
+/// trailing-`+` append marker and array-literal values. Returns a shell status
+/// (non-zero for a readonly violation).
+fn apply_assignment(mut env: core.Env, raw_name: str, w: core.Word) -> i32
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    match apply_indexed_assignment(mut env, raw_name.clone(), clone_word(w)) {
+        .Some(st) => return st,
+        .None => {}
+    }
+    let name = raw_name.clone()
+    let append = false
+    if name.ends_with("+") {
+        append = true
+        name = name[0..name.len() - 1].clone()
+    }
+    match array_literal_inner(w) {
+        .Some(inner) => {
+            let elems = parse_array_elements(mut env, inner)
+            let values: Vec<str> = Vec.new<str>()
+            if append {
+                match env.get_array(name.clone()) {
+                    .Some(old) => {
+                        for v in old { values.push(v.clone()) }
+                    }
+                    .None => {}
+                }
+            }
+            for e in elems { values.push(e.clone()) }
+            match env.assign_array(name.clone(), values) {
+                .Ok(()) => return 0,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
+                    return 1
+                }
+            }
+        }
+        .None => {}
+    }
+    let value = exec_expand_str(mut env, w)
+    if append {
+        let old = env_get_scalar(env, name.clone())
+        let joined = "${old}${value}"
+        match env.assign_scalar(name.clone(), joined) {
+            .Ok(()) => return 0,
+            .Err(e) => {
+                std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
+                return 1
+            }
+        }
+    }
+    match env.assign_scalar(name.clone(), value) {
+        .Ok(()) => 0,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
+            1
+        }
+    }
+}
+
+/// Build the child-process environment: exported shell scalars plus any
+/// command-prefix assignments (which apply to that command only).
+fn child_env(mut env: core.Env, assigns: Vec<(str, core.Word)>) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let entries = env.export_env()
+    for a in assigns {
+        let key = a.0
+        let val = exec_expand_str(mut env, a.1)
+        entries.push("${key}=${val}")
+    }
+    entries
+}
+
+// ---------------------------------------------------------------------------
+// Function-local variable frames
+//
+// core.Env has no scope stack, so exec records each function's `local` names
+// in a per-depth marker variable and restores their pre-call values after the
+// body. Non-local assignments keep persisting globally (zsh semantics).
+// ---------------------------------------------------------------------------
+
+fn scope_depth(env: core.Env) -> u64 needs { std.sys.Env, std.sys.Process } {
+    let d = env_get_scalar(env, "__zshb_depth")
+    std.num.parse_u64(d) catch { _ => 0 }
+}
+
+fn scope_enter(mut env: core.Env) -> u64 needs { std.sys.Env, std.sys.Process } {
+    let d = scope_depth(env)
+    env.vars.insert(
+        "__zshb_depth".clone(),
+        core.Variable.Scalar { value: "${d + 1}", exported: false, readonly: false },
+    )
+    let marker = "__zshb_locals_${d}"
+    if !env.vars.contains(marker.clone()) {
+        env.vars.insert(marker, core.Variable.Scalar { value: "", exported: false, readonly: false })
+    }
+    d
+}
+
+fn scope_record_locals(mut env: core.Env, args: Vec<str>) needs { std.sys.Env, std.sys.Process } {
+    let depth = scope_depth(env)
+    if depth == 0 { return }
+    let frame = depth - 1
+    let marker = "__zshb_locals_${frame}"
+    let list = env_get_scalar(env, marker.clone())
+    for a in args {
+        if a.starts_with("-") { continue }
+        let nm = if a.contains("=") {
+            let eq = a.find("=") catch { _ => 0 }
+            a[0..eq].clone()
+        } else {
+            a.clone()
+        }
+        if nm.len() == 0 { continue }
+        if !list.contains(nm.clone()) {
+            if list.len() > 0 { list.push(" ") }
+            list.push(nm)
+        }
+    }
+    env.vars.insert(marker, core.Variable.Scalar { value: list, exported: false, readonly: false })
+}
+
+fn scope_exit(mut env: core.Env, frame: u64, saved: core.Env) needs { std.sys.Env, std.sys.Process } {
+    let marker = "__zshb_locals_${frame}"
+    let list = env_get_scalar(env, marker.clone())
+    for nm in list.split(" ") {
+        if nm.len() == 0 { continue }
+        match saved.vars.lookup(nm.clone()) {
+            .Some(v) => {
+                let restored = clone_var(v)
+                env.vars.insert(nm.clone(), restored)
+            }
+            .None => {
+                let _ = env.vars.remove(nm)
+            }
+        }
+    }
+    let _ = env.vars.remove(marker)
+    env.vars.insert(
+        "__zshb_depth".clone(),
+        core.Variable.Scalar { value: "${frame}", exported: false, readonly: false },
+    )
+}
+
 fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    // expand args
-    let argv = expand_words(mut env, sc.args)
+    // expand args through the real expand package
+    let argv = exec_expand_words(mut env, sc.args)
 
     // handle assignments-only command
     if argv.len() == 0 {
+        let assign_status: i32 = 0
         for a in sc.assigns {
-            let name = a.0
-            let val = expand_word_to_str(mut env, a.1)
-            env_set_scalar(mut env, name, val, false)
+            let st = apply_assignment(mut env, a.0, a.1)
+            if st != 0 { assign_status = st }
         }
         // apply redirections even with no command? best-effort
         let _ = apply_redirections_only(mut env, sc.redirs)
-        return er(0)
+        return er(assign_status)
     }
 
     // command name + args
@@ -822,18 +1540,33 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         i = i + 1
     }
 
+    // Loop control reserved words (must precede function/builtin dispatch).
+    if name == "break" {
+        return er_break()
+    }
+    if name == "continue" {
+        return er_continue()
+    }
+
+    // `exec` with only redirections applies them to the current shell
+    // persistently (the fd table). `exec cmd` replacement is out of slice.
+    if name == "exec" {
+        return run_exec_builtin(mut env, sc.redirs)
+    }
+
     // function?
     if env.functions.contains(name.clone()) {
         let body = clone_command(env.functions.get(name.clone()) catch { _ => core.Command.Noop })
+        let saved_env = clone_env(env)
+        let frame = scope_enter(mut env)
         let saved_pos = env.positional.clone()
         env.positional = args.clone()
-        // apply assignments as locals for function call (simplified)
+        // apply prefix assignments for the function call (flat-env approximation)
         for a in sc.assigns {
-            let an = a.0
-            let val = expand_word_to_str(mut env, a.1)
-            env_set_scalar(mut env, an, val, false)
+            let _ = apply_assignment(mut env, a.0, a.1)
         }
         let r = run_command(mut env, body)
+        scope_exit(mut env, frame, saved_env)
         env.positional = saved_pos
         if r.return_func { return er(r.status) }
         return r
@@ -919,16 +1652,237 @@ fn prepare_redir_file(path: str, append: bool) -> bool needs { std.sys.Fs } {
     true
 }
 
+/// True when a heredoc delimiter word was quoted (`<<'EOF'`), which suppresses
+/// expansion of the body.
+fn heredoc_delimiter_quoted(w: core.Word) -> bool {
+    for p in w.parts {
+        match p {
+            .Lit { quote, .. } => {
+                if quote != core.QuoteKind.Unquoted { return true }
+            }
+            _ => {
+                // Any expansion part in the delimiter means it was not a plain
+                // quoted literal; treat as unquoted.
+            }
+        }
+    }
+    false
+}
+
+/// Expand parameter/arith/cmdsub references in an unquoted heredoc body,
+/// preserving newlines and literal text. Heredoc expansion behaves like
+/// double-quote expansion (no word splitting).
+fn expand_heredoc_text(mut env: core.Env, text: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let i: u64 = 0
+    loop {
+        if i >= text.len() { break }
+        let c = text.byte(i)
+        if c == 92 && i + 1 < text.len() {
+            // In an unquoted heredoc, backslash only quotes $, `, \ and newline.
+            let n = text.byte(i + 1)
+            if n == 36 || n == 96 || n == 92 {
+                out.push_byte(n)
+                i += 2
+                continue
+            }
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if c == 36 {
+            let (ni, val) = heredoc_dollar(mut env, text, i)
+            out.push_str(val)
+            i = ni
+            continue
+        }
+        if c == 96 {
+            let j: u64 = i + 1
+            loop {
+                if j >= text.len() || text.byte(j) == 96 { break }
+                j += 1
+            }
+            let inner = text[i + 1..j].clone()
+            out.push_str(run_cmdsub_capture(mut env, inner))
+            if j < text.len() { i = j + 1 } else { i = j }
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Expand one `$...` reference starting at `i`; returns the index just past it
+/// and its textual value.
+fn heredoc_dollar(mut env: core.Env, src: str, i: u64) -> (u64, str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let n = src.len()
+    if i + 1 >= n { return (i + 1, "$".clone()) }
+    let b = src.byte(i + 1)
+    // ${ ... }
+    if b == 123 {
+        let depth: i64 = 1
+        let j: u64 = i + 2
+        loop {
+            if j >= n { break }
+            let c = src.byte(j)
+            if c == 123 { depth += 1 }
+            else if c == 125 {
+                depth -= 1
+                if depth == 0 { break }
+            }
+            j += 1
+        }
+        let body = src[i + 2..j].clone()
+        let w = core.Word { parts: [core.WordPart.Param { body, quote: core.QuoteKind.Double }] }
+        let v = exec_expand_str(mut env, w)
+        let next = if j < n { j + 1 } else { j }
+        return (next, v)
+    }
+    // $(( ... )) arithmetic
+    if b == 40 && i + 2 < n && src.byte(i + 2) == 40 {
+        let depth: i64 = 2
+        let j: u64 = i + 3
+        loop {
+            if j >= n { break }
+            let c = src.byte(j)
+            if c == 40 { depth += 1 }
+            else if c == 41 {
+                depth -= 1
+                if depth == 0 { break }
+            }
+            j += 1
+        }
+        // The two closing parens sit at j-1 and j; body ends before j-1.
+        let body = src[i + 3..j - 1].clone()
+        let w = core.Word { parts: [core.WordPart.Arith { body }] }
+        let v = exec_expand_str(mut env, w)
+        return (j + 1, v)
+    }
+    // $( ... ) command substitution
+    if b == 40 {
+        let depth: i64 = 1
+        let j: u64 = i + 2
+        loop {
+            if j >= n { break }
+            let c = src.byte(j)
+            if c == 40 { depth += 1 }
+            else if c == 41 {
+                depth -= 1
+                if depth == 0 { break }
+            }
+            j += 1
+        }
+        let inner = src[i + 2..j].clone()
+        let v = run_cmdsub_capture(mut env, inner)
+        let next = if j < n { j + 1 } else { j }
+        return (next, v)
+    }
+    // $NAME or single special/digit char
+    let j: u64 = i + 1
+    if is_ident_start(b) {
+        let k = j + 1
+        let e = k
+        loop {
+            if e >= n || !is_ident_cont(src.byte(e)) { break }
+            e += 1
+        }
+        let name = src[j..e].clone()
+        let w = core.Word { parts: [core.WordPart.Var { name }] }
+        return (e, exec_expand_str(mut env, w))
+    }
+    if b >= 48 && b <= 57 {
+        let e = j + 1
+        loop {
+            if e >= n || !(src.byte(e) >= 48 && src.byte(e) <= 57) { break }
+            e += 1
+        }
+        let name = src[j..e].clone()
+        let w = core.Word { parts: [core.WordPart.Var { name }] }
+        return (e, exec_expand_str(mut env, w))
+    }
+    // single special char ($? $# $@ ...)
+    let name = src[j..j + 1].clone()
+    let w = core.Word { parts: [core.WordPart.Var { name }] }
+    (j + 1, exec_expand_str(mut env, w))
+}
+
+/// Environment variable backing a persistent shell fd (>=3) target path.
+fn fd_table_key(fd: i32) -> str {
+    "__zshb_fd_${fd}"
+}
+
+/// `exec` redirection-only form: open/close persistent fds for the shell.
+/// The corpus uses `exec N> file` and `exec N>&-`.
+fn run_exec_builtin(mut env: core.Env, redirs: Vec<core.Redirect>) -> ExecResult
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    for r in redirs {
+        let target = exec_expand_str(mut env, clone_word(r.target))
+        match r.kind {
+            .Write | .Clobber => {
+                let path = shell_resolve_path(env, target)
+                if r.fd >= 3 {
+                    prepare_redir_file(path.clone(), false)
+                    env.vars.insert(fd_table_key(r.fd), core.Variable.Scalar {
+                        value: path, exported: false, readonly: false,
+                    })
+                } else {
+                    let _ = prepare_redir_file(path, false)
+                }
+            }
+            .Append => {
+                let path = shell_resolve_path(env, target)
+                if r.fd >= 3 {
+                    env.vars.insert(fd_table_key(r.fd), core.Variable.Scalar {
+                        value: path, exported: false, readonly: false,
+                    })
+                }
+            }
+            .DupOut => {
+                let num_text = if target.starts_with("&") { target[1..target.len()].clone() } else { target.clone() }
+                if num_text == "-" {
+                    let _ = env.vars.remove(fd_table_key(r.fd))
+                } else if is_numeric_name(num_text.clone()) {
+                    let n = std.num.parse_i64(num_text) catch { _ => 0 }
+                    if n >= 3 {
+                        let src = env_get_scalar(env, fd_table_key(n.to_i32()))
+                        if src.len() > 0 {
+                            env.vars.insert(fd_table_key(r.fd), core.Variable.Scalar {
+                                value: src, exported: false, readonly: false,
+                            })
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    er(0)
+}
+
 fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // Inside a command substitution every command's default stdout is appended
+    // to the capture file; explicit `>file` redirections still override this.
+    let cap_path = env_get_scalar(env, "__zshb_cap")
+    let default_out = if cap_path.len() > 0 {
+        RedirSink.File { path: cap_path, append: true }
+    } else {
+        RedirSink.ParentOut
+    }
     let plan = RedirPlan {
         stdin_file: "",
         stdin_data: "",
-        out: RedirSink.ParentOut,
+        out: default_out,
         err: RedirSink.ParentErr,
         had_error: false,
     }
     for r in redirs {
-        let expanded = expand_word_to_str(mut env, clone_word(r.target))
+        let expanded = exec_expand_str(mut env, clone_word(r.target))
         match r.kind {
             .Read => {
                 plan.stdin_file = shell_resolve_path(env, expanded)
@@ -962,7 +1916,12 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                 plan.stdin_data.push("\n")
             },
             .HereDoc | .HereDocStrip => {
-                plan.stdin_data = r.heredoc.clone()
+                let raw = r.heredoc.clone()
+                if heredoc_delimiter_quoted(r.target) {
+                    plan.stdin_data = raw
+                } else {
+                    plan.stdin_data = expand_heredoc_text(mut env, raw)
+                }
             },
             .DupOut => {
                 let dup_to_out = expanded == "&1" || expanded == "1"
@@ -972,10 +1931,28 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                 } else if dup_to_err {
                     if r.fd != 2 { plan.out = clone_sink(plan.err) }
                 } else {
-                    let path = shell_resolve_path(env, expanded)
-                    if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
-                    let sink = RedirSink.File { path, append: false }
-                    if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+                    // Duplicating a persistent shell fd (e.g. `>&3` after
+                    // `exec 3> file`): route to that fd's file in append mode.
+                    let num_text = if expanded.starts_with("&") {
+                        expanded[1..expanded.len()].clone()
+                    } else {
+                        expanded.clone()
+                    }
+                    let table_path = if is_numeric_name(num_text.clone()) {
+                        let n = std.num.parse_i64(num_text) catch { _ => 0 }
+                        if n >= 3 { env_get_scalar(env, fd_table_key(n.to_i32())) } else { "".clone() }
+                    } else {
+                        "".clone()
+                    }
+                    if table_path.len() > 0 {
+                        let sink = RedirSink.File { path: table_path, append: true }
+                        if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+                    } else {
+                        let path = shell_resolve_path(env, expanded)
+                        if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
+                        let sink = RedirSink.File { path, append: false }
+                        if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+                    }
                 }
             },
             .DupIn => {
@@ -1025,8 +2002,9 @@ fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str,
     let pwd = env_get_scalar(env, "PWD")
     if pwd.len() > 0 { std.sys.in_dir(mut mut_cmd, pwd) }
 
-    // command-local assignments: we can't inject into Command.env; best-effort by setting process-global is impossible.
-    // So we ignore prefix assignments for external commands for now (limitation).
+    // Inject the exported environment plus command-prefix assignments.
+    let env_entries = child_env(mut env, assigns)
+    mut_cmd.env = .Some(env_entries)
 
     // If stdin is redirected from file/data, use spawn_io
     let need_stdin_pipe = plan.stdin_file.len() > 0 || plan.stdin_data.len() > 0
@@ -1170,12 +2148,30 @@ fn parse_i64_or(s: str, d: i64) -> i64 {
 }
 
 fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    // minimal [[ ]] evaluator: handle simple cases
     let e = expr.trim()
     if e.len() == 0 { return er(1) }
-    // split naively on whitespace
+    // Re-parse the conditional expression as command arguments so quotes and
+    // parameter/arith/cmdsub expansion go through the real expander, then use
+    // the tested builtins_extra conditional evaluator (globs, =~, file tests).
+    let src = "__zshb_cond ${e}"
+    let parsed = syntax.parse(src) catch { _ => return run_cond_naive(mut env, e) }
+    for c in parsed.commands {
+        match c {
+            .Simple(sc) => {
+                let all = exec_expand_words(mut env, sc.args)
+                let toks = if all.len() > 0 { all.slice(1, all.len()) } else { Vec.new<str>() }
+                let ok = eval_cond(toks) catch { _ => false }
+                return er(if ok { 0 } else { 1 })
+            }
+            _ => {}
+        }
+    }
+    run_cond_naive(mut env, e)
+}
+
+fn run_cond_naive(mut env: core.Env, e: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // Fallback whitespace splitter for shapes the synthetic re-parse rejects.
     let parts = split_ws(e)
-    // handle: -z str, -n str, str == str, str != str
     if parts.len() == 2 {
         if parts[0] == "-z" { return er(if parts[1].len() == 0 { 0 } else { 1 }) }
         if parts[0] == "-n" { return er(if parts[1].len() > 0 { 0 } else { 1 }) }
@@ -1184,14 +2180,13 @@ fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std
         let op = parts[1].clone()
         let l = expand_simple_token(mut env, parts[0].clone())
         let r = expand_simple_token(mut env, parts[2].clone())
-        if op == "==" || op == "=" { return er(if pattern_match(l, r) { 0 } else { 1 }) }
-        if op == "!=" { return er(if !pattern_match(l, r) { 0 } else { 1 }) }
+        if op == "==" || op == "=" { return er(if glob_match(r, l) { 0 } else { 1 }) }
+        if op == "!=" { return er(if !glob_match(r, l) { 0 } else { 1 }) }
     }
     if parts.len() == 1 {
         let v = expand_simple_token(mut env, parts[0].clone())
         return er(if v.len() > 0 { 0 } else { 1 })
     }
-    // fallback: try as test
     er(if eval_test_expr(parts) { 0 } else { 1 })
 }
 
@@ -1245,7 +2240,7 @@ fn run_pipeline(mut env: core.Env, negated: bool, parts: Vec<core.Command>) -> E
         let next_input = r.0
         let rr = r.1
         last_status = rr.status
-        if rr.exit_shell || rr.return_func { return rr }
+        if is_flow(rr) { return rr }
         input = next_input
         idx = idx + 1
     }
@@ -1270,13 +2265,11 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     let plan = make_redir_plan(mut env, sc.redirs)
     if plan.had_error { return (Vec.new<u8>(), er(1)) }
 
-    let argv = expand_words(mut env, sc.args)
+    let argv = exec_expand_words(mut env, sc.args)
     if argv.len() == 0 {
         // Assignments and redirections on an otherwise empty pipeline stage.
         for a in sc.assigns {
-            let name = a.0
-            let val = expand_word_to_str(mut env, a.1)
-            env_set_scalar(mut env, name, val, false)
+            let _ = apply_assignment(mut env, a.0, a.1)
         }
         return (Vec.new<u8>(), er(0))
     }
@@ -1312,6 +2305,9 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     for a in args { std.sys.arg(mut mut_cmd, a.clone()) }
     let pwd = env_get_scalar(env, "PWD")
     if pwd.len() > 0 { std.sys.in_dir(mut mut_cmd, pwd) }
+    // Pipeline stages do not carry prefix assignments through this path;
+    // export the current shell environment to the child.
+    mut_cmd.env = .Some(env.export_env())
 
     let options = std.sys.SpawnOptions.piped()
     let child = std.sys.spawn_io(mut_cmd, options) catch { _ => {

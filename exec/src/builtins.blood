@@ -4,163 +4,72 @@ namespace exec
 pub fn is_builtin(name: str) -> bool {
     name == ":" || name == "true" || name == "false" || name == "echo" ||
         name == "print" || name == "cd" || name == "pwd" || name == "set" ||
-        name == "unset" || name == "export" || name == "typeset" ||
-        name == "local" || name == "test" || name == "[" || name == "[[" ||
+        name == "unset" || name == "export" || name == "readonly" ||
+        name == "typeset" || name == "local" || name == "declare" ||
+        name == "test" || name == "[" || name == "[[" ||
         name == "shift" || name == "eval" || name == "." || name == "source" ||
         name == "exit" || name == "return" || name == "builtin" ||
-        name == "command"
+        name == "command" || name == "wait"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if name == ":" || name == "true" { return er(0) }
     if name == "false" { return er(1) }
-    if name == "echo" {
-        let i: u64 = 0
-        let nflag = false
-        // very basic: no option parsing except -n
-        let start: u64 = 0
-        if args.len() > 0 && args[0] == "-n" { nflag = true; start = 1 }
-        let j = start
-        while j < args.len() {
-            if j > start { out.push(" ") }
-            out.push(args[j].clone())
-            j = j + 1
+    if name == "echo" || name == "print" {
+        let plan = builtin_print_named(name, args)
+        if plan.fd == 2 {
+            err.push(plan.text)
+        } else {
+            out.push(plan.text)
         }
-        if !nflag { out.push("\n") }
-        return er(0)
-    }
-    if name == "print" {
-        // basic print: -r (raw), -n (no newline), -- end
-        let nflag = false
-        let i: u64 = 0
-        while i < args.len() {
-            let a = args[i].clone()
-            if a == "-n" { nflag = true; i = i + 1; continue }
-            if a == "-r" { i = i + 1; continue }
-            if a == "-rn" || a == "-nr" { nflag = true; i = i + 1; continue }
-            if a == "--" { i = i + 1; break }
-            break
+        if plan.err.len() > 0 {
+            err.push(plan.err)
+            err.push("\n")
         }
-        let first = true
-        while i < args.len() {
-            if !first { out.push(" ") }
-            out.push(args[i].clone())
-            first = false
-            i = i + 1
-        }
-        if !nflag { out.push("\n") }
-        return er(0)
+        return er(plan.status)
     }
     if name == "pwd" {
-        let p = env_get_scalar(env, "PWD")
-        if p.len() > 0 { out.push(p) } else { out.push("/") }
+        out.push(pwd_string(env))
         out.push("\n")
         return er(0)
     }
     if name == "cd" {
-        let raw = if args.len() > 0 { args[0].clone() } else {
-            match std.sys.Env.var("HOME") { .Some(h) => h, .None => "/" }
-        }
-        let old_pwd = env_get_scalar(env, "PWD")
-        let requested = if raw == "-" {
-            let old = env_get_scalar(env, "OLDPWD")
-            if old.len() > 0 { old } else { old_pwd.clone() }
-        } else {
-            raw
-        }
-        let target = shell_resolve_path(env, requested)
-        let exists = std.sys.Fs.exists(target.clone()) catch { _ => false }
-        if !exists {
+        let st = builtin_cd(mut env, args)
+        if st != 0 {
+            let target = if args.len() > 0 { args[0].clone() } else { "~".clone() }
             err.push("zsh-blood: cd: no such file or directory: ")
-            err.push(requested)
+            err.push(target)
             err.push("\n")
-            return er(1)
         }
-        let is_dir: bool = try {
-            let _entries = std.sys.Fs.list(target.clone())?
-            true
-        } catch {
-            _ => false
-        }
-        if !is_dir {
-            err.push("zsh-blood: cd: not a directory: ")
-            err.push(requested)
-            err.push("\n")
-            return er(1)
-        }
-        env.vars.insert("OLDPWD".clone(), core.Variable.Scalar { value: old_pwd, exported: false, readonly: false })
-        env.vars.insert("PWD".clone(), core.Variable.Scalar { value: target.clone(), exported: true, readonly: false })
-        if raw == "-" {
-            out.push(target)
-            out.push("\n")
-        }
+        return er(st)
+    }
+    if name == "wait" {
+        // Background jobs currently run in the foreground; nothing to reap.
         return er(0)
     }
     if name == "export" {
-        let i: u64 = 0
-        while i < args.len() {
-            let a = args[i].clone()
-            if a.contains("=") {
-                let eq = a.find("=") catch { _ => 0 }
-                let k = a[0..eq]
-                let v = a[eq + 1..a.len()]
-                env.vars.insert(k.clone(), core.Variable.Scalar { value: v.clone(), exported: true, readonly: false })
-            } else {
-                // mark existing as exported
-                let k = a
-                let cur = env_get_scalar(env, k.clone())
-                env.vars.insert(k.clone(), core.Variable.Scalar { value: cur, exported: true, readonly: false })
-            }
-            i = i + 1
+        return er(apply_export(mut env, args))
+    }
+    if name == "readonly" {
+        let result = apply_declare(mut env, args, DeclareCmd.Readonly)
+        if result.status != 0 {
+            err.push("zsh-blood: readonly: ")
+            err.push(result.message)
+            err.push("\n")
+            // A failed readonly assignment is a fatal special-builtin error in
+            // non-interactive zsh (the script stops), matching readonly_sh.sh.
+            return er_exit(result.status)
         }
         return er(0)
     }
     if name == "unset" {
-        for a in args { env.vars.remove(a.clone()); let _ = a }
-        return er(0)
+        return er(apply_unset(mut env, args))
     }
     if name == "set" {
-        let positionals: Vec<str> = Vec.new<str>()
-        let saw_dashdash = false
-        let i: u64 = 0
-        while i < args.len() {
-            let a = args[i].clone()
-            if saw_dashdash {
-                positionals.push(a)
-                i = i + 1
-                continue
-            }
-            if a == "--" {
-                saw_dashdash = true
-                i = i + 1
-                continue
-            }
-            if a.starts_with("-") || a.starts_with("+") {
-                env.options.insert(a, true)
-                i = i + 1
-                continue
-            }
-            // `set a b c` also sets positional parameters in the basic non-option form.
-            let j = i
-            while j < args.len() {
-                positionals.push(args[j].clone())
-                j = j + 1
-            }
-            break
-        }
-        if saw_dashdash || positionals.len() > 0 {
-            env.positional = positionals
-        }
-        return er(0)
+        return er(apply_set(mut env, args))
     }
     if name == "shift" {
-        let n: u64 = if args.len() > 0 { std.num.parse_u64(args[0]) catch { _ => 1 } } else { 1 }
-        let i: u64 = 0
-        while i < n && env.positional.len() > 0 {
-            let _ = env.positional.remove(0) catch { _ => "" }
-            i = i + 1
-        }
-        return er(0)
+        return er(apply_shift(mut env, args))
     }
     if name == "exit" {
         let code: i32 = if args.len() > 0 { std.num.parse_i64(args[0]).to_i32() catch { _ => 0 } } else { env.status }
@@ -202,37 +111,25 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         if end > 0 && args[end - 1] == "]]" {
             end = end - 1
         }
-        let expr_parts: Vec<str> = Vec.new<str>()
-        let i: u64 = 0
-        while i < end {
-            expr_parts.push(args[i].clone())
-            i = i + 1
-        }
-        let expr = std.text.join(expr_parts, " ")
-        return run_cond(mut env, expr)
+        let toks = args.slice(0, end)
+        let ok = eval_cond(toks) catch { _ => false }
+        return er(if ok { 0 } else { 1 })
     }
-    if name == "test" || name == "[" {
-        return run_test_builtin(args, name == "[")
+    if name == "test" {
+        let ok = eval_test(args) catch { _ => false }
+        return er(if ok { 0 } else { 1 })
     }
-    if name == "typeset" || name == "local" || name == "declare" {
-        // minimal: treat as assignment/export-ish
-        let i: u64 = 0
-        while i < args.len() {
-            let a = args[i].clone()
-            if a.starts_with("-") { i = i + 1; continue }
-            if a.contains("=") {
-                let eq = a.find("=") catch { _ => 0 }
-                let k = a[0..eq].clone()
-                let v = a[eq + 1..a.len()].clone()
-                env_set_scalar(mut env, k, v, false)
-            } else {
-                if !env.vars.contains(a.clone()) {
-                    env_set_scalar(mut env, a.clone(), "", false)
-                }
-            }
-            i = i + 1
-        }
-        return er(0)
+    if name == "[" {
+        let ok = eval_bracket(args) catch { _ => false }
+        return er(if ok { 0 } else { 1 })
+    }
+    if name == "typeset" || name == "declare" {
+        return er(apply_typeset(mut env, args))
+    }
+    if name == "local" {
+        // Record names for function-scope restoration, then apply the declaration.
+        scope_record_locals(mut env, args.clone())
+        return er(apply_local(mut env, args))
     }
     if name == "builtin" || name == "command" {
         if args.len() == 0 { return er(0) }
@@ -245,7 +142,11 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return run_external(mut env, inner, rest, [], [])
     }
-    err.push("zsh-blood: unknown builtin: ")
+    // Builtins owned by the builtins-more agent (not implemented in this
+    // integration slice): read, getopts, trap, alias/unalias, ulimit, setopt/
+    // unsetopt, plus the `time` keyword. If an `exec.builtins_more_*` dispatcher
+    // is merged, call it here before falling through to the 127 below.
+    err.push("zsh-blood: command not found: ")
     err.push(name)
     err.push("\n")
     er(127)
