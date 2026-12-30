@@ -1,0 +1,447 @@
+/// Clean-room zsh-like brace expansion.
+///
+/// Input contract (important): `expand_braces` takes ONE shell word that is
+/// already past quote removal at the quote-delimiter level.  The syntax lexer
+/// keeps unquoted backslash escapes as two bytes (`\{` stays `\` `{`), so this
+/// module treats backslash as the single quoting mechanism:
+///
+/// * `\{`, `\}`, `\,`, `\.` and `\\` quote the next byte; the backslash is
+///   consumed and the quoted byte never acts as brace syntax.
+/// * A trailing lone backslash is kept literally.
+/// * `'` and `"` are ordinary bytes here.  Quoted brace text must therefore be
+///   protected by the caller, either by passing it through `protect_literal`
+///   or by backslash-escaping the brace metacharacters.  This matches the
+///   integration shape where `core.WordPart` carries a `QuoteKind` and the
+///   caller can escape `Single`/`Double` part text before concatenation.
+///
+/// Behaviour was measured against system zsh 5.9.3 (`zsh -f`) and the zshexpn
+/// "Brace Expansion" documentation; no zsh C code was copied.  Supported:
+/// comma lists with empty members, `{n1..n2}` and `{c1..c2}` ranges, optional
+/// signed step `{n1..n2..n3}`, leading-zero padding (including the sign-width
+/// rule), descending ranges, nested braces, and prefix/suffix preservation.
+/// Malformed numeric-shaped groups follow zsh's observed "strip the braces and
+/// keep the interior" fallback; braces with no comma and no range are literal.
+namespace expand
+
+const BR_BSLASH: u8 = 92
+const BR_LBRACE: u8 = 123
+const BR_RBRACE: u8 = 125
+const BR_COMMA: u8 = 44
+const BR_DOT: u8 = 46
+const BR_DASH: u8 = 45
+const BR_ZERO: u8 = 48
+const BR_NINE: u8 = 57
+
+fn br_to_str(b: std.bytes.Bytes) -> str {
+    b.to_str() catch { _ => "" }
+}
+
+/// Resolve backslash escapes in a literal byte run: `\x` becomes `x`.
+fn br_unescape(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == BR_BSLASH && i + 1 < n {
+            out.push_byte(s.byte(i + 1))
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    br_to_str(out)
+}
+
+/// Escape every byte that could make this text look like brace syntax
+/// (`\`, `{`, `}`, `,`).  Use on quote-protected `WordPart` text before
+/// concatenating it into the string handed to `expand_braces`.
+pub fn protect_literal(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = text.len()
+    let i: u64 = 0
+    loop {
+        if i >= n { break }
+        let c = text.byte(i)
+        if c == BR_BSLASH || c == BR_LBRACE || c == BR_RBRACE || c == BR_COMMA {
+            out.push_byte(BR_BSLASH)
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    br_to_str(out)
+}
+
+/// Index of the `}` matching the `{` at `open`, counting nested braces and
+/// skipping backslash-escaped bytes.  `.None` when no brace closes it.
+fn br_match_close(s: str, open: u64) -> Option<u64> {
+    let n = s.len()
+    let depth: u64 = 1
+    let i: u64 = open + 1
+    loop {
+        if i >= n { return .None }
+        let b = s.byte(i)
+        if b == BR_BSLASH {
+            i += 2
+            continue
+        }
+        if b == BR_LBRACE { depth += 1 }
+        else if b == BR_RBRACE {
+            depth -= 1
+            if depth == 0 { return .Some(i) }
+        }
+        i += 1
+    }
+}
+
+/// True when the brace interior contains a comma at nesting depth zero.
+fn br_has_top_comma(content: str) -> bool {
+    let n = content.len()
+    let depth: u64 = 0
+    let i: u64 = 0
+    loop {
+        if i >= n { break false }
+        let b = content.byte(i)
+        if b == BR_BSLASH {
+            i += 2
+            continue
+        }
+        if b == BR_LBRACE { depth += 1 }
+        else if b == BR_RBRACE {
+            if depth > 0 { depth -= 1 }
+        } else if b == BR_COMMA && depth == 0 {
+            break true
+        }
+        i += 1
+    }
+}
+
+/// Split a comma-list interior on top-level commas, keeping nested brace text
+/// and escapes intact in each element.
+fn br_split_commas(content: str) -> Vec<str> {
+    let elems: Vec<str> = []
+    let n = content.len()
+    let depth: u64 = 0
+    let start: u64 = 0
+    let i: u64 = 0
+    loop {
+        if i >= n {
+            elems.push(content[start..n].clone())
+            break
+        }
+        let b = content.byte(i)
+        if b == BR_BSLASH {
+            i += 2
+            continue
+        }
+        if b == BR_LBRACE { depth += 1 }
+        else if b == BR_RBRACE {
+            if depth > 0 { depth -= 1 }
+        } else if b == BR_COMMA && depth == 0 {
+            elems.push(content[start..i].clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    elems
+}
+
+/// Parse a signed decimal field starting at `p`; returns its value and the
+/// index just past its digits.  Requires at least one digit.
+fn br_parse_field(s: str, p: u64) -> Option<(i64, u64)> {
+    let n = s.len()
+    let i = p
+    let neg = false
+    if i < n && s.byte(i) == BR_DASH {
+        neg = true
+        i += 1
+    }
+    let mag: i64 = 0
+    let any = false
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b < BR_ZERO || b > BR_NINE { break }
+        any = true
+        let d = (b - BR_ZERO).to_i64()
+        mag = mag * 10 + d
+        i += 1
+    }
+    if !any { return .None }
+    let value = if neg { -mag } else { mag }
+    .Some((value, i))
+}
+
+/// zsh padding rule: a field requests zero padding when it starts with `0`,
+/// or when a negative field has `0` immediately after its sign (`-03`).
+fn br_padded(token: str) -> bool {
+    if token.len() >= 1 && token.byte(0) == BR_ZERO { return true }
+    if token.len() >= 2 && token.byte(0) == BR_DASH && token.byte(1) == BR_ZERO {
+        return true
+    }
+    false
+}
+
+/// Width priority is first number, then second, then step; zero means no
+/// padding.  The width is the raw token length, sign included.
+fn br_pick_width(t1: str, t2: str, t3: Option<str>) -> u64 {
+    if br_padded(t1) { return t1.len() }
+    if br_padded(t2) { return t2.len() }
+    match t3 {
+        .Some(t) => {
+            if br_padded(t) { return t.len() }
+        }
+        .None => {}
+    }
+    0
+}
+
+/// Format an integer with zsh `%0*lld` semantics: the width counts the sign.
+fn br_fmt_int(v: i64, width: u64) -> str {
+    let raw = "${v}"
+    let neg = v < 0
+    let digits = if neg { raw[1..raw.len()].clone() } else { raw.clone() }
+    let digit_width = if neg && width > 0 { width - 1 } else { width }
+    let out = std.bytes.Bytes.new()
+    let b = out
+    if neg { b.push_byte(BR_DASH) }
+    let dl = digits.len()
+    if dl < digit_width {
+        let pad = digit_width - dl
+        let k: u64 = 0
+        loop {
+            if k >= pad { break }
+            b.push_byte(BR_ZERO)
+            k += 1
+        }
+    }
+    b.push_str(digits)
+    br_to_str(b)
+}
+
+/// Build the numeric sequence.  The walk runs from `start` toward `end` by
+/// `|step|`; a negative step reverses the result (zsh's observed rule, which
+/// differs from simply swapping endpoints when the step does not divide).
+fn br_numeric_values(start: i64, end: i64, step: i64, width: u64) -> Vec<str> {
+    let mag = if step < 0 { -step } else { step }
+    let vals: Vec<str> = []
+    if start <= end {
+        let v = start
+        loop {
+            if v > end { break }
+            vals.push(br_fmt_int(v, width))
+            v += mag
+        }
+    } else {
+        let v = start
+        loop {
+            if v < end { break }
+            vals.push(br_fmt_int(v, width))
+            v -= mag
+        }
+    }
+    if step < 0 { vals.reverse() }
+    vals
+}
+
+/// Parse `n1..n2[..n3]`; `.None` when the interior is not a valid numeric
+/// sequence (caller then tries char ranges or the malformed fallback).
+fn br_numeric_seq(content: str) -> Option<Vec<str>> {
+    let n = content.len()
+    let .Some((v1, e1)) = br_parse_field(content, 0) else { return .None }
+    if e1 + 1 >= n || content.byte(e1) != BR_DOT || content.byte(e1 + 1) != BR_DOT {
+        return .None
+    }
+    let p2 = e1 + 2
+    let .Some((v2, e2)) = br_parse_field(content, p2) else { return .None }
+    let t1 = content[0..e1].clone()
+    let t2 = content[p2..e2].clone()
+
+    if e2 == n {
+        let width = br_pick_width(t1, t2, .None)
+        return .Some(br_numeric_values(v1, v2, 1, width))
+    }
+
+    if e2 + 1 >= n || content.byte(e2) != BR_DOT || content.byte(e2 + 1) != BR_DOT {
+        return .None
+    }
+    let p3 = e2 + 2
+    let .Some((v3, e3)) = br_parse_field(content, p3) else { return .None }
+    if e3 != n { return .None }
+    // zsh treats an explicit zero increment as a parse error and falls back
+    // to literal comma-style emission (braces stripped, interior kept).
+    if v3 == 0 { return .None }
+    let t3 = content[p3..e3].clone()
+    let width = br_pick_width(t1, t2, .Some(t3))
+    .Some(br_numeric_values(v1, v2, v3, width))
+}
+
+/// ASCII character range `{c1..c2}`.  Multibyte endpoint ranges are outside
+/// the v0.1 scope and yield `.None`, leaving the braces literal.
+fn br_char_seq(content: str) -> Option<Vec<str>> {
+    if content.len() != 4 { return .None }
+    if content.byte(1) != BR_DOT || content.byte(2) != BR_DOT { return .None }
+    let c1 = content.byte(0)
+    let c2 = content.byte(3)
+    let vals: Vec<str> = []
+    if c1 <= c2 {
+        let c = c1
+        loop {
+            let s = ""
+            s.push_byte(c)
+            vals.push(s)
+            if c == c2 { break }
+            c += 1
+        }
+    } else {
+        let c = c1
+        loop {
+            let s = ""
+            s.push_byte(c)
+            vals.push(s)
+            if c == c2 { break }
+            c -= 1
+        }
+    }
+    .Some(vals)
+}
+
+/// Permissive shape zsh's `hasbraces` uses to decide a malformed numeric-ish
+/// group is still "expandable": `[-]digits* .. [-]digits* [.. [-]digits*]`
+/// with a digit adjacent to an outer brace.  Empty fields are allowed here;
+/// the stricter field parser decides whether generation succeeds.
+fn br_gate_shape(content: str) -> bool {
+    let n = content.len()
+    let last = if n > 0 { content.byte(n - 1) } else { 0 }
+    let adjacent = (n > 0 && content.byte(0) >= BR_ZERO && content.byte(0) <= BR_NINE)
+        || (last >= BR_ZERO && last <= BR_NINE)
+    if !adjacent { return false }
+
+    let p: u64 = 0
+    if p < n && content.byte(p) == BR_DASH { p += 1 }
+    loop {
+        if p >= n { break }
+        let b = content.byte(p)
+        if b < BR_ZERO || b > BR_NINE { break }
+        p += 1
+    }
+    if p + 1 >= n || content.byte(p) != BR_DOT || content.byte(p + 1) != BR_DOT {
+        return false
+    }
+    p += 2
+    if p < n && content.byte(p) == BR_DASH { p += 1 }
+    loop {
+        if p >= n { break }
+        let b = content.byte(p)
+        if b < BR_ZERO || b > BR_NINE { break }
+        p += 1
+    }
+    if p == n { return true }
+    if p + 1 < n && content.byte(p) == BR_DOT && content.byte(p + 1) == BR_DOT {
+        p += 2
+        if p < n && content.byte(p) == BR_DASH { p += 1 }
+        loop {
+            if p >= n { break }
+            let b = content.byte(p)
+            if b < BR_ZERO || b > BR_NINE { break }
+            p += 1
+        }
+        return p == n
+    }
+    false
+}
+
+/// Combine the literal prefix, each alternative, and every suffix expansion.
+fn br_emit(input: str, open: u64, close: u64, alts: Vec<str>) -> Vec<str> {
+    let prefix = br_unescape(input[0..open].clone())
+    let suffix = input[close + 1..input.len()].clone()
+    let tails = br_expand(suffix)
+    let out: Vec<str> = []
+    let ai: u64 = 0
+    loop {
+        if ai >= alts.len() { break }
+        let a = alts.get_cloned(ai) ?? ""
+        let ti: u64 = 0
+        loop {
+            if ti >= tails.len() { break }
+            let t = tails.get_cloned(ti) ?? ""
+            out.push("${prefix}${a}${t}")
+            ti += 1
+        }
+        ai += 1
+    }
+    out
+}
+
+/// Recursive expansion of one word.  Finds the first expandable brace group,
+/// expands it, and lets `br_emit` recurse into the suffix; ineligible braces
+/// are copied as literal bytes and scanning continues inside them.
+fn br_expand(input: str) -> Vec<str> {
+    let n = input.len()
+    let i: u64 = 0
+    loop {
+        if i >= n { return [br_unescape(input)] }
+        let b = input.byte(i)
+        if b == BR_BSLASH {
+            i += if i + 1 < n { 2 } else { 1 }
+            continue
+        }
+        if b != BR_LBRACE {
+            i += 1
+            continue
+        }
+
+        let .Some(close) = br_match_close(input, i) else {
+            i += 1
+            continue
+        }
+        let content = input[i + 1..close].clone()
+
+        if br_has_top_comma(content) {
+            let elems = br_split_commas(content)
+            let alts: Vec<str> = []
+            let k: u64 = 0
+            loop {
+                if k >= elems.len() { break }
+                let e = elems.get_cloned(k) ?? ""
+                let expanded = br_expand(e)
+                let j: u64 = 0
+                loop {
+                    if j >= expanded.len() { break }
+                    alts.push(expanded.get_cloned(j) ?? "")
+                    j += 1
+                }
+                k += 1
+            }
+            return br_emit(input, i, close, alts)
+        }
+
+        match br_numeric_seq(content) {
+            .Some(vals) => { return br_emit(input, i, close, vals) }
+            .None => {}
+        }
+        match br_char_seq(content) {
+            .Some(vals) => { return br_emit(input, i, close, vals) }
+            .None => {}
+        }
+        if br_gate_shape(content) {
+            // Malformed numeric-shaped group: zsh removes the outer braces and
+            // re-expands the interior as a single comma-less word.
+            let alts = br_expand(content)
+            return br_emit(input, i, close, alts)
+        }
+
+        // Plain `{abc}` / `{}` / unmatched-looking group: leave this `{`
+        // literal and keep scanning so an inner group can still expand.
+        i += 1
+    }
+}
+
+/// Expand zsh-like braces in one already-unquoted word.  Always succeeds for
+/// well-formed and malformed input alike (zsh leaves bad braces literal); the
+/// `ParseError` failure row is kept for the package expansion interface.
+pub fn expand_braces(word: str) -> Vec<str> fails { core.ParseError } {
+    br_expand(word)
+}

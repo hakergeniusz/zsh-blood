@@ -1,0 +1,432 @@
+/// Clean-room zsh-like pathname expansion (globbing).
+///
+/// Two layers are provided:
+///
+/// * `glob_match(pattern, name)` is the pure pattern engine: `*`, `?`,
+///   bracket classes `[abc]`, ranges `[a-z]`, negation `[!...]`/`[^...]`,
+///   and backslash escapes.  It implements general pattern matching, so `*`
+///   matches a leading dot and even `/` inside one string (matching zsh's
+///   `[[ $name == $~pattern ]]`).  It is intentionally NOT the filename
+///   leading-dot rule.
+/// * `expand_glob(pattern)` walks the filesystem component by component and
+///   applies the filename rules: a leading `.` in a path component is only
+///   matched by a literal leading `.` in that component's pattern (so `*` and
+///   `?` skip dotfiles unless `GlobOptions.dotglob` is set), `*` never crosses
+///   `/`, results are sorted by byte order (the `LC_ALL=C` zsh order), and a
+///   pattern with no match is returned verbatim (the library-friendly
+///   nonomatch default; see `GlobOptions` for nullglob / nomatch-error).
+///
+/// Scope limits (v0.1): no extglob `@(...)`/`+(...)`, no `**` recursion
+/// (`**` behaves like `*` because consecutive stars collapse), no POSIX
+/// character classes (`[:alpha:]` is parsed as ordinary class letters), no
+/// multibyte-aware `?`/ranges (bytes; UTF-8 literals still match exactly),
+/// and no glob qualifiers `(.)`/`(/)`.  An unterminated `[` is matched
+/// literally (lenient), whereas interactive zsh reports a bad pattern.
+namespace expand
+
+const GL_STAR: u8 = 42
+const GL_Q: u8 = 63
+const GL_LBR: u8 = 91
+const GL_RBR: u8 = 93
+const GL_BANG: u8 = 33
+const GL_CARET: u8 = 94
+const GL_SLASH: u8 = 47
+const GL_DOT: u8 = 46
+const GL_BSLASH: u8 = 92
+
+/// Behaviour switches for `expand_glob_opts`.
+pub struct GlobOptions {
+    /// Include dotfiles even when the pattern component does not start with
+    /// a literal dot (zsh `GLOB_DOTS`).
+    pub dotglob: bool
+    /// Return an empty vector when nothing matches (zsh `NULL_GLOB`).
+    pub nullglob: bool
+    /// Fail with `core.ParseError` on no match instead of returning the
+    /// pattern verbatim (closest to interactive zsh's default `NOMATCH`
+    /// abort; the error message mirrors `zsh: no matches found`).
+    pub nomatch_error: bool
+}
+
+pub fn GlobOptions.new() -> GlobOptions {
+    GlobOptions { dotglob: false, nullglob: false, nomatch_error: false }
+}
+
+struct GlClass {
+    close: u64
+    neg: bool
+    body_start: u64
+    body_end: u64
+}
+
+/// Parse a bracket class starting at `open`.  Implements the POSIX rule that
+/// a `]` immediately after `[` or `[!`/`[^` is a literal member when a later
+/// `]` closes the class; without a later close it closes an empty class.
+fn gl_parse_class(p: str, open: u64) -> Option<GlClass> {
+    let n = p.len()
+    let i = open + 1
+    let neg = false
+    if i < n && (p.byte(i) == GL_BANG || p.byte(i) == GL_CARET) {
+        neg = true
+        i += 1
+    }
+    let body_start = i
+
+    if i < n && p.byte(i) == GL_RBR {
+        // Candidate literal first member; look for the real closing bracket.
+        let j = i + 1
+        loop {
+            if j >= n {
+                // No later close: treat this `]` as an empty class close.
+                return .Some(GlClass {
+                    close: i,
+                    neg: neg,
+                    body_start: i,
+                    body_end: i,
+                })
+            }
+            if p.byte(j) == GL_RBR {
+                return .Some(GlClass {
+                    close: j,
+                    neg: neg,
+                    body_start: body_start,
+                    body_end: j,
+                })
+            }
+            j += 1
+        }
+    }
+
+    let j = i
+    loop {
+        if j >= n { return .None }
+        if p.byte(j) == GL_RBR {
+            return .Some(GlClass {
+                close: j,
+                neg: neg,
+                body_start: body_start,
+                body_end: j,
+            })
+        }
+        j += 1
+    }
+}
+
+/// Whether byte `ch` belongs to a parsed (non-negated) class body.
+fn gl_class_contains(p: str, c: GlClass, ch: u8) -> bool {
+    let i = c.body_start
+    loop {
+        if i >= c.body_end { break false }
+        let tok = p.byte(i)
+        let adv: u64 = 1
+        if tok == GL_BSLASH && i + 1 < c.body_end {
+            tok = p.byte(i + 1)
+            adv = 2
+        }
+        // Range `x-y` where the dash immediately follows this token.
+        if i + adv < c.body_end
+            && p.byte(i + adv) == 45
+            && i + adv + 1 < c.body_end
+        {
+            let end_byte = p.byte(i + adv + 1)
+            if ch >= tok && ch <= end_byte { return true }
+            i = i + adv + 2
+            continue
+        }
+        if tok == ch { return true }
+        i += adv
+    }
+}
+
+/// Backtracking glob match at explicit pattern/name positions.
+fn gl_match_at(pat: str, pi: u64, name: str, ni: u64) -> bool {
+    let pl = pat.len()
+    let nl = name.len()
+    if pi >= pl { return ni >= nl }
+    let pc = pat.byte(pi)
+
+    if pc == GL_STAR {
+        let k = pi + 1
+        loop {
+            if k >= pl || pat.byte(k) != GL_STAR { break }
+            k += 1
+        }
+        if k >= pl { return true }
+        let j = ni
+        loop {
+            if gl_match_at(pat, k, name, j) { return true }
+            if j >= nl { break }
+            j += 1
+        }
+        return false
+    }
+
+    if ni >= nl { return false }
+    let nc = name.byte(ni)
+
+    if pc == GL_Q {
+        return gl_match_at(pat, pi + 1, name, ni + 1)
+    }
+
+    if pc == GL_BSLASH {
+        if pi + 1 >= pl {
+            // Trailing lone backslash matches a literal backslash.
+            if nc != GL_BSLASH { return false }
+            return gl_match_at(pat, pi + 1, name, ni + 1)
+        }
+        if pat.byte(pi + 1) != nc { return false }
+        return gl_match_at(pat, pi + 2, name, ni + 1)
+    }
+
+    if pc == GL_LBR {
+        match gl_parse_class(pat, pi) {
+            .None => {
+                // Unterminated class: match the `[` literally.
+                if nc != GL_LBR { return false }
+                return gl_match_at(pat, pi + 1, name, ni + 1)
+            }
+            .Some(c) => {
+                let inside = gl_class_contains(pat, c, nc)
+                let accepted = if c.neg { !inside } else { inside }
+                if !accepted { return false }
+                return gl_match_at(pat, c.close + 1, name, ni + 1)
+            }
+        }
+    }
+
+    if pc != nc { return false }
+    gl_match_at(pat, pi + 1, name, ni + 1)
+}
+
+/// Pure zsh-pattern match of `pattern` against a single `name` (no filesystem
+/// leading-dot rule; see the module docs).
+pub fn glob_match(pattern: str, name: str) -> bool {
+    gl_match_at(pattern, 0, name, 0)
+}
+
+/// True when a path component pattern explicitly claims a leading dot: a
+/// literal `.` or an escaped `\.` is required.  `[.]` and `?` do not count,
+/// matching zsh filename generation.
+pub fn glob_explicit_dot(comp: str) -> bool {
+    if comp.len() >= 1 && comp.byte(0) == GL_DOT { return true }
+    if comp.len() >= 2 && comp.byte(0) == GL_BSLASH && comp.byte(1) == GL_DOT {
+        return true
+    }
+    false
+}
+
+/// Component-aware match applying the filename dot rule unless `dotglob`.
+pub fn glob_match_component(pattern: str, name: str, dotglob: bool) -> bool {
+    if !dotglob && name.len() >= 1 && name.byte(0) == GL_DOT && !glob_explicit_dot(pattern) {
+        return false
+    }
+    glob_match(pattern, name)
+}
+
+/// Resolve backslash quoting in a literal (magic-free) pattern word.
+fn gl_unescape(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0
+    loop {
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == GL_BSLASH && i + 1 < n {
+            out.push_byte(s.byte(i + 1))
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+/// True if the pattern contains an unescaped `*`, `?` or `[`.
+fn gl_has_magic(pat: str) -> bool {
+    let n = pat.len()
+    let i: u64 = 0
+    loop {
+        if i >= n { break false }
+        let b = pat.byte(i)
+        if b == GL_BSLASH {
+            i += if i + 1 < n { 2 } else { 1 }
+            continue
+        }
+        if b == GL_STAR || b == GL_Q || b == GL_LBR { break true }
+        i += 1
+    }
+}
+
+/// Byte offset where the first glob-magic path component starts (the position
+/// right after the preceding `/`, or 0).
+fn gl_first_magic_start(pat: str) -> Option<u64> {
+    let n = pat.len()
+    let comp_start: u64 = 0
+    let i: u64 = 0
+    loop {
+        if i >= n { return .None }
+        let b = pat.byte(i)
+        if b == GL_BSLASH {
+            i += if i + 1 < n { 2 } else { 1 }
+            continue
+        }
+        if b == GL_SLASH {
+            comp_start = i + 1
+            i += 1
+            continue
+        }
+        if b == GL_STAR || b == GL_Q || b == GL_LBR { return .Some(comp_start) }
+        i += 1
+    }
+}
+
+/// Split a path tail into non-empty components on unescaped `/`.
+fn gl_split_components(tail: str) -> Vec<str> {
+    let comps: Vec<str> = []
+    let n = tail.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    loop {
+        if i >= n {
+            if start < n { comps.push(tail[start..n].clone()) }
+            break
+        }
+        let b = tail.byte(i)
+        if b == GL_BSLASH {
+            i += 2
+            continue
+        }
+        if b == GL_SLASH {
+            if start < i { comps.push(tail[start..i].clone()) }
+            i += 1
+            start = i
+            continue
+        }
+        i += 1
+    }
+    comps
+}
+
+/// Join a carried directory prefix with an entry name.  An empty prefix means
+/// the current directory and yields the bare name.
+fn gl_join(prefix: str, name: str) -> str {
+    if prefix.len() == 0 { return name.clone() }
+    if prefix.byte(prefix.len() - 1) == GL_SLASH {
+        return "${prefix}${name}"
+    }
+    "${prefix}/${name}"
+}
+
+/// Directory listing that treats any I/O failure (missing intermediate
+/// directory, permission, not-a-directory) as an empty branch.
+fn gl_list(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    std.sys.Fs.list(dir) catch { _ => Vec.new<std.sys.DirEntry>() }
+}
+
+/// Expand a glob pattern with explicit options.
+pub fn expand_glob_opts(pattern: str, opts: GlobOptions) -> Vec<str>
+    needs { std.sys.Fs }
+    fails { core.ParseError }
+{
+    // No unescaped glob metacharacters: the word is a quoted literal.  zsh
+    // performs no filename generation and quote removal resolves escapes, so
+    // `br\[ack\]` yields `br[ack]` without an existence check.
+    if !gl_has_magic(pattern) {
+        return [gl_unescape(pattern)]
+    }
+
+    let dirs_only = false
+    let core_pat = pattern.clone()
+    let plen = pattern.len()
+    if plen > 1 && pattern.byte(plen - 1) == GL_SLASH {
+        dirs_only = true
+        core_pat = pattern[0..plen - 1].clone()
+    }
+
+    let .Some(mstart) = gl_first_magic_start(core_pat) else {
+        return [pattern.clone()]
+    }
+    let prefix = core_pat[0..mstart].clone()
+    let tail = core_pat[mstart..core_pat.len()].clone()
+    let comps = gl_split_components(tail)
+    if comps.len() == 0 { return [pattern.clone()] }
+
+    // `current` carries the textual prefix (possibly ending in `/`) of every
+    // directory reached so far.  The empty string denotes the current dir.
+    let current: Vec<str> = [prefix]
+    let ci: u64 = 0
+    loop {
+        if ci >= comps.len() { break }
+        let comp = comps.get_cloned(ci) ?? ""
+        let is_last = ci + 1 == comps.len()
+        let next: Vec<str> = []
+
+        let di: u64 = 0
+        loop {
+            if di >= current.len() { break }
+            let shown = current.get_cloned(di) ?? ""
+            let list_path = if shown.len() == 0 { "." } else { shown.clone() }
+            let entries = gl_list(list_path)
+            let ei: u64 = 0
+            loop {
+                if ei >= entries.len() { break }
+                let .Some(e) = entries.get_cloned(ei) else {
+                    ei += 1
+                    continue
+                }
+                let dir_like = e.kind == std.sys.FileKind.Dir
+                    || e.kind == std.sys.FileKind.Symlink
+
+                if !is_last {
+                    // Only directories can be descended into.
+                    if !dir_like { ei += 1; continue }
+                } else if dirs_only {
+                    if !dir_like { ei += 1; continue }
+                }
+
+                if !glob_match_component(comp, e.name, opts.dotglob) {
+                    ei += 1
+                    continue
+                }
+
+                let joined = gl_join(shown, e.name)
+                if is_last && dirs_only {
+                    let with_slash = joined
+                    with_slash.push("/")
+                    next.push(with_slash)
+                } else {
+                    next.push(joined)
+                }
+                ei += 1
+            }
+            di += 1
+        }
+
+        current = next
+        if current.len() == 0 { break }
+        ci += 1
+    }
+
+    if current.len() == 0 {
+        if opts.nullglob { return [] }
+        if opts.nomatch_error {
+            fail core.ParseError {
+                message: "no matches found: ${pattern}",
+                line: 0,
+            }
+        }
+        return [pattern.clone()]
+    }
+
+    current.sort()
+    current
+}
+
+/// Expand a pathname glob with default options: dotfiles hidden, no match
+/// returns the pattern verbatim.
+pub fn expand_glob(pattern: str) -> Vec<str>
+    needs { std.sys.Fs }
+    fails { core.ParseError }
+{
+    expand_glob_opts(pattern, GlobOptions.new())?
+}

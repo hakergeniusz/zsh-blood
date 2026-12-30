@@ -1,5 +1,9 @@
 Package {
     name: "expand"
     caps: []
+    // Filesystem access is caller-passed for the library (`expand_glob`
+    // declares `needs { std.sys.Fs }`); the TempDir integration tests provide
+    // the real SystemFs layer and need the matching test-only grant.
+    test_caps: [.Fs]
     deps: [Dep { name: "core" }, Dep { name: "syntax" }]
 }
