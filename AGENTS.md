@@ -1,7 +1,9 @@
 # zsh-blood agent rules
 
-Read `PLAN.md` and `docs/architecture.md` before editing. The v0.1 target is
-the bounded non-interactive slice in `PLAN.md`, not full zsh parity.
+Read `PLAN.md` and `docs/architecture.md` before editing. The **long-term
+parity target is all zsh 5.9.3 features**, delivered in staged wedges. The
+current 1.5-day v0.1 target is the bounded non-interactive slice in
+`PLAN.md`, not all of zsh yet.
 
 ## Scope and stop condition
 
@@ -10,9 +12,10 @@ the bounded non-interactive slice in `PLAN.md`, not full zsh parity.
   in `tests/corpus/`.
 - Stretch only after the mandatory gate is green: `B03`, `C01`, `C02`,
   `C04`, `D05`, `D06`, `D08`, `D09`, `D04`.
-- Out of scope: interactive ZLE, completion, history, job control beyond
-  simple traps, zsh modules (`zpty`, `pcre`, `datetime`, ...), full
-  sh/ksh emulation, multibyte locales. Do not start these.
+- Deferred to later parity stages (do not start during the 1.5-day sprint):
+  interactive ZLE, completion, history, job control beyond simple traps, zsh
+  modules (`zpty`, `pcre`, `datetime`, ...), full sh/ksh emulation, multibyte
+  locales. These remain in the final all-features parity roadmap in `PLAN.md`.
 - If a test group stalls after two work windows, record it in the exclusion
   list in `docs/parity.md` and move on.
 

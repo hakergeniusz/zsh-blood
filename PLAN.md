@@ -7,9 +7,11 @@ zsh 5.9.3. The reference checkout lives at `zsh-source/` (zsh 5.9.3, permissive
 MIT-style licence; some optional completion functions are GPL and are out of
 scope). The system `zsh` 5.9.3 binary is the behavioural oracle.
 
-This plan deliberately applies the lessons from Oxmpeg. The goal is **not**
-"reimplement all of zsh". The goal is one narrow, testable slice of
-non-interactive zsh that can be finished and measured.
+This plan deliberately applies the lessons from Oxmpeg. The **long-term goal
+is full parity with zsh 5.9.3 across all features**, built in staged,
+independently finished wedges. The first wedge (v0.1) is a narrow, testable
+slice of non-interactive zsh that can be finished and measured; later stages
+extend parity area by area against the same oracle and test suite.
 
 ## First principle: define done before writing shell code
 
@@ -41,11 +43,15 @@ non-interactive zsh that can be finished and measured.
 - No "close enough" numbers: the report prints cases passed/failed/skipped and
   the exact failing commands.
 
-**Explicitly out of scope for v0.1 (do not start without a new decision):**
-interactive line editing (ZLE), completion system, prompt expansion in
-interactive use, history, job control/signals beyond simple `trap`, zsh
-modules (`zpty`, `pcre`, `datetime`, `zmodload`, ...), full sh/ksh emulation,
-multibyte/UTF-8 edge cases, and GPL completion functions.
+**Explicitly deferred from v0.1 to later parity stages (do not start during
+the 1.5-day sprint):** interactive line editing (ZLE), completion system,
+interactive prompt expansion, history, job control/signals beyond simple
+`trap`, zsh modules (`zpty`, `pcre`, `datetime`, `zmodload`, ...), full sh/ksh
+emulation, multibyte/UTF-8 edge cases, and other alphabet categories
+(`W`, `X`, `Y`, `Z`, remaining `V` modules, etc.). These are part of the final
+all-features parity target, just not part of v0.1. GPL-only completion
+functions remain excluded from copied code; behavioural parity can still be
+implemented clean-room.
 
 If a phase does not converge, **cut scope or stop**; do not extend the
 deadline indefinitely.
@@ -190,13 +196,28 @@ green or the scope has been explicitly revised and recorded in
 - Gate (v0.1 release): entire locked ztst slice + own 150-script corpus
   green; full report archived in `docs/parity.md`.
 
-### Phase 5+ (only after v0.1 is actually shipped)
+### Phase 5+ (staged parity roadmap, only after v0.1 is actually shipped)
 
-Candidates, each its own bounded project with its own stop condition:
-more ztst files, `E01` options, `E03` posix/emulation, `D02` glob qualifiers,
-`D03` process substitution, `C03` traps, `B04` read, `B10` getopts,
-`V12` zparseopts. Interactive/ZLE/completion/modules stay separate projects
-or stay closed.
+Final target is **all zsh 5.9.3 features and test categories**, each delivered
+as its own bounded stage with a stop condition and measured parity report.
+Planned parity stages cover every upstream ztst category and subsystem:
+
+- Remaining basic/grammar/builtin tests: `A01`, `A02`, `A05`, `A09`, `B01`-`B13`.
+- Substitution/expansion/options/arithmetic/conditions/functions/traps:
+  `C01`-`C05`, `D01`-`D09`, `E01`-`E03`.
+- Loadable modules and V-suite: `V01`-`V14` (`zmodload`, `zregexparse`,
+  mathfunc, pcre, zpty, datetime, db/gdbm, zparseopts, zformat, system, ...).
+- Interactive subsystem: `W` history/jobs/job parameters, `X` ZLE line
+  editing/bindkeys/highlighting, `Y` completion (`compinit`, `compadd`,
+  `_arguments`), `Z` helpers (`is-at-least`, mathfunc, run-help).
+- Full sh/ksh/POSIX emulation, multibyte/UTF-8 locales, signals/job control,
+  startup files and completion-function behaviour (clean-room).
+
+Each stage requires the relevant upstream ztst files plus its own differential
+corpus to pass with zero diff (or a versioned exclusion list with rationale),
+and only then expands scope. The 1.5-day v0.1 sprint remains the first gate;
+nothing in the full-parity roadmap relaxes its finish line or adds scope to
+the sprint.
 
 ## Working rules (Oxmpeg mistakes to avoid)
 
