@@ -1,0 +1,2047 @@
+/// Extra builtin helpers for zsh-blood: print/echo formatting, test/`[[ ]]`
+/// evaluation, declaration/option builtins, and cd/pwd path planning.
+///
+/// Clean-room implementation. Behaviour was derived from the system zsh 5.9.3
+/// binary used as an oracle (`zsh -f -c ...`), the zshbuiltins manual page, and
+/// observed exit status / stdout / stderr bytes. No zsh C source was copied.
+///
+/// Helpers are split into pure planners/evaluators and thin host-service
+/// wrappers so the execution agent can call them directly or re-implement the
+/// small I/O boundary.
+namespace exec
+
+// ===========================================================================
+// print / echo
+// ===========================================================================
+
+/// Result of formatting a `print` or `echo` invocation.
+///
+/// `text` is the lossy-UTF-8 rendering of `bytes` (exact for the ASCII/common
+/// corpus; raw escape bytes above 127 are preserved exactly in `bytes` and
+/// become U+00xx in `text`). `fd` is the `-u` target (default 1). `status` is
+/// 0 on success and 1 for an option/format error, whose message is in `err`
+/// (without the `zsh:print:N:` prefix the execution layer adds).
+pub struct PrintPlan {
+    pub text: str
+    pub bytes: Vec<u8>
+    pub fd: i32
+    pub status: i32
+    pub err: str
+}
+
+priv struct PConf {
+    newline: bool
+    escapes: bool
+    join_lines: bool
+    null_sep: bool
+    fd: i32
+    has_format: bool
+    format: str
+    reuse: bool
+    echo_octal: bool
+}
+
+priv struct PrintParse {
+    conf: PConf
+    rest: Vec<str>
+    status: i32
+    err: str
+}
+
+priv struct EscOut {
+    next: u64
+    stop: bool
+    data: Vec<u8>
+}
+
+priv struct Rendered {
+    data: Vec<u8>
+    stop: bool
+}
+
+@derive(Copy)
+priv struct Spec {
+    next: u64
+    left: bool
+    zero: bool
+    width: u64
+    precision: i64
+    has_precision: bool
+    conv: u8
+}
+
+priv struct ArgTake {
+    value: str
+    ai: u64
+}
+
+priv struct PassOut {
+    data: Vec<u8>
+    ai: u64
+    stop: bool
+}
+
+fn byte_vec(b: u8) -> Vec<u8> {
+    let v = Vec.new<u8>()
+    v.push(b)
+    v
+}
+
+fn print_error(msg: str) -> PrintPlan {
+    PrintPlan {
+        text: "",
+        bytes: Vec.new<u8>(),
+        fd: 1,
+        status: 1,
+        err: msg.clone(),
+    }
+}
+
+fn bad_option(ch: u8) -> PrintParse {
+    let mb = std.bytes.Bytes.new()
+    mb.push_str("bad option: -")
+    mb.push_byte(ch)
+    PrintParse {
+        conf: default_print_conf(),
+        rest: Vec.new<str>(),
+        status: 1,
+        err: mb.into_str_lossy(),
+    }
+}
+
+fn is_all_decimal(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    let n = b.len()
+    if n == 0 {
+        return false
+    }
+    let i: u64 = 0
+    if b[0] == 45 || b[0] == 43 {
+        if n == 1 {
+            return false
+        }
+        i = 1
+    }
+    while i < n {
+        let c = b[i]
+        if c < 48 || c > 57 {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+/// Strict decimal integer parse with optional leading +/- (zsh `test` style:
+/// no whitespace, no arithmetic, no hex, leading zeroes are decimal).
+fn parse_decimal(s: str) -> i64 {
+    let b = std.bytes.of_str(s)
+    let n = b.len()
+    if n == 0 {
+        return 0
+    }
+    let idx: u64 = 0
+    let sign: i64 = 1
+    if b[0] == 45 {
+        sign = -1
+        idx = 1
+    } else if b[0] == 43 {
+        idx = 1
+    }
+    let v: i64 = 0
+    while idx < n {
+        let c = b[idx]
+        if c < 48 || c > 57 {
+            return 0
+        }
+        v = v * 10 + (c - 48).to_i64()
+        idx += 1
+    }
+    sign * v
+}
+
+fn parse_fd(s: str) -> i32 {
+    if !is_all_decimal(s) {
+        return 1
+    }
+    parse_decimal(s).to_i32()
+}
+
+fn hex_digit(c: u8) -> i64 {
+    if c >= 48 && c <= 57 {
+        return (c - 48).to_i64()
+    }
+    if c >= 97 && c <= 102 {
+        return (c - 97 + 10).to_i64()
+    }
+    if c >= 65 && c <= 70 {
+        return (c - 65 + 10).to_i64()
+    }
+    -1
+}
+
+fn oct_digit(c: u8) -> i64 {
+    if c >= 48 && c <= 55 {
+        return (c - 48).to_i64()
+    }
+    -1
+}
+
+/// Parse one backslash escape at `bytes[i] == 0x5c`, returning the bytes it
+/// expands to and the index just past it. `stop` marks `\c`.
+fn escape_one(bytes: [u8], i: u64, echo_octal: bool) -> EscOut {
+    let n = bytes.len()
+    if i + 1 >= n {
+        return EscOut { next: i + 1, stop: false, data: byte_vec(92) }
+    }
+    let e = bytes[i + 1]
+    if e == 97 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(7) }
+    }
+    if e == 98 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(8) }
+    }
+    if e == 101 || e == 69 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(27) }
+    }
+    if e == 102 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(12) }
+    }
+    if e == 110 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(10) }
+    }
+    if e == 114 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(13) }
+    }
+    if e == 116 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(9) }
+    }
+    if e == 118 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(11) }
+    }
+    if e == 92 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(92) }
+    }
+    if e == 99 {
+        return EscOut { next: i + 2, stop: true, data: Vec.new<u8>() }
+    }
+    if e == 120 {
+        // \xHH: up to two hex digits.
+        let v: i64 = 0
+        let cnt: u64 = 0
+        let j = i + 2
+        while cnt < 2 && j < n {
+            let d = hex_digit(bytes[j])
+            if d < 0 {
+                break
+            }
+            v = v * 16 + d
+            cnt += 1
+            j += 1
+        }
+        if cnt == 0 {
+            return EscOut { next: i + 2, stop: false, data: byte_vec(120) }
+        }
+        return EscOut { next: j, stop: false, data: byte_vec((v & 255).to_u8()) }
+    }
+    if e == 117 || e == 85 {
+        // \uHHHH / \UHHHHHHHH
+        let want: u64 = if e == 117 { 4 } else { 8 }
+        let v: i64 = 0
+        let cnt: u64 = 0
+        let j = i + 2
+        while cnt < want && j < n {
+            let d = hex_digit(bytes[j])
+            if d < 0 {
+                break
+            }
+            v = v * 16 + d
+            cnt += 1
+            j += 1
+        }
+        if cnt == 0 {
+            return EscOut { next: i + 2, stop: false, data: byte_vec(e) }
+        }
+        let ub = std.bytes.Bytes.new()
+        ub.push_scalar(v.to_u32())
+        return EscOut { next: j, stop: false, data: ub.into_vec() }
+    }
+    if oct_digit(e) >= 0 {
+        // Print: \NNN up to 3 octal digits from e. Echo: \0NNN marker form.
+        let v: i64 = 0
+        let cnt: u64 = 0
+        let j = i + 1
+        if echo_octal && e == 48 {
+            j = i + 2
+        }
+        while cnt < 3 && j < n {
+            let d = oct_digit(bytes[j])
+            if d < 0 {
+                break
+            }
+            v = v * 8 + d
+            cnt += 1
+            j += 1
+        }
+        if cnt == 0 {
+            return EscOut { next: i + 2, stop: false, data: byte_vec(0) }
+        }
+        return EscOut { next: j, stop: false, data: byte_vec((v & 255).to_u8()) }
+    }
+    // Any other escaped char: zsh drops the backslash and keeps the char.
+    if e < 128 {
+        return EscOut { next: i + 2, stop: false, data: byte_vec(e) }
+    }
+    let clen: u64 = if e >= 240 {
+        4
+    } else if e >= 224 {
+        3
+    } else if e >= 192 {
+        2
+    } else {
+        1
+    }
+    let end = if i + 1 + clen <= n { i + 1 + clen } else { n }
+    let mb = std.bytes.Bytes.new()
+    mb.push_bytes(bytes[i + 1..end])
+    EscOut { next: end, stop: false, data: mb.into_vec() }
+}
+
+/// Render one argument, interpreting escapes when `escapes` is set.
+fn render_escaped(s: str, escapes: bool, echo_octal: bool) -> Rendered {
+    let out = std.bytes.Bytes.new()
+    if !escapes {
+        out.push_str(s)
+        return Rendered { data: out.into_vec(), stop: false }
+    }
+    let bytes = std.bytes.of_str(s)
+    let n = bytes.len()
+    let i: u64 = 0
+    let seg: u64 = 0
+    while i < n {
+        if bytes[i] != 92 {
+            i += 1
+            continue
+        }
+        out.push_bytes(bytes[seg..i])
+        let step = escape_one(bytes.view_of(), i, echo_octal)
+        out.push_bytes(step.data.view_of())
+        if step.stop {
+            return Rendered { data: out.into_vec(), stop: true }
+        }
+        i = step.next
+        seg = i
+    }
+    out.push_bytes(bytes[seg..n])
+    Rendered { data: out.into_vec(), stop: false }
+}
+
+fn default_print_conf() -> PConf {
+    PConf {
+        newline: true,
+        escapes: true,
+        join_lines: false,
+        null_sep: false,
+        fd: 1,
+        has_format: false,
+        format: "",
+        reuse: true,
+        echo_octal: false,
+    }
+}
+
+fn default_echo_conf(escapes: bool) -> PConf {
+    PConf {
+        newline: true,
+        escapes: escapes,
+        join_lines: false,
+        null_sep: false,
+        fd: 1,
+        has_format: false,
+        format: "",
+        reuse: true,
+        echo_octal: true,
+    }
+}
+
+fn echo_cluster_ok(a: str) -> bool {
+    let j: u64 = 1
+    while j < a.len() {
+        let ch = a.byte(j)
+        if ch != 110 && ch != 101 && ch != 69 {
+            return false
+        }
+        j += 1
+    }
+    true
+}
+
+/// Parse echo-style leading options (`-n`, `-e`, `-E`, combinations).
+fn parse_echo(args: Vec<str>, default_escapes: bool) -> PrintParse {
+    let conf = default_echo_conf(default_escapes)
+    let rest = Vec.new<str>()
+    let i: u64 = 0
+    let n = args.len()
+    let parsing = true
+    while i < n {
+        let a = args[i].clone()
+        if parsing && a == "-" {
+            parsing = false
+            i += 1
+            continue
+        }
+        if parsing && a.len() >= 2 && a.byte(0) == 45 && echo_cluster_ok(a) {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 110 {
+                    conf.newline = false
+                } else if ch == 101 {
+                    conf.escapes = true
+                } else if ch == 69 {
+                    conf.escapes = false
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        parsing = false
+        rest.push(a)
+        i += 1
+    }
+    PrintParse { conf: conf, rest: rest, status: 0, err: "" }
+}
+
+fn substr(s: str, lo: u64, hi: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str_range(s, lo, hi - lo)
+    b.into_str_lossy()
+}
+
+/// Parse print-style options: -n -r -R -l -N -u[n] -f[fmt], plus `--`/`-`.
+fn parse_print(args: Vec<str>) -> PrintParse {
+    let conf = default_print_conf()
+    let rest = Vec.new<str>()
+    let i: u64 = 0
+    let n = args.len()
+    let opts_done = false
+    while i < n {
+        let a = args[i].clone()
+        if opts_done {
+            rest.push(a)
+            i += 1
+            continue
+        }
+        if a == "--" || a == "-" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            let advance: u64 = 1
+            let delegate_echo = false
+            let echo_default_esc = false
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 110 {
+                    conf.newline = false
+                    j += 1
+                } else if ch == 114 {
+                    conf.escapes = false
+                    conf.reuse = false
+                    j += 1
+                } else if ch == 108 {
+                    conf.join_lines = true
+                    j += 1
+                } else if ch == 78 {
+                    conf.null_sep = true
+                    j += 1
+                } else if ch == 82 {
+                    delegate_echo = true
+                    echo_default_esc = false
+                    j += 1
+                } else if ch == 117 {
+                    let val: str = ""
+                    if j + 1 < a.len() {
+                        val = substr(a, j + 1, a.len())
+                    } else if i + 1 < n {
+                        val = args[i + 1].clone()
+                        advance = 2
+                    } else {
+                        return bad_option(117)
+                    }
+                    conf.fd = parse_fd(val)
+                    j = a.len()
+                } else if ch == 102 {
+                    if j + 1 < a.len() {
+                        conf.has_format = true
+                        conf.format = substr(a, j + 1, a.len())
+                    } else if i + 1 < n {
+                        conf.has_format = true
+                        conf.format = args[i + 1].clone()
+                        advance = 2
+                    } else {
+                        return bad_option(102)
+                    }
+                    j = a.len()
+                } else {
+                    return bad_option(ch)
+                }
+            }
+            if delegate_echo {
+                let tail = Vec.new<str>()
+                let k = i + advance
+                while k < n {
+                    tail.push(args[k].clone())
+                    k += 1
+                }
+                let ep = parse_echo(tail, echo_default_esc)
+                if !conf.newline {
+                    ep.conf.newline = false
+                }
+                return ep
+            }
+            i += advance
+            continue
+        }
+        opts_done = true
+        rest.push(a)
+        i += 1
+    }
+    PrintParse { conf: conf, rest: rest, status: 0, err: "" }
+}
+
+fn finalize(move out: std.bytes.Bytes, fd: i32) -> PrintPlan {
+    let bytes = out.into_vec()
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    PrintPlan { text: text, bytes: bytes, fd: fd, status: 0, err: "" }
+}
+
+// ---- printf-style (-f) formatting ---------------------------------------
+
+fn parse_spec(fb: [u8], p: u64) -> Spec {
+    let n = fb.len()
+    let j = p + 1
+    let left = false
+    let zero = false
+    let flags = true
+    while flags && j < n {
+        let c = fb[j]
+        if c == 45 {
+            left = true
+            j += 1
+        } else if c == 48 {
+            zero = true
+            j += 1
+        } else {
+            flags = false
+        }
+    }
+    let width: u64 = 0
+    while j < n && fb[j] >= 48 && fb[j] <= 57 {
+        width = width * 10 + (fb[j] - 48).to_u64()
+        j += 1
+    }
+    let has_precision = false
+    let precision: i64 = 0
+    if j < n && fb[j] == 46 {
+        has_precision = true
+        j += 1
+        while j < n && fb[j] >= 48 && fb[j] <= 57 {
+            precision = precision * 10 + (fb[j] - 48).to_i64()
+            j += 1
+        }
+    }
+    let conv: u8 = if j < n { fb[j] } else { 37 }
+    let next = if j < n { j + 1 } else { j }
+    Spec {
+        next: next,
+        left: left,
+        zero: zero,
+        width: width,
+        precision: precision,
+        has_precision: has_precision,
+        conv: conv,
+    }
+}
+
+fn next_arg(args: Vec<str>, ai: u64) -> ArgTake {
+    if ai < args.len() {
+        ArgTake { value: args[ai].clone(), ai: ai + 1 }
+    } else {
+        ArgTake { value: "", ai: ai }
+    }
+}
+
+fn format_integer(arg: str) -> i64 {
+    if is_all_decimal(arg) {
+        return parse_decimal(arg)
+    }
+    // zsh printf evaluates arithmetic; this helper accepts plain integers and
+    // otherwise mirrors arithmetic evaluation of a bare unset name: 0.
+    0
+}
+
+fn hex_bytes(v: i64, upper: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let x = v
+    if x < 0 {
+        out.push_byte(45)
+    }
+    let av = if x < 0 { -x } else { x }
+    if av == 0 {
+        out.push_byte(48)
+        return out.into_vec()
+    }
+    let digits: [u8; 16] = if upper {
+        b"0123456789ABCDEF"
+    } else {
+        b"0123456789abcdef"
+    }
+    let tmp = Vec.new<u8>()
+    let y = av.to_u64()
+    while y > 0 {
+        tmp.push(digits[y % 16])
+        y /= 16
+    }
+    let k = tmp.len()
+    while k > 0 {
+        k -= 1
+        out.push_byte(tmp[k])
+    }
+    out.into_vec()
+}
+
+/// One pass of a printf format over args starting at cursor `ai`.
+fn printf_pass(fmt: str, args: Vec<str>, ai_in: u64) -> PassOut {
+    let out = std.bytes.Bytes.new()
+    let fb = std.bytes.of_str(fmt)
+    let n = fb.len()
+    let i: u64 = 0
+    let seg: u64 = 0
+    let ai = ai_in
+    while i < n {
+        let c = fb[i]
+        if c == 92 {
+            out.push_bytes(fb[seg..i])
+            let step = escape_one(fb.view_of(), i, false)
+            out.push_bytes(step.data.view_of())
+            if step.stop {
+                return PassOut { data: out.into_vec(), ai: ai, stop: true }
+            }
+            i = step.next
+            seg = i
+            continue
+        }
+        if c == 37 {
+            out.push_bytes(fb[seg..i])
+            if i + 1 < n && fb[i + 1] == 37 {
+                out.push_byte(37)
+                i += 2
+                seg = i
+                continue
+            }
+            let sp = parse_spec(fb.view_of(), i)
+            i = sp.next
+            seg = i
+            let conv = sp.conv
+            if conv == 115 || conv == 98 {
+                let t = next_arg(args, ai)
+                ai = t.ai
+                let r = render_escaped(t.value, conv == 98, true)
+                if r.stop {
+                    out.push_bytes(r.data.view_of())
+                    return PassOut { data: out.into_vec(), ai: ai, stop: true }
+                }
+                let rb = r.data
+                if sp.has_precision && sp.precision >= 0 {
+                    let p = sp.precision.to_u64()
+                    if p < rb.len() {
+                        let truncated = rb.slice(0, p)
+                        rb = truncated
+                    }
+                }
+                let used = rb.len()
+                if !sp.left && sp.width > used {
+                    let pad = sp.width - used
+                    let pc: u8 = if sp.zero { 48 } else { 32 }
+                    let z: u64 = 0
+                    while z < pad {
+                        out.push_byte(pc)
+                        z += 1
+                    }
+                }
+                out.push_bytes(rb.view_of())
+                if sp.left && sp.width > used {
+                    let pad = sp.width - used
+                    let z: u64 = 0
+                    while z < pad {
+                        out.push_byte(32)
+                        z += 1
+                    }
+                }
+                continue
+            }
+            if conv == 100 || conv == 105 {
+                let t = next_arg(args, ai)
+                ai = t.ai
+                let val = format_integer(t.value)
+                let nb = std.bytes.Bytes.new()
+                nb.push_i64(val)
+                let rb = nb.into_vec()
+                let used = rb.len()
+                if !sp.left && sp.width > used {
+                    let pad = sp.width - used
+                    let pc: u8 = if sp.zero { 48 } else { 32 }
+                    let z: u64 = 0
+                    while z < pad {
+                        out.push_byte(pc)
+                        z += 1
+                    }
+                }
+                out.push_bytes(rb.view_of())
+                if sp.left && sp.width > used {
+                    let pad = sp.width - used
+                    let z: u64 = 0
+                    while z < pad {
+                        out.push_byte(32)
+                        z += 1
+                    }
+                }
+                continue
+            }
+            if conv == 120 || conv == 88 {
+                let t = next_arg(args, ai)
+                ai = t.ai
+                let val = format_integer(t.value)
+                let rb = hex_bytes(val, conv == 88)
+                let used = rb.len()
+                if !sp.left && sp.width > used {
+                    let pad = sp.width - used
+                    let pc: u8 = if sp.zero { 48 } else { 32 }
+                    let z: u64 = 0
+                    while z < pad {
+                        out.push_byte(pc)
+                        z += 1
+                    }
+                }
+                out.push_bytes(rb.view_of())
+                if sp.left && sp.width > used {
+                    let pad = sp.width - used
+                    let z: u64 = 0
+                    while z < pad {
+                        out.push_byte(32)
+                        z += 1
+                    }
+                }
+                continue
+            }
+            if conv == 99 {
+                let t = next_arg(args, ai)
+                ai = t.ai
+                let ab = std.bytes.of_str(t.value)
+                if ab.len() > 0 {
+                    out.push_byte(ab[0])
+                }
+                continue
+            }
+            // Unsupported conversion: emit `%c` literally, consume an arg.
+            let t = next_arg(args, ai)
+            ai = t.ai
+            out.push_byte(37)
+            out.push_byte(conv)
+            continue
+        }
+        i += 1
+    }
+    out.push_bytes(fb[seg..n])
+    PassOut { data: out.into_vec(), ai: ai, stop: false }
+}
+
+fn render_format(conf: PConf, args: Vec<str>) -> PrintPlan {
+    let out = std.bytes.Bytes.new()
+    let ai: u64 = 0
+    let passes: u64 = 0
+    loop {
+        let r = printf_pass(conf.format, args, ai)
+        out.push_bytes(r.data.view_of())
+        ai = r.ai
+        if r.stop {
+            break
+        }
+        passes += 1
+        if !conf.reuse || ai >= args.len() || passes > args.len() {
+            break
+        }
+        if ai == 0 && args.len() > 0 {
+            break
+        }
+    }
+    finalize(move out, conf.fd)
+}
+
+fn render_plain(conf: PConf, rest: Vec<str>) -> PrintPlan {
+    if conf.has_format {
+        return render_format(conf, rest)
+    }
+    let out = std.bytes.Bytes.new()
+    let n = rest.len()
+    if conf.null_sep {
+        let k: u64 = 0
+        while k < n {
+            let r = render_escaped(rest[k].clone(), conf.escapes, conf.echo_octal)
+            out.push_bytes(r.data.view_of())
+            if r.stop {
+                break
+            }
+            out.push_byte(0)
+            k += 1
+        }
+        return finalize(move out, conf.fd)
+    }
+    if conf.join_lines {
+        if n == 0 {
+            out.push_byte(10)
+            return finalize(move out, conf.fd)
+        }
+        let k: u64 = 0
+        while k < n {
+            let r = render_escaped(rest[k].clone(), conf.escapes, conf.echo_octal)
+            out.push_bytes(r.data.view_of())
+            if r.stop {
+                break
+            }
+            out.push_byte(10)
+            k += 1
+        }
+        return finalize(move out, conf.fd)
+    }
+    let k: u64 = 0
+    let stopped = false
+    while k < n {
+        if k > 0 {
+            out.push_byte(32)
+        }
+        let r = render_escaped(rest[k].clone(), conf.escapes, conf.echo_octal)
+        out.push_bytes(r.data.view_of())
+        if r.stop {
+            stopped = true
+            break
+        }
+        k += 1
+    }
+    if !stopped && conf.newline {
+        out.push_byte(10)
+    }
+    finalize(move out, conf.fd)
+}
+
+/// zsh-compatible `print` argument formatter (structured result).
+pub fn builtin_print_args(args: Vec<str>) -> PrintPlan {
+    let parsed = parse_print(args)
+    if parsed.status != 0 {
+        return print_error(parsed.err)
+    }
+    render_plain(parsed.conf, parsed.rest)
+}
+
+/// Alias for [`builtin_print_args`].
+pub fn plan_print(args: Vec<str>) -> PrintPlan {
+    builtin_print_args(args)
+}
+
+/// zsh-compatible `echo` argument formatter (structured result).
+pub fn plan_echo(args: Vec<str>) -> PrintPlan {
+    let parsed = parse_echo(args, true)
+    render_plain(parsed.conf, parsed.rest)
+}
+
+/// Convenience: exact stdout text `print` emits (use `plan_print` for fd/errors).
+pub fn format_print(args: Vec<str>) -> str {
+    builtin_print_args(args).text
+}
+
+/// Convenience: exact stdout text `echo` emits.
+pub fn format_echo(args: Vec<str>) -> str {
+    plan_echo(args).text
+}
+
+/// Name-based dispatcher for the execution agent: routes `echo` to echo
+/// option rules and everything else (`print`) to print rules. Returns the
+/// structured plan including target fd and any option error.
+pub fn builtin_print_named(name: str, args: Vec<str>) -> PrintPlan {
+    if name == "echo" {
+        plan_echo(args)
+    } else {
+        builtin_print_args(args)
+    }
+}
+
+// ===========================================================================
+// typeset / export / readonly / local / unset / set / shift
+// ===========================================================================
+
+/// Which declaration builtin is being applied. The command changes the
+/// default attributes applied to bare names and assignments.
+@derive(Copy)
+pub enum DeclareCmd {
+    Typeset
+    Export
+    Readonly
+    Local
+}
+
+/// Rich result of a declaration builtin. The thin `apply_*` wrappers return
+/// only `status`; the integrator can use `message` for stderr.
+pub struct DeclareResult {
+    pub status: i32
+    pub message: str
+}
+
+priv struct Existing {
+    exists: bool
+    exported: bool
+    readonly: bool
+    is_array: bool
+    values: Vec<str>
+}
+
+fn char_str(ch: u8) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(ch)
+    b.into_str_lossy()
+}
+
+fn is_ident_start(c: u8) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+fn is_ident_char(c: u8) -> bool {
+    is_ident_start(c) || (c >= 48 && c <= 57)
+}
+
+/// True for a shell identifier `[A-Za-z_][A-Za-z0-9_]*`.
+pub fn valid_identifier(name: str) -> bool {
+    let b = std.bytes.of_str(name)
+    if b.len() == 0 || !is_ident_start(b[0]) {
+        return false
+    }
+    let i: u64 = 1
+    while i < b.len() {
+        if !is_ident_char(b[i]) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn inspect_var(env: core.Env, name: str) -> Existing {
+    match env.vars.lookup(name) {
+        .None => Existing {
+            exists: false,
+            exported: false,
+            readonly: false,
+            is_array: false,
+            values: Vec.new<str>(),
+        },
+        .Some(v) => match v {
+            .Scalar { value, exported, readonly } => {
+                let vals = Vec.new<str>()
+                vals.push(value)
+                Existing {
+                    exists: true,
+                    exported: exported,
+                    readonly: readonly,
+                    is_array: false,
+                    values: vals,
+                }
+            }
+            .Array { values, exported, readonly } => Existing {
+                exists: true,
+                exported: exported,
+                readonly: readonly,
+                is_array: true,
+                values: values,
+            },
+            .Assoc { .. } => Existing {
+                exists: true,
+                exported: false,
+                readonly: false,
+                is_array: false,
+                values: Vec.new<str>(),
+            },
+        },
+    }
+}
+
+fn declare_error(msg: str) -> DeclareResult {
+    DeclareResult { status: 1, message: msg.clone() }
+}
+
+/// Shared implementation of `typeset`, `export`, `readonly` and `local`.
+///
+/// Supports combined `-a -A -x -r -i -g` flags, `NAME=value`, `NAME+=value`,
+/// and bare `NAME` attribute updates. `-i` is accepted but the integer
+/// attribute is not persisted (core.Variable has no integer variant); the
+/// value is stored as a scalar string.
+pub fn apply_declare(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd) -> DeclareResult {
+    let base_export = cmd is .Export
+    let base_readonly = cmd is .Readonly
+    let want_array = false
+    let want_assoc = false
+    let want_export = false
+    let want_readonly = false
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if opts_done {
+            break
+        }
+        if a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 97 {
+                    want_array = true
+                } else if ch == 65 {
+                    want_assoc = true
+                } else if ch == 120 {
+                    want_export = true
+                } else if ch == 114 {
+                    want_readonly = true
+                } else if ch == 105 || ch == 103 {
+                    // -i integer (not persisted), -g global (flat env).
+                } else {
+                    let msg = std.bytes.Bytes.new()
+                    msg.push_str("bad option: -")
+                    msg.push_byte(ch)
+                    return declare_error(msg.into_str_lossy())
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        // First non-option ends flag parsing; this token is an operand.
+        opts_done = true
+    }
+    let oi = i
+    let first_error = ""
+    while oi < args.len() {
+        let tok = args[oi].clone()
+        oi += 1
+        // Locate an assignment operator. `+=` must be checked before `=`.
+        let plus_eq = tok.find("+=") catch { NotFound { .. } => 0 }
+        let eq = tok.find("=") catch { NotFound { .. } => 0 }
+        let is_append = plus_eq > 0
+        let is_assign = eq > 0
+        let name: str = ""
+        let value: str = ""
+        if is_append {
+            name = substr(tok, 0, plus_eq)
+            value = substr(tok, plus_eq + 2, tok.len())
+        } else if is_assign {
+            name = substr(tok, 0, eq)
+            value = substr(tok, eq + 1, tok.len())
+        } else {
+            name = tok
+            value = ""
+        }
+        if !valid_identifier(name) {
+            first_error = "not an identifier"
+            continue
+        }
+        let ex = inspect_var(env, name)
+        if is_assign && ex.exists && ex.readonly {
+            first_error = "read-only variable"
+            continue
+        }
+        let export_flag = ex.exported || want_export || base_export
+        let readonly_flag = ex.readonly || want_readonly || base_readonly
+        if want_assoc {
+            let entries = Map.new<str, str>()
+            env.vars.insert(name.clone(), core.Variable.Assoc {
+                entries: entries,
+                exported: export_flag,
+                readonly: readonly_flag,
+            })
+            continue
+        }
+        if want_array {
+            let vals = if is_assign {
+                let v = Vec.new<str>()
+                v.push(value)
+                v
+            } else if ex.is_array {
+                ex.values.clone()
+            } else {
+                Vec.new<str>()
+            }
+            env.vars.insert(name.clone(), core.Variable.Array {
+                values: vals,
+                exported: export_flag,
+                readonly: readonly_flag,
+            })
+            continue
+        }
+        // Scalar path (also the default for bare names and +=).
+        let new_value: str = ""
+        if is_append {
+            let old = if ex.values.len() > 0 { ex.values[0].clone() } else { "" }
+            new_value = "${old}${value}"
+        } else if is_assign {
+            new_value = value
+        } else if ex.exists && !ex.is_array {
+            // Bare `typeset -x NAME` keeps the existing value.
+            new_value = ex.values[0].clone()
+        } else {
+            new_value = ""
+        }
+        env.vars.insert(name.clone(), core.Variable.Scalar {
+            value: new_value,
+            exported: export_flag,
+            readonly: readonly_flag,
+        })
+    }
+    if first_error.len() > 0 {
+        return DeclareResult { status: 1, message: first_error }
+    }
+    DeclareResult { status: 0, message: "" }
+}
+
+/// `typeset` entry point (status only).
+pub fn apply_typeset(mut env: core.Env, args: Vec<str>) -> i32 {
+    apply_declare(mut env, args, DeclareCmd.Typeset).status
+}
+
+/// `export` entry point (status only).
+pub fn apply_export(mut env: core.Env, args: Vec<str>) -> i32 {
+    apply_declare(mut env, args, DeclareCmd.Export).status
+}
+
+/// `readonly` entry point (status only).
+pub fn apply_readonly(mut env: core.Env, args: Vec<str>) -> i32 {
+    apply_declare(mut env, args, DeclareCmd.Readonly).status
+}
+
+/// `local` entry point. The flat [`core.Env`] has no scope stack, so `local`
+/// currently behaves exactly like `typeset` (documented limitation).
+pub fn apply_local(mut env: core.Env, args: Vec<str>) -> i32 {
+    apply_declare(mut env, args, DeclareCmd.Local).status
+}
+
+/// `unset` (`-v` variables by default; `-f` functions). Readonly variables
+/// cannot be unset. Missing names are not an error (matches zsh).
+pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
+    let functions = false
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if opts_done {
+            break
+        }
+        if a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 102 {
+                    functions = true
+                }
+                // -v is the default; other chars accepted loosely.
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        opts_done = true
+    }
+    let status = 0
+    while i < args.len() {
+        let name = args[i].clone()
+        i += 1
+        if functions {
+            let _ = env.functions.remove(name)
+            continue
+        }
+        let ex = inspect_var(env, name)
+        if ex.exists && ex.readonly {
+            status = 1
+            continue
+        }
+        let _ = env.vars.remove(name)
+    }
+    status
+}
+
+/// Map a single `set -X` letter to the canonical zsh option name stored in
+/// `env.options`. Unknown letters are stored under the letter itself.
+pub fn set_option_key(letter: u8) -> str {
+    if letter == 101 {
+        "errexit"
+    } else if letter == 117 {
+        "nounset"
+    } else if letter == 120 {
+        "xtrace"
+    } else if letter == 102 {
+        "noglob"
+    } else if letter == 97 {
+        "allexport"
+    } else if letter == 110 {
+        "noexec"
+    } else if letter == 118 {
+        "verbose"
+    } else if letter == 67 {
+        "noclobber"
+    } else {
+        char_str(letter)
+    }
+}
+
+/// `set` option/positional parsing. Writes canonical option booleans into
+/// `env.options` and replaces `env.positional` only when positional arguments
+/// are actually supplied (via `--`, `-`, or a first non-option token).
+pub fn apply_set(mut env: core.Env, args: Vec<str>) -> i32 {
+    let i: u64 = 0
+    let have_pos = false
+    let pos_start = args.len()
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" || a == "-" {
+            have_pos = true
+            pos_start = i + 1
+            break
+        }
+        if a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            let on = a.byte(0) == 45
+            if a == "-o" || a == "+o" {
+                if i + 1 < args.len() {
+                    let key = args[i + 1].clone()
+                    env.options.insert(key, on)
+                    i += 2
+                } else {
+                    i += 1
+                }
+                continue
+            }
+            let j: u64 = 1
+            while j < a.len() {
+                let key = set_option_key(a.byte(j))
+                env.options.insert(key, on)
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        // First non-option argument: everything from here is positional.
+        have_pos = true
+        pos_start = i
+        break
+    }
+    if have_pos {
+        env.positional = args.slice(pos_start, args.len())
+    }
+    0
+}
+
+/// `shift [count] [name]`. With no numeric count shifts positional parameters
+/// by one. A non-numeric first argument is treated as an array variable name
+/// (zsh form) and shifts that array, leaving positionals untouched. A count
+/// larger than `$#` is an error and changes nothing.
+pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
+    if args.len() > 0 && !is_all_decimal(args[0]) {
+        let name = args[0].clone()
+        let ex = inspect_var(env, name)
+        if ex.is_array && ex.values.len() > 0 {
+            let was_exported = ex.exported
+            let was_readonly = ex.readonly
+            let shifted = ex.values.slice(1, ex.values.len())
+            env.vars.insert(name, core.Variable.Array {
+                values: shifted,
+                exported: was_exported,
+                readonly: was_readonly,
+            })
+        }
+        return 0
+    }
+    let n: u64 = if args.len() > 0 { parse_decimal(args[0]).to_u64() } else { 1 }
+    let total = env.positional.len()
+    if n > total {
+        return 1
+    }
+    if n == 0 {
+        return 0
+    }
+    env.positional = env.positional.slice(n, total)
+    0
+}
+
+// ===========================================================================
+// cd / pwd
+// ===========================================================================
+
+fn join_path(base: str, child: str) -> str {
+    if child.starts_with("/") {
+        return normalize_path(child)
+    }
+    normalize_path("${base}/${child}")
+}
+
+/// Lexically collapse `.`/`..` and duplicate slashes without touching the
+/// filesystem (the `-L` logical view).
+pub fn normalize_path(path: str) -> str {
+    let absolute = path.starts_with("/")
+    let parts = path.split("/")
+    let out = Vec.new<str>()
+    for comp in parts {
+        if comp == "" || comp == "." {
+            continue
+        }
+        if comp == ".." {
+            if out.len() > 0 {
+                let last = out[out.len() - 1].clone()
+                if last != ".." {
+                    let _ = out.pop() catch { _ => "" }
+                } else {
+                    out.push("..")
+                }
+            } else if !absolute {
+                out.push("..")
+            }
+            continue
+        }
+        out.push(comp.clone())
+    }
+    let joined = std.text.join(out, "/")
+    if absolute {
+        "/${joined}"
+    } else {
+        joined
+    }
+}
+
+fn path_kind(path: str) -> u8 needs { std.sys.Fs } {
+    let k: u8 = 0
+    try {
+        let st = std.sys.Fs.stat(path)?
+        if st.kind is .Dir {
+            k = 2
+        } else if st.kind is .File {
+            k = 1
+        } else {
+            k = 3
+        }
+    } catch {
+        _ => {}
+    }
+    k
+}
+
+fn physical_path(path: str) -> str needs { std.sys.Fs } {
+    let r = path.clone()
+    try {
+        r = std.path.resolve(path)?
+    } catch {
+        _ => {}
+    }
+    r
+}
+
+fn set_pwd_var(mut env: core.Env, name: str, value: str) {
+    env.vars.insert(name.clone(), core.Variable.Scalar {
+        value: value.clone(),
+        exported: true,
+        readonly: false,
+    })
+}
+
+/// Current logical working directory from `PWD` (the execution layer is
+/// expected to initialise `PWD`; falls back to `/`).
+pub fn pwd_string(env: core.Env) -> str {
+    let p = env.get_scalar("PWD") ?? ""
+    if p == "" {
+        "/"
+    } else {
+        p
+    }
+}
+
+/// `cd` planner/executor. Updates `PWD`/`OLDPWD` in `env` on success and
+/// returns the zsh status (0 ok, 1 failure). Supports `-L` (default, logical
+/// `..`), `-P` (physical canonicalisation via the filesystem), `-`
+/// (`$OLDPWD`), `$HOME`, basic `$CDPATH`, and the two-argument `cd old new`
+/// substitution. Non-interactive zsh prints no directory on `-`/CDPATH hits,
+/// so this helper is quiet on success too.
+pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs } {
+    let physical = false
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if opts_done {
+            break
+        }
+        if a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 80 {
+                    physical = true
+                }
+                // -L is the default; other chars accepted loosely.
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        opts_done = true
+    }
+    let operands = args.slice(i, args.len())
+    let pwd0 = env.get_scalar("PWD") ?? ""
+    let pwd = if pwd0 == "" { "/" } else { pwd0 }
+    let home = env.get_scalar("HOME") ?? ""
+    let oldpwd = env.get_scalar("OLDPWD") ?? ""
+    let cdpath = env.get_scalar("CDPATH") ?? ""
+
+    // Two-argument form: cd old new (string substitution in PWD).
+    if operands.len() == 2 {
+        let old = operands[0].clone()
+        let new = operands[1].clone()
+        if !pwd.contains(old) {
+            return 1
+        }
+        let candidate = normalize_path(pwd.replace(old, new))
+        let kind = path_kind(candidate)
+        if kind != 2 {
+            return 1
+        }
+        set_pwd_var(mut env, "OLDPWD", pwd)
+        let target = if physical { physical_path(candidate) } else { candidate }
+        set_pwd_var(mut env, "PWD", target)
+        return 0
+    }
+    if operands.len() > 2 {
+        return 1
+    }
+
+    // Choose the raw target.
+    let raw: str = ""
+    if operands.len() == 0 {
+        if home == "" {
+            return 1
+        }
+        raw = home
+    } else {
+        let op = operands[0].clone()
+        if op == "-" {
+            raw = if oldpwd == "" { pwd.clone() } else { oldpwd }
+        } else {
+            raw = op
+        }
+    }
+
+    // Build ordered candidates (CDPATH search, then local directory).
+    let candidates = Vec.new<str>()
+    if raw.starts_with("/") {
+        candidates.push(normalize_path(raw))
+    } else {
+        if cdpath != "" {
+            let entries = cdpath.split(":")
+            for entry in entries {
+                if entry == "" {
+                    candidates.push(join_path(pwd, raw))
+                } else if entry.starts_with("/") {
+                    candidates.push(join_path(entry, raw))
+                } else {
+                    let base = join_path(pwd, entry)
+                    candidates.push(join_path(base, raw))
+                }
+            }
+        }
+        // Current directory fallback.
+        candidates.push(join_path(pwd, raw))
+    }
+
+    let chosen = ""
+    let chosen_kind: u8 = 0
+    for cand in candidates {
+        let k = path_kind(cand)
+        if k == 2 {
+            chosen = cand.clone()
+            chosen_kind = k
+            break
+        }
+        if chosen_kind == 0 && k != 0 {
+            // Remember a non-directory existing candidate for error type.
+            chosen_kind = k
+        }
+    }
+    if chosen == "" {
+        return 1
+    }
+    let target_logical = normalize_path(chosen)
+    let target = if physical { physical_path(target_logical) } else { target_logical }
+    set_pwd_var(mut env, "OLDPWD", pwd)
+    set_pwd_var(mut env, "PWD", target)
+    0
+}
+
+
+// ===========================================================================
+// test / [ / [[ ]]
+// ===========================================================================
+
+/// Stat-like information used by the unary file predicates. It is a plain
+/// value so the predicate mapping can be unit-tested without a filesystem.
+@derive(Copy)
+pub struct FileInfo {
+    pub exists: bool
+    pub is_file: bool
+    pub is_dir: bool
+    pub is_link: bool
+    pub size: u64
+    /// Raw POSIX mode word; only the owner r/w/x bits are consulted.
+    pub mode: u16
+}
+
+fn owner_bit(mode: u16, bit: u16) -> bool {
+    (mode & bit) != 0
+}
+
+/// Evaluate a unary file/string predicate against an explicit [`FileInfo`].
+/// String predicates (`-n`, `-z`) are handled by the parser, not here.
+///
+/// Permission predicates use the owner r/w/x bits because the `Stat` record
+/// does not expose uid/gid and the parity corpus uses self-owned files. This
+/// matches zsh for files owned by the current user (the common case); group /
+/// other-only modes and root bypass are not modelled.
+pub fn file_unary(op: str, fi: FileInfo) -> bool {
+    if op == "-e" || op == "-a" {
+        return fi.exists
+    }
+    if op == "-f" {
+        return fi.exists && fi.is_file
+    }
+    if op == "-d" {
+        return fi.exists && fi.is_dir
+    }
+    if op == "-s" {
+        return fi.exists && fi.size > 0
+    }
+    if op == "-L" || op == "-h" {
+        return fi.is_link
+    }
+    if op == "-r" {
+        return fi.exists && owner_bit(fi.mode, 256)
+    }
+    if op == "-w" {
+        return fi.exists && owner_bit(fi.mode, 128)
+    }
+    if op == "-x" {
+        return fi.exists && owner_bit(fi.mode, 64)
+    }
+    false
+}
+
+/// Resolve a path to [`FileInfo`] through the host filesystem. Missing paths
+/// and permission errors collapse to an all-false record (matching `test`,
+/// where a failed stat simply makes the predicate false).
+pub fn fs_file_info(path: str) -> FileInfo needs { std.sys.Fs } {
+    let info = FileInfo {
+        exists: false,
+        is_file: false,
+        is_dir: false,
+        is_link: false,
+        size: 0,
+        mode: 0,
+    }
+    try {
+        let lst = std.sys.Fs.lstat(path)?
+        info.is_link = lst.kind is .Symlink
+    } catch {
+        _ => {}
+    }
+    try {
+        let st = std.sys.Fs.stat(path)?
+        info.exists = true
+        info.is_file = st.kind is .File
+        info.is_dir = st.kind is .Dir
+        info.size = st.len
+        info.mode = st.mode
+    } catch {
+        _ => {}
+    }
+    info
+}
+
+fn is_unary_op(op: str) -> bool {
+    op == "-n" || op == "-z" || op == "-e" || op == "-a" || op == "-f" ||
+        op == "-d" || op == "-r" || op == "-w" || op == "-x" || op == "-L" ||
+        op == "-h" || op == "-s" || op == "-t"
+}
+
+fn is_binary_op(op: str, double_bracket: bool) -> bool {
+    if op == "=" || op == "==" || op == "!=" {
+        return true
+    }
+    if op == "-eq" || op == "-ne" || op == "-lt" || op == "-le" ||
+        op == "-gt" || op == "-ge" {
+        return true
+    }
+    if double_bracket && (op == "<" || op == ">" || op == "=~") {
+        return true
+    }
+    false
+}
+
+fn eval_integer(left: str, op: str, right: str) -> bool fails { core.ParseError } {
+    if !is_all_decimal(left) || !is_all_decimal(right) {
+        fail core.ParseError {
+            message: "integer expression expected",
+            line: 0,
+        }
+    }
+    let a = parse_decimal(left)
+    let b = parse_decimal(right)
+    if op == "-eq" {
+        return a == b
+    }
+    if op == "-ne" {
+        return a != b
+    }
+    if op == "-lt" {
+        return a < b
+    }
+    if op == "-le" {
+        return a <= b
+    }
+    if op == "-gt" {
+        return a > b
+    }
+    a >= b
+}
+
+fn eval_binary(left: str, op: str, right: str, db: bool) -> bool fails { core.ParseError } {
+    if op == "=" || op == "==" {
+        if db {
+            return glob_match(right, left)
+        }
+        return left == right
+    }
+    if op == "!=" {
+        if db {
+            return !glob_match(right, left)
+        }
+        return left != right
+    }
+    if op == "=~" {
+        return regex_match_basic(right, left)
+    }
+    if op == "<" {
+        return left < right
+    }
+    if op == ">" {
+        return left > right
+    }
+    eval_integer(left, op, right)?
+}
+
+fn eval_unary(op: str, operand: str) -> bool needs { std.sys.Fs } {
+    if op == "-n" {
+        return operand.len() > 0
+    }
+    if op == "-z" {
+        return operand.len() == 0
+    }
+    // No isatty service is exposed; the non-interactive target always has
+    // redirected/non-terminal fds, so -t is false (matches captured oracle).
+    if op == "-t" {
+        return false
+    }
+    let fi = fs_file_info(operand)
+    file_unary(op, fi)
+}
+
+@derive(Copy)
+priv struct Eval {
+    value: bool
+    pos: u64
+}
+
+fn eval_primary(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+    let n = toks.len()
+    if pos >= n {
+        fail core.ParseError { message: "condition expected", line: 0 }
+    }
+    let tok = toks[pos].clone()
+    if tok == "(" {
+        let inner = eval_or(toks, pos + 1, db)?
+        if inner.pos >= n || toks[inner.pos] != ")" {
+            fail core.ParseError { message: "missing closing parenthesis", line: 0 }
+        }
+        return Eval { value: inner.value, pos: inner.pos + 1 }
+    }
+    if is_unary_op(tok) {
+        if pos + 1 >= n {
+            fail core.ParseError { message: "argument expected", line: 0 }
+        }
+        let operand = toks[pos + 1].clone()
+        let v = eval_unary(tok, operand)
+        return Eval { value: v, pos: pos + 2 }
+    }
+    if pos + 1 < n {
+        let op = toks[pos + 1].clone()
+        if is_binary_op(op, db) {
+            if pos + 2 >= n {
+                fail core.ParseError { message: "condition expected", line: 0 }
+            }
+            let right = toks[pos + 2].clone()
+            let v = eval_binary(tok, op, right, db)?
+            return Eval { value: v, pos: pos + 3 }
+        }
+    }
+    // Bare word primary: true iff non-empty.
+    Eval { value: tok.len() > 0, pos: pos + 1 }
+}
+
+fn eval_not(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+    if pos < toks.len() && toks[pos] == "!" {
+        let inner = eval_not(toks, pos + 1, db)?
+        return Eval { value: !inner.value, pos: inner.pos }
+    }
+    eval_primary(toks, pos, db)?
+}
+
+fn eval_and(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+    let first = eval_not(toks, pos, db)?
+    let value = first.value
+    let p = first.pos
+    let andop = if db { "&&" } else { "-a" }
+    while p < toks.len() && toks[p] == andop {
+        let rhs = eval_not(toks, p + 1, db)?
+        value = value && rhs.value
+        p = rhs.pos
+    }
+    Eval { value: value, pos: p }
+}
+
+fn eval_or(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+    let first = eval_and(toks, pos, db)?
+    let value = first.value
+    let p = first.pos
+    let orop = if db { "||" } else { "-o" }
+    while p < toks.len() && toks[p] == orop {
+        let rhs = eval_and(toks, p + 1, db)?
+        value = value || rhs.value
+        p = rhs.pos
+    }
+    Eval { value: value, pos: p }
+}
+
+/// Evaluate a zsh `test`/`[` expression given its inner tokens (no command
+/// name and no closing `]`; use [`eval_bracket`] to strip a trailing `]`).
+///
+/// Grammar (precedence low to high):
+///   or    := and (`-o` and)*
+///   and   := not (`-a` not)*
+///   not   := `!` not | primary
+///   primary := `(` or `)` | unary | binary | word
+/// with the POSIX zero/one-argument special cases handled by the caller.
+pub fn eval_test(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    let n = args.len()
+    if n == 0 {
+        return false
+    }
+    if n == 1 {
+        return args[0].len() > 0
+    }
+    let r = eval_or(args, 0, false)?
+    if r.pos != n {
+        fail core.ParseError { message: "too many arguments", line: 0 }
+    }
+    r.value
+}
+
+/// Like [`eval_test`] but tolerates a single trailing `]` from the `[` form.
+pub fn eval_bracket(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    let n = args.len()
+    if n > 0 && args[n - 1] == "]" {
+        let inner = args.slice(0, n - 1)
+        return eval_test(inner)?
+    }
+    eval_test(args)?
+}
+
+/// Evaluate the inner token list of a zsh `[[ ... ]]` conditional.
+///
+/// Differences from [`eval_test`]: `&&`/`||` combine terms (with `&&` binding
+/// tighter than `||`), `=`/`==`/`!=` right-hand sides are glob patterns,
+/// `=~` is a basic regular expression, and `<`/`>` are lexicographic compares.
+pub fn eval_cond(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    let n = args.len()
+    if n == 0 {
+        return false
+    }
+    let r = eval_or(args, 0, true)?
+    if r.pos != n {
+        fail core.ParseError { message: "syntax error in [[ ]]", line: 0 }
+    }
+    r.value
+}
+
+// ---- glob patterns ([[ == pattern ]]) ------------------------------------
+
+@derive(Copy)
+priv struct ClassRes {
+    matched: bool
+    next: u64
+}
+
+fn class_match(p: [u8], open: u64, ch: u8) -> ClassRes {
+    let n = p.len()
+    let i = open + 1
+    let neg = false
+    if i < n && (p[i] == 33 || p[i] == 94) {
+        neg = true
+        i += 1
+    }
+    let close = i
+    while close < n && p[close] != 93 {
+        close += 1
+    }
+    if close >= n {
+        // No closing bracket: treat the opening '[' as a literal.
+        return ClassRes { matched: ch == 91, next: open + 1 }
+    }
+    let ok = false
+    let j = i
+    while j < close {
+        let c = p[j]
+        if j + 2 < close && p[j + 1] == 45 {
+            if ch >= p[j] && ch <= p[j + 2] {
+                ok = true
+            }
+            j += 3
+        } else {
+            if c == ch {
+                ok = true
+            }
+            j += 1
+        }
+    }
+    ClassRes { matched: if neg { !ok } else { ok }, next: close + 1 }
+}
+
+fn glob_bytes(p: [u8], pi: u64, t: [u8], ti: u64) -> bool {
+    let pl = p.len()
+    let tl = t.len()
+    if pi == pl {
+        return ti == tl
+    }
+    let pc = p[pi]
+    if pc == 42 {
+        // '*': match any run (including empty).
+        let k = ti
+        while k <= tl {
+            if glob_bytes(p, pi + 1, t, k) {
+                return true
+            }
+            k += 1
+        }
+        return false
+    }
+    if ti >= tl {
+        return false
+    }
+    if pc == 63 {
+        // '?': exactly one byte.
+        return glob_bytes(p, pi + 1, t, ti + 1)
+    }
+    if pc == 91 {
+        let cr = class_match(p, pi, t[ti])
+        if !cr.matched {
+            return false
+        }
+        return glob_bytes(p, cr.next, t, ti + 1)
+    }
+    if pc == 92 {
+        // Backslash escapes the next pattern byte.
+        if pi + 1 < pl {
+            if p[pi + 1] != t[ti] {
+                return false
+            }
+            return glob_bytes(p, pi + 2, t, ti + 1)
+        }
+        if pc != t[ti] {
+            return false
+        }
+        return glob_bytes(p, pi + 1, t, ti + 1)
+    }
+    if pc != t[ti] {
+        return false
+    }
+    glob_bytes(p, pi + 1, t, ti + 1)
+}
+
+/// Match a zsh-style glob pattern (`*`, `?`, `[...]`, `\` escapes) against
+/// `text`. Operates on bytes; the parity corpus is ASCII.
+pub fn glob_match(pattern: str, text: str) -> bool {
+    let p = std.bytes.of_str(pattern)
+    let t = std.bytes.of_str(text)
+    glob_bytes(p.view_of(), 0, t.view_of(), 0)
+}
+
+// ---- basic regular expressions ([[ str =~ re ]]) -------------------------
+
+fn rx_atom_matches(re: [u8], ri: u64, atom_end: u64, t: [u8], ti: u64) -> bool {
+    if ti >= t.len() {
+        return false
+    }
+    let c = re[ri]
+    if c == 92 && ri + 1 < re.len() {
+        return re[ri + 1] == t[ti]
+    }
+    if c == 46 {
+        return true
+    }
+    if c == 91 {
+        return class_match(re, ri, t[ti]).matched
+    }
+    c == t[ti]
+}
+
+/// Index just past the atom that starts at `ri` (bracket class, escaped
+/// byte, or single byte).
+fn rx_atom_end(re: [u8], ri: u64) -> u64 {
+    let rl = re.len()
+    if re[ri] == 92 && ri + 1 < rl {
+        return ri + 2
+    }
+    if re[ri] == 91 {
+        let j = ri + 1
+        while j < rl && re[j] != 93 {
+            j += 1
+        }
+        if j < rl {
+            return j + 1
+        }
+        return ri + 1
+    }
+    ri + 1
+}
+
+/// Backtracking matcher for a small POSIX-ERE subset: concatenation, `.`,
+/// literals, `[...]` classes (ranges, leading `^` negation), `^`/`$` anchors,
+/// and `*`/`+`/`?` quantifiers. No groups, alternation, or bounded repeats.
+fn re_here(re: [u8], ri: u64, t: [u8], ti: u64) -> bool {
+    let rl = re.len()
+    if ri >= rl {
+        return true
+    }
+    let c = re[ri]
+    if c == 94 {
+        if ti != 0 {
+            return false
+        }
+        return re_here(re, ri + 1, t, ti)
+    }
+    if c == 36 {
+        return ti == t.len()
+    }
+    let atom_end = rx_atom_end(re, ri)
+    re_quant_tail(re, ri, atom_end, t, ti)
+}
+
+/// Determine quantifier after an atom and delegate to repetition search.
+fn re_quant_tail(re: [u8], ri: u64, atom_end: u64, t: [u8], ti: u64) -> bool {
+    let rl = re.len()
+    let qend = atom_end
+    let q: u8 = 0 // 0=one, 1=*, 2=+, 3=?
+    if atom_end < rl {
+        let qc = re[atom_end]
+        if qc == 42 {
+            q = 1
+            qend = atom_end + 1
+        } else if qc == 43 {
+            q = 2
+            qend = atom_end + 1
+        } else if qc == 63 {
+            q = 3
+            qend = atom_end + 1
+        }
+    }
+    re_quant(re, ri, atom_end, qend, q, t, ti)
+}
+
+/// Count consecutive atom matches from `ti`, then try repetition counts
+/// greedily against the remainder pattern.
+fn re_quant(re: [u8], ri: u64, atom_end: u64, qend: u64, q: u8, t: [u8], ti: u64) -> bool {
+    let tl = t.len()
+    let m: u64 = 0
+    while ti + m < tl && rx_atom_matches(re, ri, atom_end, t, ti + m) {
+        m += 1
+    }
+    if q == 0 {
+        if m < 1 {
+            return false
+        }
+        return re_here(re, qend, t, ti + 1)
+    }
+    if q == 2 && m < 1 {
+        return false
+    }
+    let min: u64 = if q == 2 {
+        1
+    } else {
+        0
+    }
+    let max: u64 = if q == 3 {
+        if m >= 1 { 1 } else { 0 }
+    } else {
+        m
+    }
+    // Greedy: try the most repetitions first, then back off.
+    let k = max
+    while k >= min {
+        if re_here(re, qend, t, ti + k) {
+            return true
+        }
+        if k == 0 {
+            break
+        }
+        k -= 1
+    }
+    false
+}
+
+/// Basic regex search: the pattern may match anywhere unless anchored.
+pub fn regex_match_basic(pattern: str, text: str) -> bool {
+    let re = std.bytes.of_str(pattern)
+    let t = std.bytes.of_str(text)
+    let s: u64 = 0
+    while s <= t.len() {
+        if re_here(re.view_of(), 0, t.view_of(), s) {
+            return true
+        }
+        s += 1
+    }
+    false
+}
+

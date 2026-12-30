@@ -1,0 +1,651 @@
+/// Unit tests for exec::builtins_extra. Expected literals were captured from
+/// system zsh 5.9.3 via the oracle harness in /tmp/ai-agent/zshblood-extra.
+namespace exec
+
+test "print_basic_words" {
+    assert format_print(["hello"]) == "hello\n"
+    assert format_print(["hello", "world"]) == "hello world\n"
+    assert format_print([]) == "\n"
+    assert format_print([""]) == "\n"
+    assert format_print(["", ""]) == " \n"
+    assert format_print(["a b", "c d"]) == "a b c d\n"
+}
+
+test "print_n_flag" {
+    assert format_print(["-n", "hello"]) == "hello"
+    assert format_print(["-n"]) == ""
+    assert format_print(["-n", "a", "b"]) == "a b"
+    assert format_print(["-n", "a\\nb"]) == "a\nb"
+}
+
+test "print_common_escapes" {
+    assert format_print(["a\\nb"]) == "a\nb\n"
+    assert format_print(["a\\tb"]) == "a\tb\n"
+    assert format_print(["a\\rb"]) == "a\rb\n"
+    assert format_print(["a\\\\b"]) == "a\\b\n"
+    assert format_print(["a\\qb"]) == "aqb\n"
+    assert format_print(["abc\\"]) == "abc\\\n"
+    // \c suppresses the rest and the trailing newline.
+    assert format_print(["ab\\ccd"]) == "ab"
+    assert format_print(["ab\\c"]) == "ab"
+}
+
+test "print_control_escape_bytes" {
+    let p = builtin_print_args(["a\\ab\\eb\\fb\\vb"])
+    // a BEL b ESC b FF b VT b, then newline
+    assert p.bytes[1] == 7
+    assert p.bytes[3] == 27
+    assert p.bytes[5] == 12
+    assert p.bytes[7] == 11
+    assert p.bytes[p.bytes.len() - 1] == 10
+}
+
+test "print_numeric_escapes" {
+    assert format_print(["\\101"]) == "A\n"
+    assert format_print(["\\101\\102\\103"]) == "ABC\n"
+    assert format_print(["\\x41"]) == "A\n"
+    assert format_print(["\\x41\\x42"]) == "AB\n"
+    // Print octal is \NNN (up to 3 digits): \010 -> 8, then literal '1'.
+    let p = builtin_print_args(["\\0101"])
+    assert p.bytes[0] == 8
+    assert p.bytes[1] == 49
+    // \000 is NUL plus the normal trailing newline.
+    let z = builtin_print_args(["\\000"])
+    assert z.bytes.len() == 2
+    assert z.bytes[0] == 0
+    assert z.bytes[1] == 10
+}
+
+test "print_raw_r_flag" {
+    assert format_print(["-r", "a\\nb"]) == "a\\nb\n"
+    assert format_print(["-r", "a\\nb", "c\\td"]) == "a\\nb c\\td\n"
+    assert format_print(["-rn", "a\\nb"]) == "a\\nb"
+    assert format_print(["-nr", "a\\nb"]) == "a\\nb"
+    assert format_print(["-r", "-n", "x\\ny"]) == "x\\ny"
+}
+
+test "print_R_bsd_echo_mode" {
+    assert format_print(["-R", "a\\nb"]) == "a\\nb\n"
+    assert format_print(["-R", "-e", "a\\nb"]) == "a\nb\n"
+    assert format_print(["-R", "-n", "hello"]) == "hello"
+    assert format_print(["-R", "--", "-n"]) == "-- -n\n"
+    assert format_print(["-R", "-z", "x"]) == "-z x\n"
+}
+
+test "print_l_and_N_separators" {
+    assert format_print(["-l", "a", "b", "c"]) == "a\nb\nc\n"
+    assert format_print(["-l", "a"]) == "a\n"
+    assert format_print(["-l"]) == "\n"
+    let p = builtin_print_args(["-N", "a", "b"])
+    assert p.bytes == std.bytes.of_str("a\0b\0")
+    let q = builtin_print_args(["-N", "a"])
+    assert q.bytes == std.bytes.of_str("a\0")
+}
+
+test "print_dashdash_and_single_dash" {
+    assert format_print(["--", "-n"]) == "-n\n"
+    assert format_print(["--", "a\\nb"]) == "a\nb\n"
+    assert format_print(["-"]) == "\n"
+    assert format_print(["-", "-n"]) == "-n\n"
+    assert format_print(["--", "--"]) == "--\n"
+}
+
+test "print_u_fd_target" {
+    let p = builtin_print_args(["-u2", "toerr"])
+    assert p.fd == 2
+    assert p.text == "toerr\n"
+    let q = builtin_print_args(["-u", "2", "toerr2"])
+    assert q.fd == 2
+    assert q.text == "toerr2\n"
+    let r = builtin_print_args(["-u1", "toout"])
+    assert r.fd == 1
+    assert r.text == "toout\n"
+}
+
+test "print_f_basic_conversions" {
+    assert format_print(["-f", "%s", "hi"]) == "hi"
+    assert format_print(["-f", "%s\\n", "hi"]) == "hi\n"
+    assert format_print(["-f", "%s %d\\n", "x", "5"]) == "x 5\n"
+    assert format_print(["-f", "%x\\n", "255"]) == "ff\n"
+    assert format_print(["-f", "%X\\n", "255"]) == "FF\n"
+    assert format_print(["-f", "100%% done\\n"]) == "100% done\n"
+    assert format_print(["-f", "[%s]", "a", "b", "c"]) == "[a][b][c]"
+    assert format_print(["-f", "<%s><%d>\\n"]) == "<><0>\n"
+    assert format_print(["-f", "%d\\n", "abc"]) == "0\n"
+    assert format_print(["-f", "", "a", "b"]) == ""
+}
+
+test "print_f_b_and_width" {
+    assert format_print(["-f", "%b\\n", "a\\tb"]) == "a\tb\n"
+    assert format_print(["-f", "%b", "x\\cy"]) == "x"
+    assert format_print(["-f", "[%5s][%03d]\\n", "ab", "7"]) == "[   ab][007]\n"
+}
+
+test "print_f_reuse_and_r" {
+    // -r suppresses format reuse: only the first argument group is consumed.
+    assert format_print(["-r", "-f", "[%s]", "a", "b"]) == "[a]"
+    assert format_print(["-n", "-f", "%s", "z"]) == "z"
+}
+
+test "print_bad_option_is_status_one" {
+    let p = builtin_print_args(["-Z", "x"])
+    assert p.status == 1
+    assert p.text == ""
+    assert p.err == "bad option: -Z"
+}
+
+test "echo_basic_and_escapes" {
+    assert format_echo(["hello"]) == "hello\n"
+    assert format_echo(["hello", "world"]) == "hello world\n"
+    assert format_echo([]) == "\n"
+    assert format_echo(["a\\nb"]) == "a\nb\n"
+    assert format_echo(["a\\tb"]) == "a\tb\n"
+    assert format_echo(["ab\\ccd"]) == "ab"
+    // Echo octal is the \0NNN marker form.
+    assert format_echo(["\\0101"]) == "A\n"
+    assert format_echo(["\\x42"]) == "B\n"
+}
+
+test "echo_flags" {
+    assert format_echo(["-E", "a\\nb"]) == "a\\nb\n"
+    assert format_echo(["-e", "a\\nb"]) == "a\nb\n"
+    assert format_echo(["-n", "hello"]) == "hello"
+    assert format_echo(["-nE", "a\\nb"]) == "a\\nb"
+    assert format_echo(["-En", "a\\nb"]) == "a\\nb"
+}
+
+test "echo_dash_rules_and_option_stop" {
+    // zsh echo: `--` is printed literally and does not end options; a single
+    // `-` does end option processing and is not printed.
+    assert format_echo(["--", "hi"]) == "-- hi\n"
+    assert format_echo(["--", "-n"]) == "-- -n\n"
+    assert format_echo(["-"]) == "\n"
+    assert format_echo(["-", "-n"]) == "-n\n"
+    assert format_echo(["-n", "-x"]) == "-x"
+    assert format_echo(["hello", "-n"]) == "hello -n\n"
+    assert format_echo(["hello", "-E", "a\\nb"]) == "hello -E a\nb\n"
+    // Unknown option clusters are printed literally (echo never errors).
+    assert format_echo(["-Z", "x"]) == "-Z x\n"
+}
+
+// ---------------------------------------------------------------------------
+// glob / regex / file predicates
+// ---------------------------------------------------------------------------
+
+test "glob_basic_patterns" {
+    assert glob_match("foo*", "foobar")
+    assert !glob_match("bar*", "foobar")
+    assert glob_match("f?o", "foo")
+    assert !glob_match("f?o", "fooo")
+    assert glob_match("[ax]bc", "abc")
+    assert glob_match("[ax]bc", "xbc")
+    assert !glob_match("[ax]bc", "zbc")
+    assert glob_match("a*ef", "abcdef")
+    assert glob_match("*", "")
+    assert !glob_match("?", "")
+    assert glob_match("a\\*b", "a*b")
+    assert glob_match("[!a]", "b")
+    assert !glob_match("[!a]", "a")
+    assert glob_match("[a-z]", "m")
+    assert !glob_match("[a-z]", "M")
+}
+
+test "regex_basic_subset" {
+    assert regex_match_basic("^a", "abc")
+    assert regex_match_basic("b", "abc")
+    assert !regex_match_basic("^b", "abc")
+    assert regex_match_basic("[0-9]+", "abc123")
+    assert regex_match_basic("^[0-9]+$", "123")
+    assert !regex_match_basic("^[0-9]+$", "12a")
+    assert regex_match_basic("ell", "hello")
+    assert regex_match_basic("a.c", "abc")
+    assert !regex_match_basic("a.c", "ac")
+}
+
+test "file_unary_predicate_mapping" {
+    let f = FileInfo { exists: true, is_file: true, is_dir: false, is_link: false, size: 5, mode: 420 }
+    assert file_unary("-e", f)
+    assert file_unary("-f", f)
+    assert !file_unary("-d", f)
+    assert file_unary("-s", f)
+    assert file_unary("-r", f)
+    assert file_unary("-w", f)
+    assert !file_unary("-x", f)
+    let d = FileInfo { exists: true, is_file: false, is_dir: true, is_link: false, size: 4096, mode: 493 }
+    assert file_unary("-d", d)
+    assert file_unary("-x", d)
+    let l = FileInfo { exists: false, is_file: false, is_dir: false, is_link: true, size: 0, mode: 511 }
+    assert file_unary("-L", l)
+    assert file_unary("-h", l)
+    assert !file_unary("-e", l)
+    let empty = FileInfo { exists: true, is_file: true, is_dir: false, is_link: false, size: 0, mode: 420 }
+    assert !file_unary("-s", empty)
+    let noperm = FileInfo { exists: true, is_file: true, is_dir: false, is_link: false, size: 1, mode: 0 }
+    assert !file_unary("-r", noperm)
+    assert !file_unary("-w", noperm)
+    assert !file_unary("-x", noperm)
+}
+
+// Status helpers: 0 true, 1 false, 2 parse/usage error (matches zsh test).
+fn tstatus(args: Vec<str>) -> i32 needs { std.sys.Fs } {
+    let v = eval_test(args) catch { core.ParseError { .. } => { return 2 } }
+    if v { 0 } else { 1 }
+}
+fn bstatus(args: Vec<str>) -> i32 needs { std.sys.Fs } {
+    let v = eval_bracket(args) catch { core.ParseError { .. } => { return 2 } }
+    if v { 0 } else { 1 }
+}
+fn cstatus(args: Vec<str>) -> i32 needs { std.sys.Fs } {
+    let v = eval_cond(args) catch { core.ParseError { .. } => { return 2 } }
+    if v { 0 } else { 1 }
+}
+
+test "test_zero_and_one_arg_rules" {
+    provide { std.sys.Fs.Empty } {
+        assert tstatus([]) == 1
+        assert tstatus(["foo"]) == 0
+        assert tstatus([""]) == 1
+        // A single operator-looking token is just a non-empty string.
+        assert tstatus(["-z"]) == 0
+        assert tstatus(["-f"]) == 0
+        assert tstatus(["!"]) == 0
+    }
+}
+
+test "test_string_and_integer_primaries" {
+    provide { std.sys.Fs.Empty } {
+        assert tstatus(["-n", "abc"]) == 0
+        assert tstatus(["-n", ""]) == 1
+        assert tstatus(["-z", ""]) == 0
+        assert tstatus(["-z", "abc"]) == 1
+        assert tstatus(["a", "=", "a"]) == 0
+        assert tstatus(["a", "=", "b"]) == 1
+        assert tstatus(["a", "==", "a"]) == 0
+        assert tstatus(["a", "!=", "b"]) == 0
+        assert tstatus(["a", "!=", "a"]) == 1
+        // < and > are [[ ]]-only; test rejects them with status 2.
+        assert tstatus(["a", "<", "b"]) == 2
+        assert tstatus(["b", ">", "a"]) == 2
+        assert tstatus(["1", "-eq", "1"]) == 0
+        assert tstatus(["1", "-eq", "2"]) == 1
+        assert tstatus(["1", "-ne", "2"]) == 0
+        assert tstatus(["1", "-lt", "2"]) == 0
+        assert tstatus(["2", "-lt", "1"]) == 1
+        assert tstatus(["2", "-le", "2"]) == 0
+        assert tstatus(["3", "-le", "2"]) == 1
+        assert tstatus(["3", "-gt", "2"]) == 0
+        assert tstatus(["2", "-ge", "2"]) == 0
+        assert tstatus(["1", "-ge", "2"]) == 1
+        assert tstatus(["-5", "-lt", "-2"]) == 0
+        assert tstatus(["007", "-eq", "7"]) == 0
+        assert tstatus(["010", "-eq", "10"]) == 0
+        assert tstatus(["010", "-eq", "8"]) == 1
+        assert tstatus(["abc", "-eq", "1"]) == 2
+        assert tstatus(["1+1", "-eq", "2"]) == 2
+    }
+}
+
+test "test_logical_parens_and_precedence" {
+    provide { std.sys.Fs.Empty } {
+        assert tstatus(["!", "-n", "x"]) == 1
+        assert tstatus(["!", "-z", "x"]) == 0
+        assert tstatus(["!", "!", "-n", "x"]) == 0
+        assert tstatus(["-n", "a", "-a", "-n", "b"]) == 0
+        assert tstatus(["-n", "a", "-a", "-z", "b"]) == 1
+        assert tstatus(["-z", "a", "-a", "-n", "b"]) == 1
+        assert tstatus(["-n", "a", "-o", "-n", ""]) == 0
+        assert tstatus(["-z", "a", "-o", "-n", "b"]) == 0
+        assert tstatus(["-z", "a", "-o", "-z", "b"]) == 1
+        // -a binds tighter than -o: T or (F and F) = T.
+        assert tstatus(["-n", "a", "-o", "-n", "", "-a", "-z", "b"]) == 0
+        assert tstatus(["(", "-n", "a", ")"]) == 0
+        assert tstatus(["(", "-n", "", "-o", "-n", "a", ")", "-a", "-n", "b"]) == 0
+        assert tstatus(["(", "(", "-n", "a", ")", ")"]) == 0
+        assert tstatus(["!", "(", "-z", "a", ")"]) == 0
+        // ! binds to the following primary, not the whole -a chain.
+        assert tstatus(["!", "-n", "x", "-a", "-z", "y"]) == 1
+    }
+}
+
+test "test_usage_errors_are_status_two" {
+    provide { std.sys.Fs.Empty } {
+        assert tstatus(["a", "="]) == 2
+        assert tstatus(["=", "a"]) == 2
+        assert tstatus(["1", "-eq"]) == 2
+        assert tstatus(["1", "-bogus", "2"]) == 2
+        assert tstatus(["a", "b", "c", "d"]) == 2
+        assert tstatus(["(", "-n", "a"]) == 2
+        assert tstatus(["-n", "a", ")"]) == 2
+    }
+}
+
+test "test_bracket_form_strips_close" {
+    provide { std.sys.Fs.Empty } {
+        assert bstatus(["-n", "abc", "]"]) == 0
+        assert bstatus(["a", "=", "a", "]"]) == 0
+        assert bstatus(["1", "-lt", "2", "]"]) == 0
+        assert bstatus(["-n", "a", "-a", "-n", "b", "]"]) == 0
+        assert bstatus(["(", "-n", "a", ")", "]"]) == 0
+        // No trailing bracket also accepted.
+        assert bstatus(["-n", "x"]) == 0
+    }
+}
+
+test "cond_double_bracket_primaries" {
+    provide { std.sys.Fs.Empty } {
+        assert cstatus(["-n", "abc"]) == 0
+        assert cstatus(["-z", ""]) == 0
+        assert cstatus(["abc", "==", "abc"]) == 0
+        assert cstatus(["abc", "=", "abc"]) == 0
+        assert cstatus(["abc", "!=", "xyz"]) == 0
+        assert cstatus(["abc", "!=", "abc"]) == 1
+        assert cstatus(["foobar", "==", "foo*"]) == 0
+        assert cstatus(["foobar", "==", "bar*"]) == 1
+        assert cstatus(["foo", "==", "f?o"]) == 0
+        assert cstatus(["abc", "==", "[ax]bc"]) == 0
+        assert cstatus(["zbc", "==", "[ax]bc"]) == 1
+        assert cstatus(["abcdef", "==", "a*ef"]) == 0
+        assert cstatus(["foobar", "!=", "baz*"]) == 0
+        assert cstatus(["abc", "=~", "^a"]) == 0
+        assert cstatus(["abc", "=~", "b"]) == 0
+        assert cstatus(["abc", "=~", "^b"]) == 1
+        assert cstatus(["abc123", "=~", "[0-9]+"]) == 0
+        assert cstatus(["a", "<", "b"]) == 0
+        assert cstatus(["b", ">", "a"]) == 0
+        assert cstatus(["a", "<", "a"]) == 1
+    }
+}
+
+test "cond_logical_precedence_and_parens" {
+    provide { std.sys.Fs.Empty } {
+        assert cstatus(["-n", "a", "&&", "-n", "b"]) == 0
+        assert cstatus(["-n", "a", "&&", "-z", "b"]) == 1
+        assert cstatus(["-z", "a", "||", "-n", "b"]) == 0
+        assert cstatus(["-z", "a", "||", "-z", "b"]) == 1
+        assert cstatus(["-n", "", "||", "-n", "a", "&&", "-n", "b"]) == 0
+        // && binds tighter than || (C-style precedence inside [[ ]]).
+        assert cstatus(["-n", "", "||", "-n", "a", "&&", "-z", "a"]) == 1
+        assert cstatus(["-n", "a", "||", "-n", "a", "&&", "-z", "a"]) == 0
+        assert cstatus(["(", "-n", "a", ")", "&&", "-n", "b"]) == 0
+        assert cstatus(["!", "-z", "abc"]) == 0
+        assert cstatus(["!", "-n", "a", "&&", "-z", "a"]) == 1
+        assert cstatus(["!", "(", "-n", "a", "&&", "-z", "a", ")"]) == 0
+        // Missing path is false, so its negation is true even on empty Fs.
+        assert cstatus(["!", "-e", "nope"]) == 0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// typeset / export / readonly / local / unset / set / shift
+// ---------------------------------------------------------------------------
+
+fn var_exported(env: core.Env, name: str) -> bool {
+    match env.vars.lookup(name) {
+        .None => false,
+        .Some(v) => match v {
+            .Scalar { exported, .. } => exported,
+            .Array { exported, .. } => exported,
+            .Assoc { exported, .. } => exported,
+        },
+    }
+}
+
+fn var_readonly(env: core.Env, name: str) -> bool {
+    match env.vars.lookup(name) {
+        .None => false,
+        .Some(v) => match v {
+            .Scalar { readonly, .. } => readonly,
+            .Array { readonly, .. } => readonly,
+            .Assoc { readonly, .. } => readonly,
+        },
+    }
+}
+
+fn var_kind(env: core.Env, name: str) -> u8 {
+    match env.vars.lookup(name) {
+        .None => 0,
+        .Some(v) => match v {
+            .Scalar { .. } => 1,
+            .Array { .. } => 2,
+            .Assoc { .. } => 3,
+        },
+    }
+}
+
+test "typeset_assigns_scalars" {
+    let env = core.Env.new()
+    assert apply_typeset(mut env, ["FOO=bar"]) == 0
+    assert env.get_scalar("FOO") == .Some("bar")
+    assert apply_typeset(mut env, ["A=1", "B=two", "C=x y"]) == 0
+    assert env.get_scalar("A") == .Some("1")
+    assert env.get_scalar("B") == .Some("two")
+    assert env.get_scalar("C") == .Some("x y")
+    assert apply_typeset(mut env, ["--", "DD=v"]) == 0
+    assert env.get_scalar("DD") == .Some("v")
+}
+
+test "typeset_flags_and_kinds" {
+    let env = core.Env.new()
+    assert apply_typeset(mut env, ["-x", "EXP=yes"]) == 0
+    assert env.get_scalar("EXP") == .Some("yes")
+    assert var_exported(env, "EXP")
+    assert !var_readonly(env, "EXP")
+    assert apply_typeset(mut env, ["-r", "RO=fixed"]) == 0
+    assert var_readonly(env, "RO")
+    assert apply_typeset(mut env, ["-xr", "XR=v"]) == 0
+    assert var_exported(env, "XR")
+    assert var_readonly(env, "XR")
+    assert apply_typeset(mut env, ["-a", "ARR"]) == 0
+    assert var_kind(env, "ARR") == 2
+    assert apply_typeset(mut env, ["-A", "ASSOC"]) == 0
+    assert var_kind(env, "ASSOC") == 3
+    assert apply_typeset(mut env, ["PLAIN"]) == 0
+    assert env.get_scalar("PLAIN") == .Some("")
+}
+
+test "typeset_append_and_invalid_name" {
+    let env = core.Env.new()
+    assert apply_typeset(mut env, ["GREET=hello"]) == 0
+    assert apply_typeset(mut env, ["GREET+=world"]) == 0
+    assert env.get_scalar("GREET") == .Some("helloworld")
+    assert apply_typeset(mut env, ["NEW+=tail"]) == 0
+    assert env.get_scalar("NEW") == .Some("tail")
+    let env2 = core.Env.new()
+    assert apply_typeset(mut env2, ["1BAD=x"]) == 1
+    assert env2.get_scalar("1BAD") == .None
+}
+
+test "readonly_blocks_value_change" {
+    let env = core.Env.new()
+    assert apply_readonly(mut env, ["RO=fixed"]) == 0
+    assert var_readonly(env, "RO")
+    assert apply_typeset(mut env, ["RO=new"]) == 1
+    assert env.get_scalar("RO") == .Some("fixed")
+    assert apply_unset(mut env, ["RO"]) == 1
+    assert env.get_scalar("RO") == .Some("fixed")
+}
+
+test "export_and_local" {
+    let env = core.Env.new()
+    assert apply_export(mut env, ["EXP=yes"]) == 0
+    assert var_exported(env, "EXP")
+    assert apply_typeset(mut env, ["EXIST=hi"]) == 0
+    assert apply_export(mut env, ["EXIST"]) == 0
+    assert var_exported(env, "EXIST")
+    assert apply_export(mut env, ["-r", "RE=x"]) == 0
+    assert var_exported(env, "RE")
+    assert var_readonly(env, "RE")
+    let env2 = core.Env.new()
+    assert apply_local(mut env2, ["LV=v"]) == 0
+    assert env2.get_scalar("LV") == .Some("v")
+    assert apply_local(mut env2, ["-x", "LX=v"]) == 0
+    assert var_exported(env2, "LX")
+}
+
+test "unset_removes_variables" {
+    let env = core.Env.new()
+    assert apply_typeset(mut env, ["U=bye", "UA=1", "UB=2"]) == 0
+    assert apply_unset(mut env, ["U"]) == 0
+    assert env.get_scalar("U") == .None
+    assert apply_unset(mut env, ["UA", "UB"]) == 0
+    assert env.get_scalar("UA") == .None
+    assert env.get_scalar("UB") == .None
+    // Unsetting a missing name is still success.
+    assert apply_unset(mut env, ["NEVER_SET_XYZ"]) == 0
+}
+
+test "set_positionals_and_options" {
+    let env = core.Env.new()
+    assert apply_set(mut env, ["--", "a", "b", "c"]) == 0
+    assert env.positional.len() == 3
+    assert env.positional[0] == "a"
+    assert env.positional[2] == "c"
+    assert apply_set(mut env, ["x", "y"]) == 0
+    assert env.positional.len() == 2
+    assert env.positional[0] == "x"
+    // Lone `-` clears positionals.
+    assert apply_set(mut env, ["-"]) == 0
+    assert env.positional.len() == 0
+    // Options alone must not clobber existing positionals.
+    assert apply_set(mut env, ["--", "keep"]) == 0
+    assert apply_set(mut env, ["-e"]) == 0
+    assert env.positional.len() == 1
+    assert env.positional[0] == "keep"
+    assert env.options.lookup("errexit") == .Some(true)
+    assert apply_set(mut env, ["+e"]) == 0
+    assert env.options.lookup("errexit") == .Some(false)
+    assert apply_set(mut env, ["-u"]) == 0
+    assert env.options.lookup("nounset") == .Some(true)
+    assert apply_set(mut env, ["-o", "nounset"]) == 0
+    assert env.options.lookup("nounset") == .Some(true)
+}
+
+test "shift_positionals" {
+    let env = core.Env.new()
+    assert apply_set(mut env, ["--", "a", "b", "c"]) == 0
+    assert apply_shift(mut env, []) == 0
+    assert env.positional.len() == 2
+    assert env.positional[0] == "b"
+    let env2 = core.Env.new()
+    assert apply_set(mut env2, ["--", "a", "b", "c", "d"]) == 0
+    assert apply_shift(mut env2, ["2"]) == 0
+    assert env2.positional.len() == 2
+    assert env2.positional[0] == "c"
+    let env3 = core.Env.new()
+    assert apply_set(mut env3, ["--", "a", "b"]) == 0
+    assert apply_shift(mut env3, ["9"]) == 1
+    assert env3.positional.len() == 2
+    assert apply_shift(mut env3, ["0"]) == 0
+    assert env3.positional.len() == 2
+    // Non-numeric argument is an array name, not a count: positionals stay.
+    assert apply_shift(mut env3, ["abc"]) == 0
+    assert env3.positional.len() == 2
+}
+
+// ---------------------------------------------------------------------------
+// cd / pwd
+// ---------------------------------------------------------------------------
+
+test "normalize_path_lexical" {
+    assert normalize_path("/W/a/b/..") == "/W/a"
+    assert normalize_path("/W/a/b/../c") == "/W/a/c"
+    assert normalize_path("/W/./x") == "/W/x"
+    assert normalize_path("/W/a//b") == "/W/a/b"
+    assert normalize_path("a/b/..") == "a"
+    assert normalize_path("/") == "/"
+}
+
+test "pwd_string_reads_env" {
+    let env = core.Env.new()
+    assert pwd_string(env) == "/"
+    env.set_scalar("PWD", "/tmp/x")
+    assert pwd_string(env) == "/tmp/x"
+}
+
+test "cd_relative_home_dash_dotdot_cdpath" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work/proj")?
+        std.sys.Fs.make_dir_all("/home")?
+        std.sys.Fs.make_dir_all("/old")?
+        std.sys.Fs.make_dir_all("/other")?
+        std.sys.Fs.make_dir_all("/a/b")?
+        std.sys.Fs.make_dir_all("/cdroot/target")?
+        std.sys.Fs.make_dir_all("/work")?
+
+        let env = core.Env.new()
+        env.set_scalar("PWD", "/work")
+        assert builtin_cd(mut env, ["proj"]) == 0
+        assert env.get_scalar("PWD") == .Some("/work/proj")
+        assert env.get_scalar("OLDPWD") == .Some("/work")
+
+        assert builtin_cd(mut env, ["missing"]) == 1
+        assert env.get_scalar("PWD") == .Some("/work/proj")
+
+        let envh = core.Env.new()
+        envh.set_scalar("PWD", "/work")
+        envh.set_scalar("HOME", "/home")
+        assert builtin_cd(mut envh, []) == 0
+        assert envh.get_scalar("PWD") == .Some("/home")
+        assert envh.get_scalar("OLDPWD") == .Some("/work")
+
+        let envd = core.Env.new()
+        envd.set_scalar("PWD", "/old")
+        envd.set_scalar("OLDPWD", "/other")
+        assert builtin_cd(mut envd, ["-"]) == 0
+        assert envd.get_scalar("PWD") == .Some("/other")
+        assert envd.get_scalar("OLDPWD") == .Some("/old")
+
+        let envu = core.Env.new()
+        envu.set_scalar("PWD", "/a/b")
+        assert builtin_cd(mut envu, [".."]) == 0
+        assert envu.get_scalar("PWD") == .Some("/a")
+        assert envu.get_scalar("OLDPWD") == .Some("/a/b")
+
+        let envc = core.Env.new()
+        envc.set_scalar("PWD", "/work")
+        envc.set_scalar("CDPATH", "/cdroot")
+        assert builtin_cd(mut envc, ["target"]) == 0
+        assert envc.get_scalar("PWD") == .Some("/cdroot/target")
+    }
+}
+
+test "cd_file_error_and_two_arg_substitution" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/afile", b"x")?
+        std.sys.Fs.make_dir_all("/aaa")?
+        std.sys.Fs.make_dir_all("/bbb")?
+
+        let env = core.Env.new()
+        env.set_scalar("PWD", "/")
+        assert builtin_cd(mut env, ["afile"]) == 1
+        assert env.get_scalar("PWD") == .Some("/")
+
+        let env2 = core.Env.new()
+        env2.set_scalar("PWD", "/aaa")
+        assert builtin_cd(mut env2, ["aaa", "bbb"]) == 0
+        assert env2.get_scalar("PWD") == .Some("/bbb")
+
+        let env3 = core.Env.new()
+        env3.set_scalar("PWD", "/aaa")
+        // old substring absent from PWD -> zsh "string not in pwd" status 1.
+        assert builtin_cd(mut env3, ["zzz", "bbb"]) == 1
+        assert env3.get_scalar("PWD") == .Some("/aaa")
+    }
+}
+
+test "eval_test_file_predicates_against_memfs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/afile", b"hi")?
+        std.sys.Fs.make_dir_all("/adir")?
+        assert tstatus(["-e", "/afile"]) == 0
+        assert tstatus(["-f", "/afile"]) == 0
+        assert tstatus(["-s", "/afile"]) == 0
+        assert tstatus(["-d", "/adir"]) == 0
+        assert tstatus(["-f", "/adir"]) == 1
+        assert tstatus(["-e", "/missing"]) == 1
+        assert tstatus(["-L", "/afile"]) == 1
+    }
+}
+
+
+
