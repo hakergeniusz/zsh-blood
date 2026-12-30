@@ -183,7 +183,17 @@ fn clone_env(env: core.Env) -> core.Env {
     }
     let pos: Vec<str> = Vec.new<str>()
     for p in env.positional { pos.push(p.clone()) }
-    core.Env { vars, positional: pos, argv0: env.argv0.clone(), status: env.status, options: opts, functions: funcs }
+    core.Env {
+        vars,
+        positional: pos,
+        argv0: env.argv0.clone(),
+        status: env.status,
+        options: opts,
+        functions: funcs,
+        pid: env.pid,
+        last_bg_pid: env.last_bg_pid,
+        cwd: env.cwd.clone(),
+    }
 }
 
 fn clone_var(v: core.Variable) -> core.Variable {
