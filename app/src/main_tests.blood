@@ -1,0 +1,203 @@
+/// Focused unit tests for the CLI grammar in `main.blood`.
+///
+/// These exercise only the pure `parse_cli` helper and status conversion, so
+/// they need no host services. End-to-end process behaviour (file reads,
+/// stdin, exit codes) is checked separately by building the binary.
+namespace app
+
+test "version flags select version mode" {
+    assert parse_cli(["--version"]).mode == CliMode.Version
+    assert parse_cli(["-version"]).mode == CliMode.Version
+    assert parse_cli(["-f", "--version"]).mode == CliMode.Version
+    assert parse_cli(["-f", "-version"]).mode == CliMode.Version
+}
+
+test "help flags select help mode" {
+    assert parse_cli(["--help"]).mode == CliMode.Help
+    assert parse_cli(["-help"]).mode == CliMode.Help
+}
+
+test "empty arguments read stdin with default shell name" {
+    let inv = parse_cli([])
+    assert inv.mode == CliMode.Stdin
+    assert inv.name == "zsh"
+    assert inv.positional.len() == 0
+}
+
+test "bare -f still reads stdin" {
+    let inv = parse_cli(["-f"])
+    assert inv.mode == CliMode.Stdin
+    assert inv.name == "zsh"
+    assert inv.positional.len() == 0
+}
+
+test "no-rcs long flag is accepted" {
+    let inv = parse_cli(["--no-rcs"])
+    assert inv.mode == CliMode.Stdin
+}
+
+test "-c command only defaults name to zsh" {
+    let inv = parse_cli(["-c", "echo hi"])
+    assert inv.mode == CliMode.Command
+    assert inv.command == "echo hi"
+    assert inv.name == "zsh"
+    assert inv.positional.len() == 0
+}
+
+test "-c preserves dollar text and explicit name and positionals" {
+    let inv = parse_cli(["-c", r"echo $1", "myname", "a", "b"])
+    assert inv.mode == CliMode.Command
+    assert inv.command == r"echo $1"
+    assert inv.name == "myname"
+    assert inv.positional.len() == 2
+    assert inv.positional[0] == "a"
+    assert inv.positional[1] == "b"
+}
+
+test "-c treats the next token as name even when it looks like --" {
+    let inv = parse_cli(["-c", "echo $0", "--", "-x"])
+    assert inv.mode == CliMode.Command
+    assert inv.name == "--"
+    assert inv.positional.len() == 1
+    assert inv.positional[0] == "-x"
+}
+
+test "-c consumes a flag-looking command string verbatim" {
+    let inv = parse_cli(["-c", "-n"])
+    assert inv.mode == CliMode.Command
+    assert inv.command == "-n"
+}
+
+test "arguments after the command name are all positional" {
+    let inv = parse_cli(["-c", "true", "nm", "--version", "-f", "x"])
+    assert inv.name == "nm"
+    assert inv.positional.len() == 3
+    assert inv.positional[0] == "--version"
+    assert inv.positional[1] == "-f"
+    assert inv.positional[2] == "x"
+}
+
+test "script path becomes argv0 and rest are positional" {
+    let inv = parse_cli(["script.zsh", "p", "q"])
+    assert inv.mode == CliMode.Script
+    assert inv.script == "script.zsh"
+    assert inv.name == "script.zsh"
+    assert inv.positional.len() == 2
+    assert inv.positional[0] == "p"
+    assert inv.positional[1] == "q"
+}
+
+test "-f before script is skipped" {
+    let inv = parse_cli(["-f", "s.sh", "p"])
+    assert inv.mode == CliMode.Script
+    assert inv.script == "s.sh"
+    assert inv.name == "s.sh"
+    assert inv.positional.len() == 1
+    assert inv.positional[0] == "p"
+}
+
+test "long no-rcs before script is skipped" {
+    let inv = parse_cli(["--no-rcs", "s.sh"])
+    assert inv.mode == CliMode.Script
+    assert inv.script == "s.sh"
+}
+
+test "double dash ends option processing before script" {
+    let inv = parse_cli(["--", "s.sh", "p"])
+    assert inv.mode == CliMode.Script
+    assert inv.script == "s.sh"
+    assert inv.positional.len() == 1
+    assert inv.positional[0] == "p"
+}
+
+test "double dash alone reads stdin" {
+    assert parse_cli(["--"]).mode == CliMode.Stdin
+}
+
+test "double dash forces a dash-prefixed script path" {
+    let inv = parse_cli(["--", "-weird"])
+    assert inv.mode == CliMode.Script
+    assert inv.script == "-weird"
+}
+
+test "flags after the script are positional arguments" {
+    let inv = parse_cli(["s.sh", "-f", "--x"])
+    assert inv.mode == CliMode.Script
+    assert inv.positional.len() == 2
+    assert inv.positional[0] == "-f"
+    assert inv.positional[1] == "--x"
+}
+
+test "dash marker reads stdin and keeps following args positional" {
+    let inv = parse_cli(["-", "a", "b"])
+    assert inv.mode == CliMode.Stdin
+    assert inv.name == "zsh"
+    assert inv.positional.len() == 2
+    assert inv.positional[0] == "a"
+    assert inv.positional[1] == "b"
+}
+
+test "-s reads stdin and keeps all operands positional" {
+    let inv = parse_cli(["-s", "a", "b"])
+    assert inv.mode == CliMode.Stdin
+    assert inv.positional.len() == 2
+    assert inv.positional[0] == "a"
+    assert inv.positional[1] == "b"
+}
+
+test "-s with double dash keeps flag-looking positional" {
+    let inv = parse_cli(["-s", "--", "-x"])
+    assert inv.mode == CliMode.Stdin
+    assert inv.positional.len() == 1
+    assert inv.positional[0] == "-x"
+}
+
+test "combined -fc cluster supplies the command" {
+    let inv = parse_cli(["-fc", "echo combined"])
+    assert inv.mode == CliMode.Command
+    assert inv.command == "echo combined"
+    assert inv.name == "zsh"
+}
+
+test "combined -cf cluster supplies command and name" {
+    let inv = parse_cli(["-cf", "echo cf", "nm"])
+    assert inv.mode == CliMode.Command
+    assert inv.command == "echo cf"
+    assert inv.name == "nm"
+}
+
+test "unknown long option is a usage error with code 1" {
+    let inv = parse_cli(["--bogus"])
+    assert inv.mode == CliMode.UsageError
+    assert inv.exit_code == 1
+    assert inv.message.contains("bogus")
+}
+
+test "unknown short option is a usage error naming the letter" {
+    let inv = parse_cli(["-Q"])
+    assert inv.mode == CliMode.UsageError
+    assert inv.exit_code == 1
+    assert inv.message.contains("Q")
+}
+
+test "missing command string after -c is a usage error" {
+    let inv = parse_cli(["-c"])
+    assert inv.mode == CliMode.UsageError
+    assert inv.exit_code == 1
+    assert inv.message.contains("-c")
+}
+
+test "missing command after -f -c is still diagnosed" {
+    let inv = parse_cli(["-f", "-c"])
+    assert inv.mode == CliMode.UsageError
+    assert inv.message.contains("-c")
+}
+
+test "normalize_status keeps ordinary and low-byte values" {
+    assert normalize_status(0) == 0
+    assert normalize_status(7) == 7
+    assert normalize_status(255) == 255
+    assert normalize_status(256) == 0
+    assert normalize_status(257) == 1
+    assert normalize_status(-1) == 255
+}

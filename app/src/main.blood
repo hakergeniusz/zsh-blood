@@ -1,23 +1,322 @@
 /// Command-line entry point for zsh-blood.
+///
+/// Non-interactive invocation shapes, modelled on observed zsh 5.9.3
+/// behaviour (see PLAN.md phase 1 and tools/oracle.py):
+///
+///   zsh-blood [-f|--no-rcs] [-s] [-c CMD [NAME [ARG ...]]]
+///   zsh-blood [-f|--no-rcs] [--] SCRIPT [ARG ...]
+///   zsh-blood [-f|--no-rcs] - [ARG ...]
+///
+/// With no `-c` and no script file, commands are read from stdin. The first
+/// argument Blood hands to `main` is the first user argument (the runtime
+/// already removes the program name), so `args[0]` is e.g. `-c`.
 namespace app
 
 const VERSION: str = "zsh-blood 0.1.0"
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+const USAGE: str = "Usage: zsh-blood [options] [-c CMD [NAME [ARG ...]]] [SCRIPT [ARG ...]]\n  -c CMD              execute CMD; NAME becomes $0 (default: zsh)\n  -f, --no-rcs        accept no-rcs (no startup files are loaded in v0.1)\n  -s                  read commands from stdin; remaining args are positional\n  --                  end option processing; the next argument is the script\n  -                   read commands from stdin\n  --version,-version  print the version and exit\n  --help,-help        print this help and exit\n"
+
+/// Which input source the command line selected.
+@derive(Copy, Eq)
+pub enum CliMode {
+    Version
+    Help
+    UsageError
+    Command
+    Script
+    Stdin
+}
+
+/// Parsed command line.
+///
+/// `name` is the value assigned to `core.Env.argv0` (shell `$0`);
+/// `positional` are shell `$1..$N`. `command` carries the `-c` string and
+/// `script` the script path. `message`/`exit_code` describe a usage error.
+pub struct CliInvocation {
+    pub mode: CliMode
+    pub command: str
+    pub script: str
+    pub name: str
+    pub positional: Vec<str>
+    pub message: str
+    pub exit_code: u8
+}
+
+/// Build a version request.
+pub fn cli_version() -> CliInvocation {
+    CliInvocation {
+        mode: CliMode.Version,
+        command: "",
+        script: "",
+        name: "zsh",
+        positional: [],
+        message: "",
+        exit_code: 0,
+    }
+}
+
+/// Build a help request.
+pub fn cli_help() -> CliInvocation {
+    CliInvocation {
+        mode: CliMode.Help,
+        command: "",
+        script: "",
+        name: "zsh",
+        positional: [],
+        message: "",
+        exit_code: 0,
+    }
+}
+
+/// Build a usage-error request. zsh 5.9.3 exits 1 for bad options and a
+/// missing `-c` string; `code` keeps that decision in one place.
+pub fn cli_usage(message: str, code: u8) -> CliInvocation {
+    CliInvocation {
+        mode: CliMode.UsageError,
+        command: "",
+        script: "",
+        name: "zsh",
+        positional: [],
+        message: message.clone(),
+        exit_code: code,
+    }
+}
+
+/// Build a `-c CMD` request. `name` is the explicit `$0` or the default `zsh`.
+pub fn cli_command(command: str, name: str, positional: Vec<str>) -> CliInvocation {
+    CliInvocation {
+        mode: CliMode.Command,
+        command: command.clone(),
+        script: "",
+        name: name.clone(),
+        positional: positional.clone(),
+        message: "",
+        exit_code: 0,
+    }
+}
+
+/// Build a script-file request. The script path is also `$0`, exactly as
+/// zsh reports it (relative or absolute as supplied by the caller).
+pub fn cli_script(script: str, positional: Vec<str>) -> CliInvocation {
+    CliInvocation {
+        mode: CliMode.Script,
+        command: "",
+        script: script.clone(),
+        name: script.clone(),
+        positional: positional.clone(),
+        message: "",
+        exit_code: 0,
+    }
+}
+
+/// Build a stdin request. `$0` stays the shell name (`zsh`), matching zsh
+/// reading commands from a pipe or from `-s`.
+pub fn cli_stdin(positional: Vec<str>) -> CliInvocation {
+    CliInvocation {
+        mode: CliMode.Stdin,
+        command: "",
+        script: "",
+        name: "zsh",
+        positional: positional.clone(),
+        message: "",
+        exit_code: 0,
+    }
+}
+
+/// Clone `args[start..]` into a fresh positional-parameter vector. An
+/// out-of-range `start` simply yields an empty vector.
+pub fn collect_from(args: Vec<str>, start: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let j = start
+    while j < args.len() {
+        out.push(args[j].clone())
+        j += 1
+    }
+    out
+}
+
+/// Parse the user-supplied arguments (program name already removed by the
+/// Blood runtime). This is a pure function so the CLI grammar can be unit
+/// tested without a host or filesystem.
+///
+/// Option processing stops at the first script operand; everything after it
+/// is a positional argument, including tokens that look like flags. Once
+/// `-c CMD` is seen, the next token is `$0` and every remaining token is a
+/// positional parameter, with no further option parsing.
+pub fn parse_cli(args: Vec<str>) -> CliInvocation {
+    let i = 0
+    let force_stdin = false
+    let options_done = false
+    while i < args.len() {
+        let tok = args[i].clone()
+
+        // After `--` every token is an operand (script or, with `-s`, `$1..`).
+        if options_done {
+            if force_stdin {
+                return cli_stdin(collect_from(args, i))
+            }
+            return cli_script(args[i].clone(), collect_from(args, i + 1))
+        }
+
+        if tok == "--" {
+            options_done = true
+            i += 1
+        } else if tok == "-" {
+            // Task-defined convention: `-` as the script means stdin.
+            // Remaining tokens are this script's arguments. (Observed zsh
+            // 5.9.3 instead treats a lone `-` much like `--`; documented in
+            // the handoff report.)
+            return cli_stdin(collect_from(args, i + 1))
+        } else if tok.starts_with("--") {
+            if tok == "--no-rcs" {
+                i += 1
+            } else if tok == "--version" {
+                return cli_version()
+            } else if tok == "--help" {
+                return cli_help()
+            } else {
+                let bad = tok.replace("--", "")
+                return cli_usage("no such option: $bad", 1)
+            }
+        } else if tok == "-version" {
+            // Our own identity alias; real zsh rejects `-version` as a short
+            // cluster, but the sprint contract requires it here.
+            return cli_version()
+        } else if tok == "-help" {
+            return cli_help()
+        } else if tok.starts_with("-") && tok.len() > 1 {
+            // Short-option cluster, e.g. `-f`, `-fc`, `-cf`. `c` consumes the
+            // following argv token as the command string.
+            let c_seen = false
+            for ch in tok.chars() {
+                if ch != '-' {
+                    if ch == 's' {
+                        force_stdin = true
+                    } else if ch == 'c' {
+                        c_seen = true
+                    } else if ch != 'f' {
+                        return cli_usage("no such option: $tok", 1)
+                    }
+                }
+            }
+            if c_seen {
+                if i + 1 >= args.len() {
+                    return cli_usage("string expected after -c", 1)
+                }
+                let command = args[i + 1].clone()
+                let has_name = i + 2 < args.len()
+                let name = if has_name { args[i + 2].clone() } else { "zsh" }
+                let pos_start = if has_name { i + 3 } else { i + 2 }
+                return cli_command(command, name, collect_from(args, pos_start))
+            }
+            i += 1
+        } else {
+            // First non-option operand: the script, unless `-s` forced stdin.
+            if force_stdin {
+                return cli_stdin(collect_from(args, i))
+            }
+            return cli_script(args[i].clone(), collect_from(args, i + 1))
+        }
+    }
+
+    // No `-c` and no script operand: read commands from stdin.
+    cli_stdin([])
+}
+
+/// Convert an engine status to a process exit code. Blood's integer
+/// narrowing keeps the low bits, matching shell wait-status semantics for
+/// ordinary 0..255 statuses and wrapping out-of-range values.
+pub fn normalize_status(code: i32) -> u8 {
+    code.to_u8()
+}
+
+/// Write text to stdout, returning a best-effort exit code. A broken stdout
+/// is reported as 1 rather than panicking.
+pub fn write_stdout(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) catch { _ => return 1 }
+    0
+}
+
+/// Parse and execute one complete source string with the prepared `$0` and
+/// positional parameters.
+///
+/// The worktree's exec package currently exposes the stub
+/// `exec.run_script(env, script) -> i32`. The parallel exec branch also keeps
+/// this exact wrapper (and adds `run_script_state`); if integration renames
+/// or replaces it, this single call site is the one to update.
+pub fn execute_source(src: str, invocation: CliInvocation) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let script = syntax.parse(src) catch { e => {
+        std.sys.Stdio.eprintln("zsh-blood: ${e.message}")
+        return 1
+    } }
+
+    let env = core.Env.new()
+    env.argv0 = invocation.name.clone()
+    env.positional = invocation.positional.clone()
+
+    let status = exec.run_script(env, script)
+    normalize_status(status)
+}
+
+/// Process entry point. The returned `u8` is the process exit status.
+pub fn main() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
     let args = std.os.args()
-    if args.len() > 0 && (args[0] == "--version" || args[0] == "-version") {
-        std.sys.Stdio.write_out("$VERSION\n") catch { _ => return 1 }
-        return 0
+    let invocation = parse_cli(args)
+
+    if invocation.mode == CliMode.Version {
+        return write_stdout("$VERSION\n")
     }
-    if args.len() > 1 && args[0] == "-c" {
-        let src = args[1]
-        let script = syntax.parse(src) catch { e => {
-            std.sys.Stdio.eprintln("zsh-blood: ${e.message}")
+    if invocation.mode == CliMode.Help {
+        return write_stdout(USAGE)
+    }
+    if invocation.mode == CliMode.UsageError {
+        std.sys.Stdio.eprintln("zsh-blood: ${invocation.message}")
+        return invocation.exit_code
+    }
+
+    if invocation.mode == CliMode.Command {
+        let src = invocation.command.clone()
+        return execute_source(src, invocation)
+    }
+
+    if invocation.mode == CliMode.Script {
+        let path = invocation.script.clone()
+        let src = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("zsh-blood: can't open input file: $path")
+                return 127
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("zsh-blood: can't read $path: invalid UTF-8")
+                return 1
+            }
+        }
+        return execute_source(src, invocation)
+    }
+
+    // CliMode.Stdin: avoid blocking on an interactive terminal. v0.1 is
+    // non-interactive; automated callers always redirect stdin.
+    if std.sys.Stdio.is_tty(0) {
+        std.sys.Stdio.eprintln("zsh-blood: no command or script and stdin is a terminal")
+        std.sys.Stdio.eprintln("zsh-blood: this build is non-interactive; pass -c CMD or a script file")
+        return 1
+    }
+
+    let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch {
+        _ => {
+            std.sys.Stdio.eprintln("zsh-blood: failed to read stdin")
             return 1
-        } }
-        let env = core.Env.new()
-        return exec.run_script(env, script).to_u8()
+        }
     }
-    std.sys.Stdio.eprintln("zsh-blood: execution not implemented yet")
-    2
+    let src = bytes.to_str() catch {
+        _ => {
+            std.sys.Stdio.eprintln("zsh-blood: stdin is not valid UTF-8")
+            return 1
+        }
+    }
+    execute_source(src, invocation)
 }
