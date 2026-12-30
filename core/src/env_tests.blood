@@ -1,0 +1,420 @@
+/// Unit tests for the core shell-state helpers in `env.blood`.
+/// These run under `blood test core` and stay in namespace `core` so they can
+/// exercise both the public API and the private option resolver.
+namespace core
+
+/// Extract the scalar payload of a parameter result.
+priv fn as_scalar(p: Option<ParamValue>) -> Option<str> {
+    match p {
+        .Some(ParamValue.Scalar(value)) => .Some(value.clone()),
+        _ => .None,
+    }
+}
+
+/// Extract the array payload of a parameter result.
+priv fn as_words(p: Option<ParamValue>) -> Option<Vec<str>> {
+    match p {
+        .Some(ParamValue.Array(values)) => .Some(values.clone()),
+        _ => .None,
+    }
+}
+
+test "Env.new seeds zsh IFS and stable zero state" {
+    let env = Env.new()
+    assert env.argv0 == "zsh-blood"
+    assert env.status == 0
+    assert env.pid == 0
+    assert env.last_bg_pid == 0
+    assert env.get_cwd() == "."
+    assert env.positional.len() == 0
+    assert env.functions.len() == 0
+    // Measured zsh 5.9.3 default: space, tab, newline, trailing NUL.
+    assert env.get_scalar("IFS") == .Some(" \t\n\0")
+    assert env.ifs_value() == " \t\n\0"
+    assert env.ifs_first() == " "
+    assert !env.is_exported("IFS")
+    assert !env.is_readonly("IFS")
+    // Options map only stores overrides; defaults come from the table.
+    assert env.options.len() == 0
+}
+
+test "legacy get_scalar/set_scalar round trip and raw flag reset" {
+    let env = Env.new()
+    assert env.get_scalar("x").is_none()
+    env.set_scalar("x", "hello")
+    assert env.get_scalar("x") == .Some("hello")
+    env.set_scalar("x", "world")
+    assert env.get_scalar("x") == .Some("world")
+    // The raw setter keeps its original behaviour: it does not preserve export.
+    env.import_var("P", "1")
+    assert env.is_exported("P")
+    env.set_scalar("P", "2")
+    assert env.get_scalar("P") == .Some("2")
+    assert !env.is_exported("P")
+}
+
+test "assign_scalar preserves export and enforces readonly" {
+    let env = Env.new()
+    assert env.assign_scalar("a", "1").is_ok()
+    assert env.get_scalar("a") == .Some("1")
+    // Exported variables stay exported across ordinary assignment.
+    env.import_var("X", "1")
+    assert env.assign_scalar("X", "2").is_ok()
+    assert env.get_scalar("X") == .Some("2")
+    assert env.is_exported("X")
+    assert env.export_env().contains("X=2")
+    // Readonly assignment is rejected without changing the value.
+    env.set_scalar("RO", "secret")
+    env.mark_readonly("RO")
+    assert env.is_readonly("RO")
+    let result = env.assign_scalar("RO", "new")
+    assert result.is_err()
+    assert env.get_scalar("RO") == .Some("secret")
+    match result {
+        .Err(EnvError.ReadonlyVariable { name }) => assert name == "RO",
+        _ => assert false,
+    }
+}
+
+test "unset_variable removes, is idempotent, and refuses readonly" {
+    let env = Env.new()
+    env.set_scalar("v", "1")
+    assert env.unset_variable("v").is_ok()
+    assert env.get_scalar("v").is_none()
+    // zsh `unset missing` returns 0.
+    assert env.unset_variable("never_set").is_ok()
+    env.set_scalar("ro", "q")
+    env.mark_readonly("ro")
+    assert env.unset_variable("ro").is_err()
+    assert env.get_scalar("ro") == .Some("q")
+}
+
+test "array get/set/assign and readonly" {
+    let env = Env.new()
+    assert env.get_array("arr").is_none()
+    env.set_array("arr", ["one", "two"])
+    assert env.get_scalar("arr").is_none()
+    let first = env.get_array("arr") ?? Vec.new<str>()
+    assert first.len() == 2
+    assert first[0] == "one"
+    assert first[1] == "two"
+    assert env.assign_array("arr", ["only"]).is_ok()
+    let second = env.get_array("arr") ?? Vec.new<str>()
+    assert second.len() == 1
+    assert second[0] == "only"
+    env.mark_readonly("arr")
+    assert env.assign_array("arr", ["x"]).is_err()
+    let kept = env.get_array("arr") ?? Vec.new<str>()
+    assert kept.len() == 1
+}
+
+test "assoc get/set/assign and readonly" {
+    let env = Env.new()
+    assert env.get_assoc("m").is_none()
+    let initial = Map.new<str, str>()
+    initial.insert("foo", "bar")
+    initial.insert("one", "1")
+    env.set_assoc("m", initial)
+    assert env.get_scalar("m").is_none()
+    let got = env.get_assoc("m") ?? Map.new<str, str>()
+    assert got.len() == 2
+    assert got.lookup("foo") == .Some("bar")
+    assert got.lookup("one") == .Some("1")
+    env.mark_readonly("m")
+    let replacement = Map.new<str, str>()
+    replacement.insert("a", "b")
+    assert env.assign_assoc("m", replacement).is_err()
+    let kept = env.get_assoc("m") ?? Map.new<str, str>()
+    assert kept.len() == 2
+}
+
+test "export_env emits exported scalars only in insertion order" {
+    let env = Env.new()
+    // IFS exists but is not exported.
+    assert env.export_env().len() == 0
+    env.import_var("PATH", "/usr/bin:/bin")
+    env.import_var("HOME", "/home/t")
+    let envp = env.export_env()
+    assert envp.len() == 2
+    assert envp[0] == "PATH=/usr/bin:/bin"
+    assert envp[1] == "HOME=/home/t"
+    // Toggling export changes the environment.
+    env.set_scalar("FOO", "bar")
+    assert env.export_env().len() == 2
+    assert env.set_exported("FOO", true).is_ok()
+    assert env.export_env().contains("FOO=bar")
+    assert env.set_exported("FOO", false).is_ok()
+    assert env.export_env().len() == 2
+    // Exporting a missing name creates an empty exported scalar.
+    assert env.set_exported("EMPTY", true).is_ok()
+    assert env.export_env().contains("EMPTY=")
+}
+
+test "export_env skips exported arrays like zsh environ" {
+    let env = Env.new()
+    assert env.assign_array("arr", ["a", "b"]).is_ok()
+    assert env.set_exported("arr", true).is_ok()
+    assert env.is_exported("arr")
+    // zsh keeps the array attribute out of the actual environ.
+    assert env.export_env().len() == 0
+}
+
+test "import_environment marks pairs exported" {
+    let env = Env.new()
+    env.import_environment([("A", "1"), ("B", "two")])
+    let envp = env.export_env()
+    assert envp.len() == 2
+    assert envp.contains("A=1")
+    assert envp.contains("B=two")
+}
+
+test "variable_names reports insertion order with IFS first" {
+    let env = Env.new()
+    env.set_scalar("z", "1")
+    env.set_scalar("a", "2")
+    let names = env.variable_names()
+    assert names.len() == 3
+    assert names[0] == "IFS"
+    assert names[1] == "z"
+    assert names[2] == "a"
+}
+
+test "special scalar parameters status hash pid bang zero" {
+    let env = Env.new()
+    assert as_scalar(env.get_param("?")) == .Some("0")
+    assert as_scalar(env.get_param("#")) == .Some("0")
+    assert as_scalar(env.get_param("$")) == .Some("0")
+    assert as_scalar(env.get_param("!")) == .Some("0")
+    assert as_scalar(env.get_param("0")) == .Some("zsh-blood")
+    env.set_status(9)
+    env.set_pid(4242)
+    env.set_last_bg_pid(77)
+    env.set_argv0("script.zsh")
+    assert as_scalar(env.get_param("?")) == .Some("9")
+    assert as_scalar(env.get_param("$")) == .Some("4242")
+    assert as_scalar(env.get_param("!")) == .Some("77")
+    assert as_scalar(env.get_param("0")) == .Some("script.zsh")
+}
+
+test "numeric positional parameters including multi digit" {
+    let env = Env.new()
+    env.set_positional(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"])
+    assert as_scalar(env.get_param("#")) == .Some("11")
+    assert as_scalar(env.get_param("1")) == .Some("a")
+    assert as_scalar(env.get_param("3")) == .Some("c")
+    assert as_scalar(env.get_param("9")) == .Some("i")
+    assert as_scalar(env.get_param("10")) == .Some("j")
+    assert as_scalar(env.get_param("11")) == .Some("k")
+    assert as_scalar(env.get_param("12")) == .None
+    assert as_scalar(env.get_param("01")) == .Some("a")
+    // Non-numeric unknown names are ordinary variable lookups.
+    assert as_scalar(env.get_param("1x")) == .None
+    assert as_scalar(env.get_param("missing")) == .None
+}
+
+test "at and star project positional words" {
+    let env = Env.new()
+    env.set_positional(["a", "b", "c"])
+    let at = as_words(env.get_param("@")) ?? Vec.new<str>()
+    assert at.len() == 3
+    assert at[0] == "a"
+    assert at[2] == "c"
+    let star = as_words(env.get_param("*")) ?? Vec.new<str>()
+    assert star.len() == 3
+    assert star[1] == "b"
+    // Empty positional list still yields an empty array, not unset.
+    let fresh = Env.new()
+    let empty_at = as_words(fresh.get_param("@")) ?? Vec.new<str>()
+    assert empty_at.len() == 0
+}
+
+test "shift removes leading parameters and validates count" {
+    let env = Env.new()
+    env.set_positional(["a", "b", "c", "d"])
+    assert env.shift(0).is_ok()
+    assert env.positional.len() == 4
+    assert env.shift(2).is_ok()
+    assert env.positional.len() == 2
+    assert as_scalar(env.get_param("1")) == .Some("c")
+    assert as_scalar(env.get_param("2")) == .Some("d")
+    // Shifting exactly the count empties the list.
+    assert env.shift(2).is_ok()
+    assert env.positional.len() == 0
+    // Over-shift fails and leaves state untouched.
+    env.set_positional(["only"])
+    let bad = env.shift(5)
+    assert bad.is_err()
+    assert env.positional.len() == 1
+    assert as_scalar(env.get_param("1")) == .Some("only")
+    match bad {
+        .Err(EnvError.ShiftOutOfRange { count, available }) => {
+            assert count == 5
+            assert available == 1
+        }
+        _ => assert false,
+    }
+    // Shift on an empty list with the default count fails too.
+    let empty = Env.new()
+    assert empty.shift(1).is_err()
+}
+
+test "star joining follows IFS first character" {
+    let env = Env.new()
+    env.set_positional(["a", "b", "c"])
+    assert env.joined_positional() == "a b c"
+    assert env.assign_scalar("IFS", ":").is_ok()
+    assert env.ifs_first() == ":"
+    assert env.joined_positional() == "a:b:c"
+    // Empty IFS joins with no separator.
+    assert env.assign_scalar("IFS", "").is_ok()
+    assert env.ifs_first() == ""
+    assert env.joined_positional() == "abc"
+    // Unset IFS falls back to the zsh default separator.
+    assert env.unset_variable("IFS").is_ok()
+    assert env.ifs_value() == DEFAULT_IFS
+    assert env.joined_positional() == "a b c"
+}
+
+test "param_words and param_scalar projections" {
+    let env = Env.new()
+    env.set_positional(["x", "y"])
+    assert env.param_scalar("1") == .Some("x")
+    assert env.param_scalar("#") == .Some("2")
+    assert env.param_scalar("missing").is_none()
+    let words = env.param_words("@") ?? Vec.new<str>()
+    assert words.len() == 2
+    // A scalar variable becomes a one-word list.
+    env.set_scalar("s", "v")
+    let one = env.param_words("s") ?? Vec.new<str>()
+    assert one.len() == 1
+    assert one[0] == "v"
+    // An array variable projects all of its elements.
+    env.set_array("arr", ["p", "q"])
+    let arr_words = env.param_words("arr") ?? Vec.new<str>()
+    assert arr_words.len() == 2
+    // Scalar coercion of an array joins with IFS.
+    assert env.param_scalar("arr") == .Some("p q")
+}
+
+test "option defaults match measured zsh 5.9.3" {
+    let env = Env.new()
+    assert env.option_enabled("GLOB")
+    assert env.option_enabled("NOMATCH")
+    assert !env.option_enabled("SH_WORD_SPLIT")
+    assert !env.option_enabled("RC_QUOTES")
+    assert !env.option_enabled("EXTENDED_GLOB")
+    assert !env.option_enabled("NULL_GLOB")
+    assert !env.option_enabled("IGNORE_BRACES")
+    let names = known_option_names()
+    assert names.len() == 7
+    assert names.contains("SH_WORD_SPLIT")
+    assert names.contains("IGNORE_BRACES")
+}
+
+test "option name normalization case underscore hyphen" {
+    assert normalize_option_key("Sh-Word_Split") == "SHWORDSPLIT"
+    assert normalize_option_key("shwordsplit") == "SHWORDSPLIT"
+    assert normalize_option_key("NO_GLOB") == "NOGLOB"
+    assert canonical_option("sh-word-split") == .Some("SH_WORD_SPLIT")
+    assert canonical_option("RCQUOTES") == .Some("RC_QUOTES")
+    assert canonical_option("extended_glob") == .Some("EXTENDED_GLOB")
+    assert canonical_option("ignore-braces") == .Some("IGNORE_BRACES")
+    assert canonical_option("totally_bogus").is_none()
+}
+
+test "set_option and unset_option normalize and apply" {
+    let env = Env.new()
+    assert env.set_option("shwordsplit").is_ok()
+    assert env.option_enabled("SH_WORD_SPLIT")
+    assert env.option_enabled("sh_word_split")
+    assert env.option_enabled("Sh-Word-Split")
+    assert env.unset_option("SH-WORD-SPLIT").is_ok()
+    assert !env.option_enabled("SH_WORD_SPLIT")
+    assert env.set_option("rc_quotes").is_ok()
+    assert env.option_enabled("RCQUOTES")
+    assert env.set_option("extendedglob").is_ok()
+    assert env.option_enabled("EXTENDED_GLOB")
+    assert env.set_option("null_glob").is_ok()
+    assert env.option_enabled("NULL_GLOB")
+    assert env.set_option("ignore-braces").is_ok()
+    assert env.option_enabled("IGNORE_BRACES")
+}
+
+test "NO_ option negation including NOMATCH prefix ambiguity" {
+    let env = Env.new()
+    // NO_GLOB turns GLOB off; querying the negated spelling reads true.
+    assert env.set_option("NO_GLOB").is_ok()
+    assert !env.option_enabled("GLOB")
+    assert env.option_enabled("NO_GLOB")
+    // unsetopt NO_GLOB restores the underlying option (measured zsh).
+    assert env.unset_option("NO_GLOB").is_ok()
+    assert env.option_enabled("GLOB")
+    // NOMATCH itself starts with NO but must match positively first.
+    assert env.option_enabled("NOMATCH")
+    assert env.set_option("NO_NOMATCH").is_ok()
+    assert !env.option_enabled("NOMATCH")
+    assert env.option_enabled("NO_NOMATCH")
+    assert env.set_option("NOMATCH").is_ok()
+    assert env.option_enabled("NOMATCH")
+    // Unknown options are false to queries but strict errors to set/unset.
+    assert !env.option_enabled("BOGUS_OPTION")
+    let bad_set = env.set_option("BOGUS_OPTION")
+    assert bad_set.is_err()
+    match bad_set {
+        .Err(EnvError.UnknownOption { name }) => assert name == "BOGUS_OPTION",
+        _ => assert false,
+    }
+    assert env.unset_option("NO_BOGUS").is_err()
+}
+
+test "function map define lookup names remove" {
+    let env = Env.new()
+    assert env.function_names().len() == 0
+    assert env.lookup_function("f").is_none()
+    env.define_function("f", Command.Noop)
+    assert env.lookup_function("f").is_some()
+    let names = env.function_names()
+    assert names.len() == 1
+    assert names[0] == "f"
+    env.define_function("g", Command.Noop)
+    assert env.function_names().len() == 2
+    let removed = env.remove_function("f")
+    assert removed.is_some()
+    assert env.lookup_function("f").is_none()
+    assert env.remove_function("f").is_none()
+    assert env.function_names().len() == 1
+}
+
+test "cwd tracking" {
+    let env = Env.new()
+    assert env.get_cwd() == "."
+    env.set_cwd("/home/t/work")
+    assert env.get_cwd() == "/home/t/work"
+    assert env.cwd == "/home/t/work"
+}
+
+test "EnvError messages match zsh wording" {
+    let env = Env.new()
+    env.set_scalar("RO", "v")
+    env.mark_readonly("RO")
+    match env.assign_scalar("RO", "x") {
+        .Err(err) => {
+            let msg = err.message()
+            assert msg.contains("read-only variable")
+            assert msg.contains("RO")
+        }
+        .Ok(_) => assert false,
+    }
+    match env.shift(99) {
+        .Err(err) => assert err.message() == "shift count must be <= $#",
+        .Ok(_) => assert false,
+    }
+    match env.set_option("NOPE") {
+        .Err(err) => {
+            let msg = err.message()
+            assert msg.contains("no such option")
+            assert msg.contains("NOPE")
+        }
+        .Ok(_) => assert false,
+    }
+}
