@@ -226,7 +226,7 @@ fn trim_prefix(s: str, pref: str) -> str {
 }
 
 
-fn glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
+fn trim_glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
     if pi >= pat.len() { return ti >= text.len() }
     let pc = pat.byte(pi)
     if pc == 42 {
@@ -237,14 +237,14 @@ fn glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
         }
         let nt = ti
         loop {
-            if glob_match(pat, np, text, nt) { return true }
+            if trim_glob_match(pat, np, text, nt) { return true }
             if nt >= text.len() { break }
             nt += 1
         }
         false
     } else if ti < text.len() {
         if pc == 63 || pc == text.byte(ti) {
-            glob_match(pat, pi + 1, text, ti + 1)
+            trim_glob_match(pat, pi + 1, text, ti + 1)
         } else {
             false
         }
@@ -259,7 +259,7 @@ fn apply_trim(s: str, op: str, pat: str) -> str {
         loop {
             if end > s.len() { break }
             let candidate = slice_str(s, 0, end)
-            if glob_match(pat, 0, candidate, 0) {
+            if trim_glob_match(pat, 0, candidate, 0) {
                 return slice_str(s, end, s.len())
             }
             if end == s.len() { break }
@@ -273,7 +273,7 @@ fn apply_trim(s: str, op: str, pat: str) -> str {
         loop {
             if end > s.len() { break }
             let candidate = slice_str(s, 0, end)
-            if glob_match(pat, 0, candidate, 0) { best = .Some(end) }
+            if trim_glob_match(pat, 0, candidate, 0) { best = .Some(end) }
             if end == s.len() { break }
             end += 1
         }
@@ -289,7 +289,7 @@ fn apply_trim(s: str, op: str, pat: str) -> str {
         loop {
             if start > s.len() { break }
             let candidate = slice_str(s, start, s.len())
-            if glob_match(pat, 0, candidate, 0) { best = .Some(start) }
+            if trim_glob_match(pat, 0, candidate, 0) { best = .Some(start) }
             if start == s.len() { break }
             start += 1
         }
@@ -304,7 +304,7 @@ fn apply_trim(s: str, op: str, pat: str) -> str {
         loop {
             if start > s.len() { break }
             let candidate = slice_str(s, start, s.len())
-            if glob_match(pat, 0, candidate, 0) {
+            if trim_glob_match(pat, 0, candidate, 0) {
                 return slice_str(s, 0, start)
             }
             if start == s.len() { break }
