@@ -260,3 +260,40 @@ python3 tools/oracle.py --shell out/zsh-blood --quick --filter quote
   hand-written expected outputs; the zsh self-check proves the harness is
   deterministic and the cases are valid zsh, while the stub run proves the
   harness detects a non-implementing candidate.
+
+## Integration update 2026-12-30 (sprint midpoint)
+
+The stub-only baseline is obsolete. Main now contains the integrated core
+environment, syntax lexer/parser, expansion/arithmetic, execution engine,
+extra builtin helpers, brace/glob helpers, CLI, fuzz seeds, CI, and the
+extracted 209-case ztst matrix.
+
+Measured at commit `a1da60f` with a release binary built from the integrated
+syntax/exec/expand/glob code:
+
+```text
+blood test: 151 picked, 151 passed, 0 failed/refused
+python3 tools/oracle.py --shell out/zsh-blood --timeout 2:
+  total=137 passed=65 failed=72 excluded=2 gate_failures=70
+```
+
+The 72 failures are localized to integration gaps rather than missing
+subsystems: exec still uses some local fallback expansion instead of the
+real expand/glob/brace modules; command substitution output is not captured;
+child cwd/redirection needs the real process cwd; several builtins are not
+yet wired (`read`, `getopts`, `trap`, `alias`, `readonly`, `setopt`,
+`ulimit`); and a few parser control-flow cases remain. The 209 extracted
+ztst cases validate 209/209 against system zsh 5.9.3 and provide the next
+fine-grained gate after the corpus is green.
+
+Additional harnesses now on main:
+
+```text
+python3 tools/fuzz_diff.py --candidate /usr/bin/zsh --count 250 --seed 1
+# 250/250 generated + 57 seeds pass under zsh
+python3 tools/ztst_matrix.py validate --shell /usr/bin/zsh
+# 209/209 extracted A03/A04/A06/A07 cases pass
+```
+
+These are harness/oracle self-checks, not candidate parity claims. Candidate
+numbers must be regenerated after the parity-integration branch lands.
