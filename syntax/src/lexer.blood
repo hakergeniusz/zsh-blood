@@ -290,11 +290,13 @@ fn Lexer.lex_dollar_single_quoted(mut l: Lexer, move out: str) -> str fails { co
 }
 
 fn Lexer.lex_double_quoted(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
-    let start_line = l.line
     out.push("\"")
     let _ = l.bump() // "
     loop {
-        if l.at_end() { fail err("unterminated double quote", start_line) }
+        // zsh reports the line where the scan reaches EOF: a newline consumed
+        // inside the still-open quote advances l.line, so a quote opened on
+        // line 1 whose file ends with a newline is reported on line 2.
+        if l.at_end() { fail err("unterminated double quote", l.line) }
         let b = l.peek()
         if b == 34 {
             out.push("\"")
@@ -306,7 +308,7 @@ fn Lexer.lex_double_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
             let chunk = l.src[l.i..l.i + 1]
             out.push(chunk)
             let _ = l.bump()
-            if l.at_end() { fail err("unterminated double quote", start_line) }
+            if l.at_end() { fail err("unterminated double quote", l.line) }
             let chunk2 = l.src[l.i..l.i + 1]
             out.push(chunk2)
             let _ = l.bump()
@@ -721,6 +723,46 @@ fn hex_digit_value(b: u8) -> u8 {
     0
 }
 
+/// Decode the body of an ANSI-C quoted (`$'...'`) word. Mirrors the escape
+/// handling zsh applies to a quoted heredoc delimiter. Malformed UTF-8 falls
+/// back to the undecoded inner text rather than failing the whole lex.
+fn ansi_c_decode(inner: str) -> str {
+    let bytes: Vec<u8> = []
+    let i: u64 = 0
+    while i < inner.len() {
+        let b = inner.byte(i)
+        if b == 92 && i + 1 < inner.len() {
+            let e = inner.byte(i + 1)
+            if e == 120 && i + 3 < inner.len() {
+                let code = hex_digit_value(inner.byte(i + 2)) * 16
+                    + hex_digit_value(inner.byte(i + 3))
+                bytes.push(code)
+                i = i + 4
+                continue
+            }
+            if e == 110 { bytes.push(10) }
+            else if e == 116 { bytes.push(9) }
+            else if e == 114 { bytes.push(13) }
+            else if e == 92 { bytes.push(92) }
+            else if e == 39 { bytes.push(39) }
+            else { bytes.push(e) }
+            i = i + 2
+            continue
+        }
+        bytes.push(b)
+        i = i + 1
+    }
+    let decoded = std.text.from_utf8(bytes) catch {
+        std.Malformed { .. } => { return inner.clone() }
+    }
+    decoded
+}
+
+/// Compute the comparison value of a heredoc delimiter token. A delimiter
+/// that is quoted anywhere is matched after quote removal (and ANSI-C
+/// decoding), and the heredoc body is not expanded. Adjacent mixed segments
+/// (ANSI-C, single-quoted, double-quoted and command substitution)
+/// concatenate into one delimiter value.
 fn heredoc_delim_value(raw: str) -> str {
     let n = raw.len()
     if n >= 2 {
@@ -733,39 +775,103 @@ fn heredoc_delim_value(raw: str) -> str {
             return raw[1..n - 1].clone()
         }
         if n >= 3 && first == 36 && raw.byte(1) == 39 && last == 39 {
-            let inner = raw[2..n - 1]
-            let bytes: Vec<u8> = []
-            let i: u64 = 0
-            while i < inner.len() {
-                let b = inner.byte(i)
-                if b == 92 && i + 1 < inner.len() {
-                    let e = inner.byte(i + 1)
-                    if e == 120 && i + 3 < inner.len() {
-                        let code = hex_digit_value(inner.byte(i + 2)) * 16
-                            + hex_digit_value(inner.byte(i + 3))
-                        bytes.push(code)
-                        i = i + 4
-                        continue
-                    }
-                    if e == 110 { bytes.push(10) }
-                    else if e == 116 { bytes.push(9) }
-                    else if e == 114 { bytes.push(13) }
-                    else if e == 92 { bytes.push(92) }
-                    else if e == 39 { bytes.push(39) }
-                    else { bytes.push(e) }
-                    i = i + 2
-                    continue
-                }
-                bytes.push(b)
-                i = i + 1
-            }
-            let decoded = std.text.from_utf8(bytes) catch {
-                std.Malformed { .. } => { return raw.clone() }
-            }
-            return decoded
+            return ansi_c_decode(raw[2..n - 1].clone())
         }
     }
-    raw.clone()
+    // Mixed adjacent segments (or a plain unquoted word): walk the segments.
+    heredoc_delim_unquote(raw)
+}
+
+/// Quote-removal walker for a delimiter word that is not one whole quoted
+/// token. Quote segments are decoded; command-substitution segments and all
+/// other bytes are preserved verbatim because a quoted delimiter word is not
+/// itself expanded - the terminator line carries the same literal text.
+fn heredoc_delim_unquote(raw: str) -> str {
+    let out = ""
+    let n = raw.len()
+    let i: u64 = 0
+    while i < n {
+        let b = raw.byte(i)
+
+        // $'...' ANSI-C segment: locate the closing quote with escape
+        // awareness, then decode the inner bytes.
+        if b == 36 && i + 1 < n && raw.byte(i + 1) == 39 {
+            let j = i + 2
+            loop {
+                if j >= n { break }
+                if raw.byte(j) == 92 && j + 1 < n {
+                    j = j + 2
+                    continue
+                }
+                if raw.byte(j) == 39 { break }
+                j = j + 1
+            }
+            let content_end = if j < n { j } else { n }
+            out.push(ansi_c_decode(raw[i + 2..content_end].clone()))
+            i = if j < n && raw.byte(j) == 39 { j + 1 } else { content_end }
+            continue
+        }
+
+        // '...' single-quoted segment
+        if b == 39 {
+            let j = i + 1
+            loop {
+                if j >= n || raw.byte(j) == 39 { break }
+                j = j + 1
+            }
+            let content_end = if j < n { j } else { n }
+            out.push(raw[i + 1..content_end].clone())
+            i = if j < n && raw.byte(j) == 39 { j + 1 } else { content_end }
+            continue
+        }
+
+        // "..." double-quoted segment: backslash only quotes $ ` " \ newline.
+        if b == 34 {
+            let j = i + 1
+            loop {
+                if j >= n { break }
+                let c = raw.byte(j)
+                if c == 34 { break }
+                if c == 92 && j + 1 < n {
+                    let e = raw.byte(j + 1)
+                    if e == 36 || e == 96 || e == 34 || e == 92 || e == 10 {
+                        if e != 10 { out.push(raw[j + 1..j + 2].clone()) }
+                        j = j + 2
+                        continue
+                    }
+                }
+                out.push(raw[j..j + 1].clone())
+                j = j + 1
+            }
+            i = if j < n && raw.byte(j) == 34 { j + 1 } else { j }
+            continue
+        }
+
+        // `...` command substitution: copy verbatim including backticks so
+        // quotes nested inside the substitution are not treated as delimiter
+        // quoting.
+        if b == 96 {
+            let j = i + 1
+            loop {
+                if j >= n { break }
+                if raw.byte(j) == 92 && j + 1 < n {
+                    j = j + 2
+                    continue
+                }
+                if raw.byte(j) == 96 { break }
+                j = j + 1
+            }
+            let seg_end = if j < n { j + 1 } else { n }
+            out.push(raw[i..seg_end].clone())
+            i = seg_end
+            continue
+        }
+
+        // Unquoted byte, including $ and backslashes: keep verbatim.
+        out.push(raw[i..i + 1].clone())
+        i = i + 1
+    }
+    out
 }
 
 fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails { core.ParseError } {
@@ -791,7 +897,13 @@ fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails 
             }
             return make_token(.HereDoc, body, h.start_line)
         }
-        body.push(line)
+        // With <<- zsh removes all leading tabs from body lines, not just
+        // from the delimiter used for comparison.
+        if h.strip_tabs {
+            body.push(line[skip..line.len()].clone())
+        } else {
+            body.push(line)
+        }
         if l.peek() == 10 {
             body.push("\n")
             let _ = l.bump()

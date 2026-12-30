@@ -667,20 +667,19 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
             || t.kind == .PipeAmp || t.kind == .And || t.kind == .Or || t.kind == .Rparen {
             break
         }
-        // reserved words end a simple command when in arg position? only some
-        if t.kind == .Word {
+        // Reserved words are only special in command position, i.e. before
+        // the command word is chosen. Once a command word (or its arguments)
+        // is being collected, words such as `done`, `then`, `fi`, `do`,
+        // `esac` or `}` are ordinary arguments: `echo done` must consume
+        // `done`. The compound-list drivers stop on these words themselves
+        // after the separating `;`/`&`/newline, so keeping them as arguments
+        // here cannot swallow a real terminator in valid input.
+        if t.kind == .Word && !saw_cmd {
             let txt = t.text.clone()
-            if !saw_cmd {
-                if txt == "then" || txt == "elif" || txt == "else" || txt == "fi"
-                    || txt == "do" || txt == "done" || txt == "esac" || txt == "}"
-                    || txt == "]]" {
-                    break
-                }
-            } else {
-                if txt == "then" || txt == "elif" || txt == "else" || txt == "fi"
-                    || txt == "do" || txt == "done" || txt == "esac" || txt == "}" {
-                    break
-                }
+            if txt == "then" || txt == "elif" || txt == "else" || txt == "fi"
+                || txt == "do" || txt == "done" || txt == "esac" || txt == "}"
+                || txt == "]]" {
+                break
             }
         }
 
@@ -894,6 +893,7 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
         if txt == "while" { return p.parse_while(false)? }
         if txt == "until" { return p.parse_while(true)? }
         if txt == "for" { return p.parse_for()? }
+        if txt == "select" { return p.parse_select()? }
         if txt == "repeat" { return p.parse_repeat()? }
         if txt == "case" { return p.parse_case()? }
         if txt == "[[" { return p.parse_cond_command()? }
@@ -1053,6 +1053,57 @@ fn Parser.parse_repeat(mut p: Parser) -> core.Command fails { core.ParseError } 
     core.Command.For {
         name: "__repeat__",
         words: .Some(words),
+        body: Box.new(body),
+    }
+}
+
+// Select loops reuse `core.Command.For` because the AST has no dedicated
+// Select variant. The select variable is encoded in `name` with the
+// `__select__:` marker prefix, e.g. `select opt in ...` stores
+// `name = "__select__:opt"`. `words` is the optional `in` list; `None`
+// means no `in` clause and select iterates the positional parameters,
+// matching `select v; do ...; done`. The body is the loop body. Exec/expand
+// must detect the `__select__:` prefix and implement the select menu/REPL
+// semantics instead of ordinary for iteration. The marker cannot collide
+// with a shell variable name because `:` is not a name-continuation byte.
+fn Parser.parse_select(mut p: Parser) -> core.Command fails { core.ParseError } {
+    let start = p.peek_line()
+    let _ = p.bump() // select
+    let name_tok = p.peek()
+    if name_tok.kind != .Word {
+        fail core.ParseError { message: "expected variable name after select", line: start }
+    }
+    let var_name = p.bump().text.clone()
+    p.skip_newlines()
+    let words: Option<Vec<core.Word>> = .None
+    if p.at(.Word) && p.peek_text() == "in" {
+        let _ = p.bump()
+        let ws: Vec<core.Word> = []
+        loop {
+            let t = p.peek()
+            if t.kind == .Newline || t.kind == .Semi || t.kind == .Eof { break }
+            if t.kind == .Word && (t.text.clone() == "do" || t.text.clone() == "{") { break }
+            if is_redirect_kind(t.kind) || t.kind == .IoNumber { break }
+            if token_is_word_like(t) {
+                ws.push(token_to_word(p.bump())?)
+                continue
+            }
+            break
+        }
+        words = .Some(ws)
+    }
+    // consume separator before do
+    if p.at(.Semi) { let _ = p.bump() }
+    p.skip_newlines()
+    if !(p.at(.Word) && p.peek_text() == "do") {
+        fail core.ParseError { message: "expected 'do' in select loop", line: start }
+    }
+    let _ = p.bump()
+    p.skip_newlines()
+    let body = p.parse_compound_list_until_done()?
+    core.Command.For {
+        name: "__select__:${var_name}",
+        words: words,
         body: Box.new(body),
     }
 }

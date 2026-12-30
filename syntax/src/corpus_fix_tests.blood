@@ -1,0 +1,330 @@
+namespace syntax
+
+// Regression tests for the syntax-owned failures found in the differential
+// oracle (zsh-oracle-full1.json) and the ztst matrix triage. Every source is
+// a verbatim copy of a tests/corpus/basic case unless noted.
+
+fn cf_error_message(src: str) -> str {
+    let _script = parse(src) catch { e => { return e.message.clone() } }
+    ""
+}
+
+fn cf_error_line(src: str) -> u64 {
+    let _script = parse(src) catch { e => { return e.line } }
+    0
+}
+
+fn cf_word_lit(w: core.Word) -> str {
+    if w.parts.len() == 0 { return "" }
+    match w.parts[0] {
+        .Lit { text, .. } => text.clone(),
+        _ => "",
+    }
+}
+
+fn cf_last_is_echo_word(script: core.Script, want: str) -> bool {
+    if script.commands.len() == 0 { return false }
+    let cmd = script.commands[script.commands.len() - 1]
+    match cmd {
+        .Simple(s) => {
+            if s.args.len() != 2 { return false }
+            cf_word_lit(s.args[0]) == "echo" && cf_word_lit(s.args[1]) == want
+        }
+        _ => false,
+    }
+}
+
+test "reserved words are arguments after the command word" {
+    // zsh: `echo done` prints `done`; done is only reserved in command position.
+    let script = parse("echo done")?
+    let ok = match script.commands[0] {
+        .Simple(s) => s.args.len() == 2 && cf_word_lit(s.args[1]) == "done",
+        _ => false,
+    }
+    assert ok
+
+    let more = parse("echo then fi do done esac }")?
+    let ok_more = match more.commands[0] {
+        .Simple(s) => s.args.len() == 7,
+        _ => false,
+    }
+    assert ok_more
+}
+
+test "stray done in command position is still a parse error" {
+    let msg = cf_error_message("done")
+    assert msg.contains("done")
+    assert cf_error_line("done") == 1
+}
+
+test "while_simple corpus parses including trailing echo done" {
+    let src = r#"c=0
+while [ $c -lt 3 ]; do c=$((c+1)); done
+echo done
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 3
+    let is_while = match script.commands[1] {
+        .While { until, .. } => !until,
+        _ => false,
+    }
+    assert is_while
+    assert cf_last_is_echo_word(script, "done")
+}
+
+test "until_simple corpus parses including trailing echo done" {
+    let src = r#"c=0
+until [ $c -ge 3 ]; do c=$((c+1)); done
+echo done
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 3
+    let is_until = match script.commands[1] {
+        .While { until, .. } => until,
+        _ => false,
+    }
+    assert is_until
+    assert cf_last_is_echo_word(script, "done")
+}
+
+test "glob_no_match corpus parses" {
+    let src = r#"setopt null_glob
+echo *.xyz 2>/dev/null
+echo done
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 3
+    // middle command carries the 2>/dev/null redirection
+    let redir_ok = match script.commands[1] {
+        .Simple(s) => s.redirs.len() == 1,
+        _ => false,
+    }
+    assert redir_ok
+    assert cf_last_is_echo_word(script, "done")
+}
+
+test "redirect_null corpus parses" {
+    let src = r#"echo test > /dev/null 2>&1
+echo done
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 2
+    let redir_ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 2,
+        _ => false,
+    }
+    assert redir_ok
+    assert cf_last_is_echo_word(script, "done")
+}
+
+test "bg_job corpus parses" {
+    let src = r#"sleep 0 &
+wait
+echo job done
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 3
+    let last_ok = match script.commands[2] {
+        .Simple(s) => s.args.len() == 3
+            && cf_word_lit(s.args[0]) == "echo"
+            && cf_word_lit(s.args[2]) == "done",
+        _ => false,
+    }
+    assert last_ok
+}
+
+test "case_multi bracket arm and body parse" {
+    let src = r#"letter=B
+case $letter in
+  A) echo A;;
+  [Bb]) echo B or b;;
+esac
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 2
+    let case_ok = match script.commands[1] {
+        .Case { arms, .. } => {
+            if arms.len() != 2 { false }
+            else {
+                let p0 = arms[0].0
+                let p1 = arms[1].0
+                let patterns_ok = p0.len() == 1 && cf_word_lit(p0[0]) == "A"
+                    && p1.len() == 1 && cf_word_lit(p1[0]) == "[Bb]"
+                let body_ok = match arms[1].1 {
+                    .List { items } => {
+                        if items.len() != 1 { false }
+                        else {
+                            match items[0].0 {
+                                .Simple(s) => s.args.len() == 4
+                                    && cf_word_lit(s.args[0]) == "echo"
+                                    && cf_word_lit(s.args[1]) == "B",
+                                _ => false,
+                            }
+                        }
+                    }
+                    _ => false,
+                }
+                patterns_ok && body_ok
+            }
+        }
+        _ => false,
+    }
+    assert case_ok
+}
+
+test "case alternation patterns parse as separate words" {
+    let script = parse("case x in a|b) echo ab;; esac")?
+    let ok = match script.commands[0] {
+        .Case { arms, .. } => {
+            arms.len() == 1 && arms[0].0.len() == 2
+                && cf_word_lit(arms[0].0[0]) == "a"
+                && cf_word_lit(arms[0].0[1]) == "b"
+        }
+        _ => false,
+    }
+    assert ok
+}
+
+test "for_range keeps brace word intact" {
+    let script = parse(r#"for i in {1..5}; do echo $i; done"#)?
+    let ok = match script.commands[0] {
+        .For { name, words, .. } => {
+            name == "i" && match words {
+                .Some(ws) => ws.len() == 1 && cf_word_lit(ws[0]) == "{1..5}",
+                .None => false,
+            }
+        }
+        _ => false,
+    }
+    assert ok
+}
+
+test "select with in-list parses into marked for" {
+    let src = r#"select opt in one two three; do echo chose $opt; break; done"#
+    let script = parse(src)?
+    assert script.commands.len() == 1
+    let ok = match script.commands[0] {
+        .For { name, words, .. } => {
+            name == "__select__:opt" && match words {
+                .Some(ws) => ws.len() == 3
+                    && cf_word_lit(ws[0]) == "one"
+                    && cf_word_lit(ws[1]) == "two"
+                    && cf_word_lit(ws[2]) == "three",
+                .None => false,
+            }
+        }
+        _ => false,
+    }
+    assert ok
+}
+
+test "select without in-list uses none words" {
+    let script = parse(r#"select item; do echo $item; done"#)?
+    let ok = match script.commands[0] {
+        .For { name, words, .. } => {
+            name == "__select__:item" && match words {
+                .Some(_) => false,
+                .None => true,
+            }
+        }
+        _ => false,
+    }
+    assert ok
+}
+
+test "select multiline form parses" {
+    let src = r#"select opt in one two
+do
+  echo $opt
+done"#
+    let script = parse(src)?
+    let ok = match script.commands[0] {
+        .For { name, words, .. } => name == "__select__:opt"
+            && match words { .Some(ws) => ws.len() == 2, .None => false },
+        _ => false,
+    }
+    assert ok
+}
+
+test "alias assignment argument parses" {
+    let script = parse(r#"alias greet='echo hello-alias'"#)?
+    let ok = match script.commands[0] {
+        .Simple(s) => s.assigns.len() == 0
+            && s.args.len() == 2
+            && cf_word_lit(s.args[0]) == "alias",
+        _ => false,
+    }
+    assert ok
+}
+
+test "quote_d1 reports unterminated double quote at eof line" {
+    // Verbatim tests/corpus/basic/quote_d1.sh: one source line plus a final
+    // newline consumed inside the still-open quote. zsh reports line 2.
+    let src = r#"print "var=\$x stays literal except $
+"#
+    let msg = cf_error_message(src)
+    assert msg.contains("double quote")
+    assert cf_error_line(src) == 2
+
+    // No trailing newline: EOF is still line 1.
+    let line_one = cf_error_line("print \"abc")
+    assert line_one == 1
+}
+
+test "mixed adjacent quoted heredoc delimiter concatenates" {
+    // ab + 'cd' + $'ef' + "gh" -> delimiter abcdefgh; the terminator line is
+    // the quote-removed concatenation, not the raw source word.
+    let src = r#"cat <<ab'cd'$'ef'"gh"
+mixed body
+abcdefgh
+"#
+    let script = parse(src)?
+    assert script.commands.len() == 1
+    let body_ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 1
+            && s.redirs[0].heredoc.contains("mixed body"),
+        _ => false,
+    }
+    assert body_ok
+}
+
+test "ansi-c heredoc delimiter decodes hex escapes" {
+    // $'\x45\x4e\x44' decodes to END, which is the terminator line.
+    let src = r#"cat <<$'\x45\x4e\x44'
+hex body
+END
+"#
+    let script = parse(src)?
+    let body_ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 1
+            && s.redirs[0].heredoc.contains("hex body"),
+        _ => false,
+    }
+    assert body_ok
+}
+
+test "strip heredoc removes leading tabs from stored body" {
+    let src = "cat <<-EOF\n\thello\n\tEOF\n"
+    let script = parse(src)?
+    let ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 1 && s.redirs[0].heredoc == "hello\n",
+        _ => false,
+    }
+    assert ok
+}
+
+test "exact ztst adjacent-segment heredoc delimiter parses" {
+    // Mirrors A04redirect.ztst block 9 (spaces and substitution segments are
+    // part of the delimiter value; the terminator repeats them verbatim).
+    let src = r#"cat <<$'$HERE '`$(THERE) `'$((AND)) '"\EVERYWHERE"
+Here is a funny thing.
+$HERE `$(THERE) `$((AND)) \EVERYWHERE
+"#
+    let script = parse(src)?
+    let body_ok = match script.commands[0] {
+        .Simple(s) => s.redirs.len() == 1
+            && s.redirs[0].heredoc.contains("funny thing"),
+        _ => false,
+    }
+    assert body_ok
+}
