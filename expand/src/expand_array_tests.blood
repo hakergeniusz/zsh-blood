@@ -1,0 +1,205 @@
+namespace expand
+
+fn param_word(body: str, quote: core.QuoteKind) -> core.Word {
+    core.Word { parts: [core.WordPart.Param { body: body.clone(), quote: quote }] }
+}
+
+fn lit_word(text: str, quote: core.QuoteKind) -> core.Word {
+    core.Word { parts: [core.WordPart.Lit { text: text.clone(), quote: quote }] }
+}
+
+fn array_env() -> core.Env {
+    let env = core.Env.new()
+    env.vars.insert("arr", core.Variable.Array {
+        values: ["a", "b", "c"],
+        exported: false,
+        readonly: false,
+    })
+    env
+}
+
+fn field_at(fields: Vec<str>, i: u64) -> str {
+    fields.get_cloned(i) ?? ""
+}
+
+test "quoted array at expands to separate fields" {
+    let env = array_env()
+    let fields = expand_word(env, param_word("arr[@]", .Double))?
+    assert fields.len() == 3
+    assert field_at(fields, 0) == "a"
+    assert field_at(fields, 1) == "b"
+    assert field_at(fields, 2) == "c"
+}
+
+test "quoted array star joins with IFS space" {
+    let env = array_env()
+    let fields = expand_word(env, param_word("arr[*]", .Double))?
+    assert fields.len() == 1
+    assert field_at(fields, 0) == "a b c"
+}
+
+test "unquoted array at expands to separate fields" {
+    let env = array_env()
+    let fields = expand_word(env, param_word("arr[@]", .Unquoted))?
+    assert fields.len() == 3
+}
+
+test "array numeric subscript is one based" {
+    let env = array_env()
+    let fields = expand_word(env, param_word("arr[2]", .Unquoted))?
+    assert field_at(fields, 0) == "b"
+}
+
+test "array negative subscript counts from end" {
+    let env = array_env()
+    let fields = expand_word(env, param_word("arr[-1]", .Unquoted))?
+    assert field_at(fields, 0) == "c"
+}
+
+test "array length" {
+    let env = array_env()
+    let fields = expand_word(env, param_word("#arr", .Unquoted))?
+    assert field_at(fields, 0) == "3"
+}
+
+test "empty quoted array at yields no field" {
+    let env = core.Env.new()
+    env.vars.insert("empty", core.Variable.Array {
+        values: [],
+        exported: false,
+        readonly: false,
+    })
+    let fields = expand_word(env, param_word("empty[@]", .Double))?
+    assert fields.len() == 0
+}
+
+test "adjacent text attaches to first and last array fields" {
+    let env = array_env()
+    let w = core.Word { parts: [
+        core.WordPart.Lit { text: "pre", quote: .Double },
+        core.WordPart.Param { body: "arr[@]", quote: .Double },
+        core.WordPart.Lit { text: "post", quote: .Double },
+    ] }
+    let fields = expand_word(env, w)?
+    assert fields.len() == 3
+    assert field_at(fields, 0) == "prea"
+    assert field_at(fields, 1) == "b"
+    assert field_at(fields, 2) == "cpost"
+}
+
+test "positional at and star" {
+    let env = core.Env.new()
+    env.positional.push("p")
+    env.positional.push("q r")
+    env.positional.push("s")
+    let at = expand_word(env, param_word("@", .Double))?
+    assert at.len() == 3
+    assert field_at(at, 1) == "q r"
+    let star = expand_word(env, param_word("*", .Double))?
+    assert star.len() == 1
+    assert field_at(star, 0) == "p q r s"
+}
+
+test "colon equals assigns default and persists through mut expander" {
+    let env = core.Env.new()
+    let w = mk_word_param("x:=assigned")
+    let fields = expand_word_mut(mut env, w)?
+    assert field_at(fields, 0) == "assigned"
+    assert (env.get_scalar("x") ?? "") == "assigned"
+}
+
+test "plain equals assigns only when unset" {
+    let env = core.Env.new()
+    let unset_w = mk_word_param("y=one")
+    let unset_fields = expand_word_mut(mut env, unset_w)?
+    assert field_at(unset_fields, 0) == "one"
+    assert (env.get_scalar("y") ?? "") == "one"
+
+    env.set_scalar("z", "keep")
+    let set_w = mk_word_param("z=ignored")
+    let set_fields = expand_word_mut(mut env, set_w)?
+    assert field_at(set_fields, 0) == "keep"
+    assert (env.get_scalar("z") ?? "") == "keep"
+}
+
+test "colon plus alternation" {
+    let env = core.Env.new()
+    env.set_scalar("x", "v")
+    assert field_at(expand_word(env, mk_word_param("x:+yes"))?, 0) == "yes"
+    let env2 = core.Env.new()
+    assert expand_word(env2, mk_word_param("missing:+yes"))?.len() == 0
+}
+
+test "glob prefix and suffix removal" {
+    let env = core.Env.new()
+    env.set_scalar("f", "a.b.c")
+    assert field_at(expand_word(env, mk_word_param("f%.*"))?, 0) == "a.b"
+    assert field_at(expand_word(env, mk_word_param("f%%.*"))?, 0) == "a"
+    assert field_at(expand_word(env, mk_word_param("f#*."))?, 0) == "b.c"
+    assert field_at(expand_word(env, mk_word_param("f##*."))?, 0) == "c"
+}
+
+test "ansi c escapes decode bytes" {
+    let env = core.Env.new()
+    let w = lit_word("a\\nb", .AnsiC)
+    let fields = expand_word(env, w)?
+    let got = field_at(fields, 0)
+    assert got.len() == 3
+    assert got.byte(0) == 97
+    assert got.byte(1) == 10
+    assert got.byte(2) == 98
+}
+
+test "unquoted backslash quotes next byte" {
+    let env = core.Env.new()
+    let w = lit_word("a\\ b", .Unquoted)
+    let fields = expand_word(env, w)?
+    assert field_at(fields, 0) == "a b"
+}
+
+test "zsh default does not split scalar on IFS" {
+    let env = core.Env.new()
+    env.set_scalar("x", "a b")
+    let fields = expand_word(env, mk_word_var("x"))?
+    assert fields.len() == 1
+    assert field_at(fields, 0) == "a b"
+}
+
+test "sh_word_split option splits unquoted scalar" {
+    let env = core.Env.new()
+    env.set_scalar("x", "a b")
+    env.options.insert("SH_WORD_SPLIT", true)
+    let fields = expand_word(env, mk_word_var("x"))?
+    assert fields.len() == 2
+    assert field_at(fields, 0) == "a"
+    assert field_at(fields, 1) == "b"
+}
+
+test "command substitution is a safe expansion error" {
+    let env = core.Env.new()
+    let w = core.Word { parts: [core.WordPart.CmdSub { body: "echo hi", backtick: false }] }
+    let failed = false
+    try {
+        let _ = expand_word(env, w)?
+    } catch {
+        core.ParseError { .. } => { failed = true }
+    }
+    assert failed
+}
+
+test "substring expansion" {
+    let env = core.Env.new()
+    env.set_scalar("x", "abcdef")
+    assert field_at(expand_word(env, mk_word_param("x:2"))?, 0) == "cdef"
+    assert field_at(expand_word(env, mk_word_param("x:2:3"))?, 0) == "cde"
+    assert field_at(expand_word(env, mk_word_param("x: -2"))?, 0) == "ef"
+    assert field_at(expand_word(env, mk_word_param("x:10"))?, 0) == ""
+}
+
+test "arithmetic expansion assignment persists in mut expander" {
+    let env = core.Env.new()
+    let w = mk_word_arith("x = 9")
+    let fields = expand_word_mut(mut env, w)?
+    assert field_at(fields, 0) == "9"
+    assert (env.get_scalar("x") ?? "") == "9"
+}

@@ -1,0 +1,68 @@
+namespace expand
+
+test "arith basic add mul precedence" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "2+3*4")?
+    assert got == 14
+}
+
+test "arith parentheses" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "(1+2)*3")?
+    assert got == 9
+}
+
+test "arith division and modulo" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "10/3")?
+    assert got == 3
+    let got2 = eval_arith(env, "10%3")?
+    assert got2 == 1
+}
+
+test "arith power" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "2**5")?
+    assert got == 32
+}
+
+test "arith comparisons and logic" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "1 < 2 && 3 == 3")?
+    assert got == 1
+    let got2 = eval_arith(env, "1 > 2 || 0")?
+    assert got2 == 0
+}
+
+test "arith ternary" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "1 ? 42 : 7")?
+    assert got == 42
+    let got2 = eval_arith(env, "0 ? 42 : 7")?
+    assert got2 == 7
+}
+
+test "arith variable lookup" {
+    let env = core.Env.new()
+    env.set_scalar("x", "5")
+    let got = eval_arith(env, "x + 2")?
+    assert got == 7
+}
+
+test "arith hex and octal" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "0xff")?
+    assert got == 255
+    let got2 = eval_arith(env, "8#10")?
+    assert got2 == 8
+    let got3 = eval_arith(env, "010")?
+    assert got3 == 10
+}
+
+test "arith unary minus and not" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "-3 + 5")?
+    assert got == 2
+    let got2 = eval_arith(env, "!0")?
+    assert got2 == 1
+}

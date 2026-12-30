@@ -1,7 +1,517 @@
 /// Integer arithmetic evaluator for `$(( ))` and `(( ))`.
+///
+/// `eval_arith` is the read-only compatibility entry point. Use
+/// `eval_arith_mut` or `eval_arith_env` when arithmetic assignments must update
+/// the caller's environment.
 namespace expand
 
+fn arith_err(move msg: str) -> core.ParseError {
+    core.ParseError { message: msg, line: 0 }
+}
+
+fn is_space(b: u8) -> bool { b == 32 || b == 9 || b == 10 || b == 13 }
+fn is_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+fn is_alpha(b: u8) -> bool { (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 }
+fn is_alnum(b: u8) -> bool { is_alpha(b) || is_digit(b) }
+
+fn skip_ws(src: str, pos: u64) -> u64 {
+    let p = pos
+    loop {
+        if p >= src.len() { break p }
+        if !is_space(src.byte(p)) { break p }
+        p += 1
+    }
+}
+
+fn peek(src: str, pos: u64) -> Option<u8> {
+    if pos >= src.len() { .None } else { .Some(src.byte(pos)) }
+}
+
+fn starts_with(src: str, pos: u64, s: str) -> bool {
+    if pos + s.len() > src.len() { return false }
+    let i: u64 = 0
+    loop {
+        if i >= s.len() { break true }
+        if src.byte(pos + i) != s.byte(i) { break false }
+        i += 1
+    }
+}
+
+fn digit_val(b: u8) -> i64 {
+    if b >= 48 && b <= 57 { return (b - 48).to_i64() }
+    if b >= 65 && b <= 90 { return (b - 55).to_i64() }
+    if b >= 97 && b <= 122 { return (b - 87).to_i64() }
+    -1
+}
+
+fn parse_int_base(s: str, base: i64) -> i64 fails { core.ParseError } {
+    if s.len() == 0 { fail arith_err("empty number") }
+    let i: u64 = 0
+    let neg = false
+    if s.byte(0) == 45 { neg = true; i = 1 }
+    if s.byte(0) == 43 { i = 1 }
+    if i >= s.len() { fail arith_err("invalid number") }
+    let acc: i64 = 0
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b == 95 { i += 1; continue }
+        let dv = digit_val(b)
+        if dv < 0 || dv >= base { fail arith_err("invalid digit in number") }
+        acc = acc * base + dv
+        i += 1
+    }
+    if neg { 0 - acc } else { acc }
+}
+
+fn env_get_int(env: core.Env, name: str) -> i64 {
+    let .Some(v) = env.get_scalar(name) else { return 0 }
+    parse_int_base(v, 10) catch { core.ParseError { .. } => 0 }
+}
+
+fn env_set_int(mut env: core.Env, name: str, value: i64) {
+    env.set_scalar(name, "${value}")
+}
+
+fn env_get_indexed(env: core.Env, name: str, idx: i64) -> i64 {
+    let values = get_array_values(env, name)
+    if idx == 0 { return 0 }
+    let len = values.len().to_i64()
+    let zero = if idx > 0 { idx - 1 } else { len + idx }
+    if zero < 0 || zero >= len { return 0 }
+    let raw = values.get_cloned(zero.to_u64()) ?? "0"
+    parse_int_base(raw, 10) catch { core.ParseError { .. } => 0 }
+}
+
+fn parse_named_value(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (name_end, name) = parse_name(src, pos)?
+    let p = skip_ws(src, name_end)
+    if starts_with(src, p, "[") {
+        let (after_idx, idx) = parse_expr(mut env, src, p + 1)?
+        let close = skip_ws(src, after_idx)
+        if !starts_with(src, close, "]") { fail arith_err("expected ']' in arithmetic subscript") }
+        return (close + 1, env_get_indexed(env, name, idx))
+    }
+    (p, env_get_int(env, name))
+}
+
+fn arith_option_on(env: core.Env, key: str) -> bool {
+    match env.options.lookup(key.clone()) {
+        .Some(v) => v,
+        .None => false,
+    }
+}
+
+fn octal_zeroes_enabled(env: core.Env) -> bool {
+    arith_option_on(env, "OCTAL_ZEROES") || arith_option_on(env, "octalzeroes")
+}
+
+fn parse_number(src: str, pos: u64, octal_zeroes: bool) -> (u64, i64) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    let start = p
+    // hex
+    if starts_with(src, p, "0x") || starts_with(src, p, "0X") {
+        let p2 = p + 2
+        let nstart = p2
+        let q = p2
+        loop {
+            let .Some(c) = peek(src, q) else { break }
+            let is_hex = is_digit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+            if !is_hex { break }
+            q += 1
+        }
+        if q == nstart { fail arith_err("invalid hex literal") }
+        let val = parse_int_base(src[nstart..q].clone(), 16)?
+        return (q, val)
+    }
+    let q = p
+    loop {
+        let .Some(c) = peek(src, q) else { break }
+        if !is_digit(c) { break }
+        q += 1
+    }
+    if q == start { fail arith_err("expected number") }
+    let .Some(hash) = peek(src, q) else {
+        let raw = src[start..q].clone()
+        if octal_zeroes && raw.len() > 1 && raw.byte(0) == 48 {
+            let val = parse_int_base(raw[1..raw.len()].clone(), 8)?
+            return (q, val)
+        }
+        let val = parse_int_base(raw, 10)?
+        return (q, val)
+    }
+    if hash == 35 {
+        let base_str = src[start..q].clone()
+        let base = parse_int_base(base_str, 10)?
+        let q2 = q + 1
+        let nstart = q2
+        let r = q2
+        loop {
+            let .Some(c) = peek(src, r) else { break }
+            if is_alnum(c) || c == 95 { r += 1 } else { break }
+        }
+        if r == nstart { fail arith_err("invalid base# literal") }
+        let val = parse_int_base(src[nstart..r].clone(), base)?
+        return (r, val)
+    }
+    let raw = src[start..q].clone()
+    if octal_zeroes && raw.len() > 1 && raw.byte(0) == 48 {
+        let val = parse_int_base(raw[1..raw.len()].clone(), 8)?
+        return (q, val)
+    }
+    let val = parse_int_base(raw, 10)?
+    (q, val)
+}
+
+fn parse_name(src: str, pos: u64) -> (u64, str) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    let .Some(b) = peek(src, p) else { fail arith_err("expected name") }
+    if !is_alpha(b) { fail arith_err("expected name") }
+    let q = p
+    loop {
+        let .Some(c) = peek(src, q) else { break }
+        if !is_alnum(c) { break }
+        q += 1
+    }
+    (q, src[p..q].clone())
+}
+
+fn parse_primary(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    let .Some(b) = peek(src, p) else { fail arith_err("unexpected end of arithmetic expression") }
+    if b == 40 {
+        let (p2, val) = parse_expr(mut env, src, p + 1)?
+        let p3 = skip_ws(src, p2)
+        if !starts_with(src, p3, ")") { fail arith_err("expected ')'") }
+        return (p3 + 1, val)
+    }
+    if b == 43 { return parse_primary(mut env, src, p + 1)? }
+    if b == 45 {
+        let (p2, v) = parse_primary(mut env, src, p + 1)?
+        return (p2, 0 - v)
+    }
+    if b == 33 {
+        let (p2, v) = parse_primary(mut env, src, p + 1)?
+        return (p2, if v == 0 { 1 } else { 0 })
+    }
+    if b == 126 {
+        let (p2, v) = parse_primary(mut env, src, p + 1)?
+        return (p2, (0 - v) - 1)
+    }
+    if is_digit(b) { return parse_number(src, p, octal_zeroes_enabled(env))? }
+    if b == 36 {
+        let p2 = p + 1
+        let .Some(n) = peek(src, p2) else { fail arith_err("expected name after $") }
+        if is_alpha(n) || n == 95 {
+            return parse_named_value(mut env, src, p2)?
+        }
+        if is_digit(n) {
+            let q = p2
+            loop {
+                let .Some(c) = peek(src, q) else { break }
+                if !is_digit(c) { break }
+                q += 1
+            }
+            let name = src[p2..q].clone()
+            return (q, env_get_int(env, name))
+        }
+        fail arith_err("unsupported $ form in arithmetic")
+    }
+    if is_alpha(b) || b == 95 {
+        return parse_named_value(mut env, src, p)?
+    }
+    fail arith_err("unexpected token in arithmetic")
+}
+
+fn parse_unary(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    let .Some(b) = peek(src, p) else { fail arith_err("unexpected end of arithmetic expression") }
+    if b == 45 { let (p2, v) = parse_unary(mut env, src, p + 1)?; return (p2, 0 - v) }
+    if b == 43 { return parse_unary(mut env, src, p + 1)? }
+    if b == 33 { let (p2, v) = parse_unary(mut env, src, p + 1)?; return (p2, if v == 0 { 1 } else { 0 }) }
+    if b == 126 { let (p2, v) = parse_unary(mut env, src, p + 1)?; return (p2, (0 - v) - 1) }
+    parse_primary(mut env, src, p)?
+}
+
+fn parse_pow(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p2, base) = parse_unary(mut env, src, pos)?
+    let p = skip_ws(src, p2)
+    if starts_with(src, p, "**") {
+        let (p3, exp) = parse_pow(mut env, src, p + 2)?
+        if exp < 0 { return (p3, 0) }
+        let r: i64 = 1
+        let i: i64 = 0
+        loop {
+            if i >= exp { break }
+            r = r * base
+            i += 1
+        }
+        return (p3, r)
+    }
+    (p, base)
+}
+
+fn parse_mul(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_pow(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        let .Some(b) = peek(src, p) else { break }
+        if b == 42 && !starts_with(src, p, "**") {
+            let (p2, r) = parse_pow(mut env, src, p + 1)?
+            p = p2
+            val = val * r
+            continue
+        }
+        if b == 47 {
+            let (p2, r) = parse_pow(mut env, src, p + 1)?
+            p = p2
+            if r == 0 { fail arith_err("division by zero") }
+            val = val / r
+            continue
+        }
+        if b == 37 {
+            let (p2, r) = parse_pow(mut env, src, p + 1)?
+            p = p2
+            if r == 0 { fail arith_err("modulo by zero") }
+            val = val % r
+            continue
+        }
+        break
+    }
+    (p, val)
+}
+
+fn parse_add(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_mul(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        let .Some(b) = peek(src, p) else { break }
+        if b == 43 && !starts_with(src, p, "+=") {
+            let (p2, r) = parse_mul(mut env, src, p + 1)?
+            p = p2
+            val = val + r
+            continue
+        }
+        if b == 45 && !starts_with(src, p, "-=") {
+            let (p2, r) = parse_mul(mut env, src, p + 1)?
+            p = p2
+            val = val - r
+            continue
+        }
+        break
+    }
+    (p, val)
+}
+
+fn parse_shift(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_add(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "<<") { let (p2, r) = parse_add(mut env, src, p + 2)?; p = p2; val = val << r; continue }
+        if starts_with(src, p, ">>") { let (p2, r) = parse_add(mut env, src, p + 2)?; p = p2; val = val >> r; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_rel(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_shift(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "<=") { let (p2, r) = parse_shift(mut env, src, p + 2)?; p = p2; val = if val <= r { 1 } else { 0 }; continue }
+        if starts_with(src, p, ">=") { let (p2, r) = parse_shift(mut env, src, p + 2)?; p = p2; val = if val >= r { 1 } else { 0 }; continue }
+        if starts_with(src, p, "<") && !starts_with(src, p, "<<") { let (p2, r) = parse_shift(mut env, src, p + 1)?; p = p2; val = if val < r { 1 } else { 0 }; continue }
+        if starts_with(src, p, ">") && !starts_with(src, p, ">>") { let (p2, r) = parse_shift(mut env, src, p + 1)?; p = p2; val = if val > r { 1 } else { 0 }; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_eq(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_rel(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "==") { let (p2, r) = parse_rel(mut env, src, p + 2)?; p = p2; val = if val == r { 1 } else { 0 }; continue }
+        if starts_with(src, p, "!=") { let (p2, r) = parse_rel(mut env, src, p + 2)?; p = p2; val = if val != r { 1 } else { 0 }; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_band(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_eq(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "&") && !starts_with(src, p, "&&") { let (p2, r) = parse_eq(mut env, src, p + 1)?; p = p2; val = val & r; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_bxor(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_band(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "^") { let (p2, r) = parse_band(mut env, src, p + 1)?; p = p2; val = val ^ r; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_bor(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_bxor(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "|") && !starts_with(src, p, "||") { let (p2, r) = parse_bxor(mut env, src, p + 1)?; p = p2; val = val | r; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_land(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_bor(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "&&") { let (p2, r) = parse_bor(mut env, src, p + 2)?; p = p2; val = if val != 0 && r != 0 { 1 } else { 0 }; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_lor(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_land(mut env, src, pos)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "||") { let (p2, r) = parse_land(mut env, src, p + 2)?; p = p2; val = if val != 0 || r != 0 { 1 } else { 0 }; continue }
+        break
+    }
+    (p, val)
+}
+
+fn parse_ternary(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p2, cond) = parse_lor(mut env, src, pos)?
+    let p = skip_ws(src, p2)
+    if starts_with(src, p, "?") {
+        let (pt, vt) = parse_expr(mut env, src, p + 1)?
+        let p3 = skip_ws(src, pt)
+        if !starts_with(src, p3, ":") { fail arith_err("expected ':' in ternary") }
+        let (pf, vf) = parse_ternary(mut env, src, p3 + 1)?
+        if cond != 0 { return (pf, vt) } else { return (pf, vf) }
+    }
+    (p, cond)
+}
+
+fn assignment_op_len(src: str, p: u64) -> u64 {
+    if starts_with(src, p, "<<=") { return 3 }
+    if starts_with(src, p, ">>=") { return 3 }
+    if starts_with(src, p, "+=") || starts_with(src, p, "-=") ||
+       starts_with(src, p, "*=") || starts_with(src, p, "/=") ||
+       starts_with(src, p, "%=") || starts_with(src, p, "&=") ||
+       starts_with(src, p, "|=") || starts_with(src, p, "^=") {
+        return 2
+    }
+    if starts_with(src, p, "=") && !starts_with(src, p, "==") { return 1 }
+    0
+}
+
+fn apply_assignment_op(op: str, lhs: i64, rhs: i64) -> i64 fails { core.ParseError } {
+    if str_eq(op, "=") { return rhs }
+    if str_eq(op, "+=") { return lhs + rhs }
+    if str_eq(op, "-=") { return lhs - rhs }
+    if str_eq(op, "*=") { return lhs * rhs }
+    if str_eq(op, "/=") {
+        if rhs == 0 { fail arith_err("division by zero in assignment") }
+        return lhs / rhs
+    }
+    if str_eq(op, "%=") {
+        if rhs == 0 { fail arith_err("modulo by zero in assignment") }
+        return lhs % rhs
+    }
+    if str_eq(op, "<<=") { return lhs << rhs }
+    if str_eq(op, ">>=") { return lhs >> rhs }
+    if str_eq(op, "&=") { return lhs & rhs }
+    if str_eq(op, "|=") { return lhs | rhs }
+    if str_eq(op, "^=") { return lhs ^ rhs }
+    fail arith_err("unsupported arithmetic assignment operator")
+}
+
+fn parse_assignment(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    let .Some(b) = peek(src, p) else { return parse_ternary(mut env, src, pos)? }
+    if is_alpha(b) || b == 95 {
+        let (name_end, name) = parse_name(src, p)?
+        let op_pos = skip_ws(src, name_end)
+        let op_len = assignment_op_len(src, op_pos)
+        if op_len > 0 {
+            let op = slice_str(src, op_pos, op_pos + op_len)
+            let rhs_pos = op_pos + op_len
+            let (after, rhs) = parse_assignment(mut env, src, rhs_pos)?
+            let lhs = env_get_int(env, name)
+            let val = apply_assignment_op(op, lhs, rhs)?
+            env_set_int(mut env, name, val)
+            return (after, val)
+        }
+    }
+    parse_ternary(mut env, src, pos)?
+}
+
+fn parse_expr(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    let (p0, val0) = parse_assignment(mut env, src, pos)?
+    let p = skip_ws(src, p0)
+    let val = val0
+    loop {
+        if !starts_with(src, p, ",") { break }
+        let (p2, v2) = parse_assignment(mut env, src, p + 1)?
+        p = skip_ws(src, p2)
+        val = v2
+    }
+    (p, val)
+}
+
+/// Evaluate arithmetic with a mutable environment so assignments persist.
+pub fn eval_arith_mut(mut env: core.Env, expr: str) -> i64 fails { core.ParseError } {
+    let p = skip_ws(expr, 0)
+    if p >= expr.len() { return 0 }
+    let (p2, val) = parse_expr(mut env, expr, p)?
+    let p3 = skip_ws(expr, p2)
+    if p3 < expr.len() {
+        fail arith_err("unexpected trailing tokens in arithmetic")
+    }
+    val
+}
+
+/// Evaluate an integer arithmetic expression in `env`.
+///
+/// The read-only signature matches the architecture document. Assignments are
+/// evaluated on an internal clone; callers that need `x=...` to persist should use
+/// `eval_arith_mut` or `eval_arith_env`.
 pub fn eval_arith(env: core.Env, expr: str) -> i64 fails { core.ParseError } {
-    let _ = env
-    fail core.ParseError { message: "arithmetic not implemented: $expr", line: 0 }
+    let owned = env.clone()
+    eval_arith_mut(mut owned, expr)?
+}
+
+/// Evaluate arithmetic and return the mutated environment.
+pub fn eval_arith_env(move env: core.Env, expr: str) -> (core.Env, i64) fails { core.ParseError } {
+    let val = eval_arith_mut(mut env, expr)?
+    (env, val)
 }

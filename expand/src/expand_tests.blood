@@ -1,0 +1,121 @@
+namespace expand
+
+fn mk_word_lit(move text: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Lit { text: text, quote: .Unquoted }] }
+}
+
+fn mk_word_sq(move text: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Lit { text: text, quote: .Single }] }
+}
+
+fn mk_word_dq(move text: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Lit { text: text, quote: .Double }] }
+}
+
+fn mk_word_var(move name: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Var { name: name }] }
+}
+
+fn mk_word_param(move body: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Param { body: body, quote: .Unquoted }] }
+}
+
+fn mk_word_arith(move body: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Arith { body: body }] }
+}
+
+fn mk_word_tilde(move name: str) -> core.Word {
+    core.Word { parts: [core.WordPart.Tilde { name: name }] }
+}
+
+fn one(fields: Vec<str>) -> str {
+    if fields.len() == 0 { return "" }
+    fields.get_cloned(0) ?? ""
+}
+
+test "literal word expands unchanged" {
+    let env = core.Env.new()
+    let got = one(expand_word(env, mk_word_lit("hello"))?)
+    assert got == "hello"
+}
+
+test "single quoted literal is preserved" {
+    let env = core.Env.new()
+    let got = one(expand_word(env, mk_word_sq("hello world"))?)
+    assert got == "hello world"
+}
+
+test "double quoted literal is preserved" {
+    let env = core.Env.new()
+    let got = one(expand_word(env, mk_word_dq("hello world"))?)
+    assert got == "hello world"
+}
+
+test "variable expansion uses scalar value" {
+    let env = core.Env.new()
+    env.set_scalar("x", "world")
+    let got = one(expand_word(env, mk_word_var("x"))?)
+    assert got == "world"
+}
+
+test "missing variable expands to empty and drops field" {
+    let env = core.Env.new()
+    let fields = expand_word(env, mk_word_var("missing"))?
+    assert fields.len() == 0
+}
+
+test "param default uses default when unset" {
+    let env = core.Env.new()
+    let got = one(expand_word(env, mk_word_param("x:-def"))?)
+    assert got == "def"
+}
+
+test "param length returns scalar length" {
+    let env = core.Env.new()
+    env.set_scalar("x", "hi")
+    let got = one(expand_word(env, mk_word_param("#x"))?)
+    assert got == "2"
+}
+
+test "param prefix removal" {
+    let env = core.Env.new()
+    env.set_scalar("a", "foo")
+    let got = one(expand_word(env, mk_word_param("a#f"))?)
+    assert got == "oo"
+}
+
+test "param suffix removal" {
+    let env = core.Env.new()
+    env.set_scalar("a", "foo")
+    let got = one(expand_word(env, mk_word_param("a%o"))?)
+    assert got == "fo"
+}
+
+test "tilde expands to HOME" {
+    let env = core.Env.new()
+    env.set_scalar("HOME", "/home/test")
+    let got = one(expand_word(env, mk_word_tilde(""))?)
+    assert got == "/home/test"
+}
+
+test "tilde slash keeps suffix" {
+    let env = core.Env.new()
+    env.set_scalar("HOME", "/home/test")
+    let w = core.Word { parts: [core.WordPart.Tilde { name: "" }, core.WordPart.Lit { text: "/bin", quote: .Unquoted }] }
+    let got = one(expand_word(env, w)?)
+    assert got == "/home/test/bin"
+}
+
+test "arithmetic expansion evaluates expression" {
+    let env = core.Env.new()
+    let got = one(expand_word(env, mk_word_arith("2+3*4"))?)
+    assert got == "14"
+}
+
+test "positional param expands" {
+    let env = core.Env.new()
+    env.positional.push("first")
+    env.positional.push("second")
+    let got = one(expand_word(env, mk_word_param("2"))?)
+    assert got == "second"
+}

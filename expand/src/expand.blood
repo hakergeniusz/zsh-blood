@@ -1,7 +1,791 @@
-/// Word expansion (quotes, parameters, command substitution, brace, glob).
+/// Pure word expansion for the zsh 5.9 slice.
+///
+/// `expand_word` keeps the architecture's read-only signature; assignments are
+/// evaluated on an internal clone. Executors that need `${name:=...}` or
+/// `$((x=...))` to persist should call `expand_word_mut` with their owned env.
+/// Command substitution is intentionally not executed here: exec should replace
+/// `WordPart.CmdSub` with a `Lit` or `Param` result before calling this package.
 namespace expand
 
+fn str_eq(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    loop {
+        if i >= a.len() { break true }
+        if a.byte(i) != b.byte(i) { break false }
+        i += 1
+    }
+}
+
+fn slice_str(s: str, start: u64, end: u64) -> str {
+    if start >= end { return "" }
+    if end > s.len() { return s[start..s.len()].clone() }
+    s[start..end].clone()
+}
+
+fn bytes_to_str(b: std.bytes.Bytes) -> str {
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+fn get_scalar(env: core.Env, name: str) -> str {
+    if str_eq(name, "?") { return "${env.status}" }
+    if str_eq(name, "0") { return env.argv0.clone() }
+    if str_eq(name, "#") { return "${env.positional.len()}" }
+    if str_eq(name, "@") || str_eq(name, "*") {
+        return join_words(env.positional, " ")
+    }
+    if name.len() > 0 && is_digit(name.byte(0)) {
+        let n: u64 = 0
+        let i: u64 = 0
+        loop {
+            if i >= name.len() { break }
+            if !is_digit(name.byte(i)) { n = 0; break }
+            n = n * 10 + (name.byte(i) - 48).to_u64()
+            i += 1
+        }
+        if n == 0 { return "" }
+        let idx = n - 1
+        if idx < env.positional.len() {
+            return env.positional.get_cloned(idx) ?? ""
+        }
+        return ""
+    }
+    let .Some(v) = env.vars.lookup(name.clone()) else { return "" }
+    match v {
+        .Scalar { value, .. } => value.clone(),
+        .Array { values, .. } => {
+            if values.len() == 0 { "" } else { values.get_cloned(0) ?? "" }
+        },
+        .Assoc { .. } => "",
+    }
+}
+
+fn get_array_values(env: core.Env, name: str) -> Vec<str> {
+    if str_eq(name, "@") || str_eq(name, "*") {
+        return env.positional.clone()
+    }
+    let .Some(v) = env.vars.lookup(name.clone()) else { return [] }
+    match v {
+        .Array { values, .. } => values.clone(),
+        .Scalar { value, .. } => [value.clone()],
+        .Assoc { .. } => [],
+    }
+}
+
+fn get_value_len(env: core.Env, name: str) -> u64 {
+    if str_eq(name, "@") || str_eq(name, "*") { return env.positional.len() }
+    if str_eq(name, "#") { return "${env.positional.len()}".len() }
+    let .Some(v) = env.vars.lookup(name.clone()) else { return 0 }
+    match v {
+        .Scalar { value, .. } => value.len(),
+        .Array { values, .. } => values.len(),
+        .Assoc { entries, .. } => entries.len(),
+    }
+}
+
+fn join_words(words: Vec<str>, sep: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    loop {
+        if i >= words.len() { break }
+        if i > 0 { out.push_str(sep) }
+        out.push_str(words.get_cloned(i) ?? "")
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn home_dir(env: core.Env) -> str {
+    let .Some(h) = env.get_scalar("HOME") else { return "" }
+    h
+}
+
+fn expand_tilde(env: core.Env, name: str) -> str {
+    if name.len() == 0 {
+        let h = home_dir(env)
+        if h.len() == 0 { return "~" }
+        return h
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("~")
+    out.push_str(name)
+    bytes_to_str(out)
+}
+
+fn hex_val(b: u8) -> i64 {
+    if b >= 48 && b <= 57 { return (b - 48).to_i64() }
+    if b >= 65 && b <= 70 { return (b - 55).to_i64() }
+    if b >= 97 && b <= 102 { return (b - 87).to_i64() }
+    -1
+}
+
+fn oct_val(b: u8) -> i64 {
+    if b >= 48 && b <= 55 { return (b - 48).to_i64() }
+    -1
+}
+
+fn decode_ansi_c(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b != 92 {
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        i += 1
+        if i >= s.len() { out.push_byte(92); break }
+        let e = s.byte(i)
+        if e == 110 { out.push_byte(10); i += 1; continue }
+        if e == 116 { out.push_byte(9); i += 1; continue }
+        if e == 114 { out.push_byte(13); i += 1; continue }
+        if e == 97 { out.push_byte(7); i += 1; continue }
+        if e == 98 { out.push_byte(8); i += 1; continue }
+        if e == 102 { out.push_byte(12); i += 1; continue }
+        if e == 118 { out.push_byte(11); i += 1; continue }
+        if e == 92 { out.push_byte(92); i += 1; continue }
+        if e == 39 { out.push_byte(39); i += 1; continue }
+        if e == 34 { out.push_byte(34); i += 1; continue }
+        if e == 63 { out.push_byte(63); i += 1; continue }
+        if e == 120 {
+            i += 1
+            let val: i64 = 0
+            let count: u64 = 0
+            loop {
+                if i >= s.len() || count >= 2 { break }
+                let hv = hex_val(s.byte(i))
+                if hv < 0 { break }
+                val = val * 16 + hv
+                i += 1
+                count += 1
+            }
+            out.push_byte(val.to_u8())
+            continue
+        }
+        if e >= 48 && e <= 55 {
+            let val: i64 = (e - 48).to_i64()
+            i += 1
+            let count: u64 = 0
+            loop {
+                if i >= s.len() || count >= 2 { break }
+                let ov = oct_val(s.byte(i))
+                if ov < 0 { break }
+                val = val * 8 + ov
+                i += 1
+                count += 1
+            }
+            out.push_byte(val.to_u8())
+            continue
+        }
+        out.push_byte(e)
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn find_char(s: str, c: u8, start: u64) -> Option<u64> {
+    let i = start
+    loop {
+        if i >= s.len() { break .None }
+        if s.byte(i) == c { break .Some(i) }
+        i += 1
+    }
+}
+
+fn has_prefix(s: str, pref: str) -> bool {
+    if pref.len() > s.len() { return false }
+    let i: u64 = 0
+    loop {
+        if i >= pref.len() { break true }
+        if s.byte(i) != pref.byte(i) { break false }
+        i += 1
+    }
+}
+
+fn has_suffix(s: str, suf: str) -> bool {
+    if suf.len() > s.len() { return false }
+    let start = s.len() - suf.len()
+    let i: u64 = 0
+    loop {
+        if i >= suf.len() { break true }
+        if s.byte(start + i) != suf.byte(i) { break false }
+        i += 1
+    }
+}
+
+fn trim_suffix(s: str, suf: str) -> str {
+    if !has_suffix(s, suf) { return s.clone() }
+    slice_str(s, 0, s.len() - suf.len())
+}
+
+fn trim_prefix(s: str, pref: str) -> str {
+    if !has_prefix(s, pref) { return s.clone() }
+    slice_str(s, pref.len(), s.len())
+}
+
+
+fn glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
+    if pi >= pat.len() { return ti >= text.len() }
+    let pc = pat.byte(pi)
+    if pc == 42 {
+        let np = pi + 1
+        loop {
+            if np >= pat.len() || pat.byte(np) != 42 { break }
+            np += 1
+        }
+        let nt = ti
+        loop {
+            if glob_match(pat, np, text, nt) { return true }
+            if nt >= text.len() { break }
+            nt += 1
+        }
+        false
+    } else if ti < text.len() {
+        if pc == 63 || pc == text.byte(ti) {
+            glob_match(pat, pi + 1, text, ti + 1)
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+fn apply_trim(s: str, op: str, pat: str) -> str {
+    if str_eq(op, "#") {
+        let end: u64 = 0
+        loop {
+            if end > s.len() { break }
+            let candidate = slice_str(s, 0, end)
+            if glob_match(pat, 0, candidate, 0) {
+                return slice_str(s, end, s.len())
+            }
+            if end == s.len() { break }
+            end += 1
+        }
+        return s.clone()
+    }
+    if str_eq(op, "##") {
+        let best: Option<u64> = .None
+        let end: u64 = 0
+        loop {
+            if end > s.len() { break }
+            let candidate = slice_str(s, 0, end)
+            if glob_match(pat, 0, candidate, 0) { best = .Some(end) }
+            if end == s.len() { break }
+            end += 1
+        }
+        let result = match best {
+            .Some(e) => slice_str(s, e, s.len()),
+            .None => s.clone(),
+        }
+        return result
+    }
+    if str_eq(op, "%") {
+        let best: Option<u64> = .None
+        let start: u64 = 0
+        loop {
+            if start > s.len() { break }
+            let candidate = slice_str(s, start, s.len())
+            if glob_match(pat, 0, candidate, 0) { best = .Some(start) }
+            if start == s.len() { break }
+            start += 1
+        }
+        let result = match best {
+            .Some(st) => slice_str(s, 0, st),
+            .None => s.clone(),
+        }
+        return result
+    }
+    if str_eq(op, "%%") {
+        let start: u64 = 0
+        loop {
+            if start > s.len() { break }
+            let candidate = slice_str(s, start, s.len())
+            if glob_match(pat, 0, candidate, 0) {
+                return slice_str(s, 0, start)
+            }
+            if start == s.len() { break }
+            start += 1
+        }
+        return s.clone()
+    }
+    s.clone()
+}
+
+fn quote_is_quoted(q: core.QuoteKind) -> bool {
+    match q {
+        .Unquoted => false,
+        .Single => true,
+        .Double => true,
+        .AnsiC => true,
+    }
+}
+
+fn byte_to_str(b: u8) -> str {
+    let buf = std.bytes.Bytes.new()
+    buf.push_byte(b)
+    bytes_to_str(buf)
+}
+
+fn join_with_ifs(env: core.Env, values: Vec<str>) -> str {
+    let sep = " "
+    let .Some(ifs) = env.get_scalar("IFS") else { return join_words(values, sep) }
+    if ifs.len() == 0 { return join_words(values, "") }
+    join_words(values, byte_to_str(ifs.byte(0)))
+}
+
+fn env_is_set(env: core.Env, name: str) -> bool {
+    match env.vars.lookup(name.clone()) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+fn assignable_name(name: str) -> bool {
+    if name.len() == 0 { return false }
+    is_alpha(name.byte(0))
+}
+
+fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
+    if str_eq(sub, "@") || str_eq(sub, "*") {
+        return join_with_ifs(env, values)
+    }
+    let idx_val = eval_arith(env, sub) catch { core.ParseError { .. } => 0 }
+    if idx_val == 0 { return "" }
+    let len = values.len().to_i64()
+    let zero = if idx_val > 0 {
+        idx_val - 1
+    } else {
+        len + idx_val
+    }
+    if zero < 0 || zero >= len { return "" }
+    values.get_cloned(zero.to_u64()) ?? ""
+}
+
+fn apply_substring(env: core.Env, val: str, rest: str) -> str fails { core.ParseError } {
+    let second_colon = find_char(rest, 58, 1)
+    let offset_text = match second_colon {
+        .Some(c) => slice_str(rest, 1, c),
+        .None => slice_str(rest, 1, rest.len()),
+    }
+    let offset = eval_arith(env, offset_text)?
+    let len_i = val.len().to_i64()
+    let start_i = if offset < 0 { len_i + offset } else { offset }
+    let start = if start_i < 0 { 0 } else if start_i > len_i { val.len() } else { start_i.to_u64() }
+    let end = match second_colon {
+        .Some(c) => {
+            let length_text = slice_str(rest, c + 1, rest.len())
+            let length = eval_arith(env, length_text)?
+            let wanted = start_i + length
+            if length < 0 {
+                let e = len_i + length
+                if e < start_i { start } else if e > len_i { val.len() } else { e.to_u64() }
+            } else if wanted > len_i {
+                val.len()
+            } else {
+                wanted.to_u64()
+            }
+        },
+        .None => val.len(),
+    }
+    slice_str(val, start, end)
+}
+
+fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fails { core.ParseError } {
+    if rest.len() == 0 { return val.clone() }
+    if has_prefix(rest, ":-") {
+        let def = slice_str(rest, 2, rest.len())
+        if val.len() == 0 { return def }
+        return val.clone()
+    }
+    if has_prefix(rest, ":=") {
+        let def = slice_str(rest, 2, rest.len())
+        if val.len() == 0 {
+            if assignable_name(name) { env.set_scalar(name, def) }
+            return def
+        }
+        return val.clone()
+    }
+    if has_prefix(rest, ":+") {
+        let alt = slice_str(rest, 2, rest.len())
+        if val.len() != 0 { return alt }
+        return ""
+    }
+    if has_prefix(rest, ":?") {
+        let msg = slice_str(rest, 2, rest.len())
+        if val.len() == 0 {
+            if msg.len() > 0 { fail arith_err("${name}: $msg") }
+            fail arith_err("${name}: parameter null or not set")
+        }
+        return val.clone()
+    }
+    if has_prefix(rest, ":") {
+        return apply_substring(env, val, rest)?
+    }
+    if has_prefix(rest, "%%") {
+        let pat = slice_str(rest, 2, rest.len())
+        return apply_trim(val, "%%", pat)
+    }
+    if has_prefix(rest, "##") {
+        let pat = slice_str(rest, 2, rest.len())
+        return apply_trim(val, "##", pat)
+    }
+    if has_prefix(rest, "%") {
+        let pat = slice_str(rest, 1, rest.len())
+        return apply_trim(val, "%", pat)
+    }
+    if has_prefix(rest, "#") {
+        let pat = slice_str(rest, 1, rest.len())
+        return apply_trim(val, "#", pat)
+    }
+    if has_prefix(rest, "-") {
+        let def = slice_str(rest, 1, rest.len())
+        if !env_is_set(env, name) { return def }
+        return val.clone()
+    }
+    if has_prefix(rest, "+") {
+        let alt = slice_str(rest, 1, rest.len())
+        if !env_is_set(env, name) { return "" }
+        return alt
+    }
+    if has_prefix(rest, "=") {
+        let def = slice_str(rest, 1, rest.len())
+        if !env_is_set(env, name) {
+            if assignable_name(name) { env.set_scalar(name, def) }
+            return def
+        }
+        return val.clone()
+    }
+    if has_prefix(rest, "?") {
+        let msg = slice_str(rest, 1, rest.len())
+        if !env_is_set(env, name) {
+            if msg.len() > 0 { fail arith_err("${name}: $msg") }
+            fail arith_err("${name}: parameter not set")
+        }
+        return val.clone()
+    }
+    val.clone()
+}
+
+struct ParamResult {
+    values: Vec<str>,
+    separate: bool,
+    quoted: bool,
+}
+
+fn one_param(value: str, quoted: bool) -> ParamResult {
+    ParamResult { values: [value.clone()], separate: false, quoted: quoted }
+}
+
+fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult {
+    if str_eq(name, "@") {
+        return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted }
+    }
+    if str_eq(name, "*") {
+        if quoted {
+            return one_param(join_with_ifs(env, env.positional), quoted)
+        }
+        return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted }
+    }
+    one_param(get_scalar(env, name), quoted)
+}
+
+fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
+    let quoted = quote_is_quoted(quote)
+    if body.len() == 0 { return one_param("", quoted) }
+    if body.byte(0) == 35 {
+        let target = slice_str(body, 1, body.len())
+        if target.len() == 0 {
+            return one_param("${env.positional.len()}", quoted)
+        }
+        let .Some(br) = find_char(target, 91, 0) else {
+            return one_param("${get_value_len(env, target)}", quoted)
+        }
+        let base = slice_str(target, 0, br)
+        return one_param("${get_value_len(env, base)}", quoted)
+    }
+    let i: u64 = 0
+    if i < body.len() {
+        let b0 = body.byte(i)
+        if b0 == 63 || b0 == 64 || b0 == 42 {
+            // '#' was handled above; '?', '@', '*' are one-byte special names.
+            i = 1
+        } else if is_digit(b0) {
+            loop {
+                if i >= body.len() { break }
+                if !is_digit(body.byte(i)) { break }
+                i += 1
+            }
+        } else if is_alpha(b0) {
+            loop {
+                if i >= body.len() { break }
+                if !is_alnum(body.byte(i)) { break }
+                i += 1
+            }
+        } else {
+            return one_param(get_scalar(env, body), quoted)
+        }
+    }
+    let name = slice_str(body, 0, i)
+    if i >= body.len() {
+        return named_expansion(env, name, quoted)
+    }
+    if body.byte(i) == 91 {
+        let .Some(rb) = find_char(body, 93, i + 1) else {
+            fail arith_err("unterminated subscript in parameter expansion")
+        }
+        let sub = slice_str(body, i + 1, rb)
+        let rest = slice_str(body, rb + 1, body.len())
+        let vals = get_array_values(env, name)
+        if rest.len() == 0 && str_eq(sub, "@") {
+            return ParamResult { values: vals, separate: true, quoted: quoted }
+        }
+        if rest.len() == 0 && str_eq(sub, "*") {
+            if quoted { return one_param(join_with_ifs(env, vals), quoted) }
+            return ParamResult { values: vals, separate: true, quoted: quoted }
+        }
+        let selected = select_subscript(env, vals, sub)
+        if rest.len() == 0 { return one_param(selected, quoted) }
+        let applied = apply_param_op(mut env, selected, name, rest)?
+        return one_param(applied, quoted)
+    }
+    let rest = slice_str(body, i, body.len())
+    let val = get_scalar(env, name)
+    let applied = apply_param_op(mut env, val, name, rest)?
+    one_param(applied, quoted)
+}
+
+fn option_is_true(env: core.Env, key: str) -> bool {
+    match env.options.lookup(key.clone()) {
+        .Some(v) => v,
+        .None => false,
+    }
+}
+
+fn sh_word_split_enabled(env: core.Env) -> bool {
+    option_is_true(env, "SH_WORD_SPLIT") || option_is_true(env, "shwordsplit")
+}
+
+fn ifs_contains(ifs: str, b: u8) -> bool {
+    if ifs.len() == 0 { return false }
+    let k: u64 = 0
+    loop {
+        if k >= ifs.len() { break false }
+        if ifs.byte(k) == b { break true }
+        k += 1
+    }
+}
+
+fn split_ifs_basic(env: core.Env, value: str) -> Vec<str> {
+    let ifs = match env.get_scalar("IFS") {
+        .Some(v) => v,
+        .None => " \t\n",
+    }
+    let out: Vec<str> = []
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let in_word = false
+    loop {
+        if i >= value.len() { break }
+        let b = value.byte(i)
+        if ifs_contains(ifs, b) {
+            if in_word {
+                out.push(bytes_to_str(buf))
+                buf.clear()
+                in_word = false
+            }
+        } else {
+            in_word = true
+            buf.push_byte(b)
+        }
+        i += 1
+    }
+    if in_word { out.push(bytes_to_str(buf)) }
+    out
+}
+
+fn append_separate(mut fields: Vec<str>, mut cur: std.bytes.Bytes, active: bool, values: Vec<str>) -> bool {
+    let i: u64 = 0
+    loop {
+        if i >= values.len() { break }
+        let v = values.get_cloned(i) ?? ""
+        if i == 0 {
+            cur.push_str(v)
+        } else {
+            fields.push(bytes_to_str(cur))
+            cur.clear()
+            cur.push_str(v)
+        }
+        i += 1
+    }
+    if values.len() > 0 { true } else { active }
+}
+
+/// Expand a single word into zero or more fields, mutating env for `${name:=...}`.
+///
+/// zsh 5.9 defaults are followed: unquoted scalar parameters are not IFS-split,
+/// while arrays and `@` expansions produce separate fields. Quoted `"${arr[@]}"`
+/// preserves empty elements and an empty array yields no field.
+pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core.ParseError } {
+    let fields: Vec<str> = []
+    let cur = std.bytes.Bytes.new()
+    let active = false
+    let i: u64 = 0
+    loop {
+        if i >= w.parts.len() { break }
+        let part = w.parts.get_cloned(i) ?? core.WordPart.Lit { text: "", quote: .Unquoted }
+        match part {
+            .Lit { text, quote } => {
+                match quote {
+                    .Single => {
+                        active = true
+                        cur.push_str(text)
+                    },
+                    .Double => {
+                        active = true
+                        let j: u64 = 0
+                        loop {
+                            if j >= text.len() { break }
+                            let b = text.byte(j)
+                            if b == 92 && j + 1 < text.len() {
+                                let n = text.byte(j + 1)
+                                if n == 36 || n == 34 || n == 92 || n == 96 {
+                                    cur.push_byte(n)
+                                    j += 2
+                                    continue
+                                }
+                            }
+                            cur.push_byte(b)
+                            j += 1
+                        }
+                    },
+                    .AnsiC => {
+                        active = true
+                        let decoded = decode_ansi_c(text)
+                        cur.push_str(decoded)
+                    },
+                    .Unquoted => {
+                        if text.len() > 0 { active = true }
+                        let j: u64 = 0
+                        loop {
+                            if j >= text.len() { break }
+                            let b = text.byte(j)
+                            if b == 92 && j + 1 < text.len() {
+                                cur.push_byte(text.byte(j + 1))
+                                j += 2
+                                continue
+                            }
+                            cur.push_byte(b)
+                            j += 1
+                        }
+                    },
+                }
+            },
+            .Var { name } => {
+                if str_eq(name, "@") || str_eq(name, "*") {
+                    active = append_separate(mut fields, mut cur, active, env.positional)
+                } else {
+                    let is_array = match env.vars.lookup(name.clone()) {
+                        .Some(.Array { .. }) => true,
+                        _ => false,
+                    }
+                    if is_array {
+                        let vals = get_array_values(env, name)
+                        active = append_separate(mut fields, mut cur, active, vals)
+                    } else {
+                        let val = get_scalar(env, name)
+                        if sh_word_split_enabled(env) {
+                            let parts = split_ifs_basic(env, val)
+                            active = append_separate(mut fields, mut cur, active, parts)
+                        } else if val.len() > 0 {
+                            active = true
+                            cur.push_str(val)
+                        }
+                    }
+                }
+            },
+            .Param { body, quote } => {
+                let pr = expand_param(mut env, body, quote)?
+                if pr.separate {
+                    active = append_separate(mut fields, mut cur, active, pr.values)
+                } else {
+                    let val = pr.values.get_cloned(0) ?? ""
+                    if pr.quoted {
+                        active = true
+                        cur.push_str(val)
+                    } else if sh_word_split_enabled(env) {
+                        let parts = split_ifs_basic(env, val)
+                        active = append_separate(mut fields, mut cur, active, parts)
+                    } else if val.len() > 0 {
+                        active = true
+                        cur.push_str(val)
+                    }
+                }
+            },
+            .Arith { body } => {
+                let val = eval_arith_mut(mut env, body)?
+                active = true
+                cur.push_str("${val}")
+            },
+            .CmdSub { .. } => {
+                fail arith_err("command substitution $(...) is not expanded by expand; exec must replace it with Lit/Param or call a resolver before expand")
+            },
+            .Tilde { name } => {
+                let val = expand_tilde(env, name)
+                active = true
+                cur.push_str(val)
+            },
+        }
+        i += 1
+    }
+    if active { fields.push(bytes_to_str(cur)) }
+    fields
+}
+
+/// Read-only compatibility wrapper. Assignments inside `${name:=...}` are evaluated
+/// on a clone and therefore do not persist; use `expand_word_mut` when env must update.
 pub fn expand_word(env: core.Env, w: core.Word) -> Vec<str> fails { core.ParseError } {
-    let _ = env
-    fail core.ParseError { message: "expansion not implemented", line: 0 }
+    let owned = env.clone()
+    expand_word_mut(mut owned, w)?
+}
+
+/// Expand multiple words, threading one mutable environment across words.
+pub fn expand_words_mut(mut env: core.Env, words: Vec<core.Word>) -> Vec<str> fails { core.ParseError } {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    loop {
+        if i >= words.len() { break }
+        let w = words.get_cloned(i) ?? core.Word { parts: [] }
+        let fields = expand_word_mut(mut env, w)?
+        let j: u64 = 0
+        loop {
+            if j >= fields.len() { break }
+            out.push(fields.get_cloned(j) ?? "")
+            j += 1
+        }
+        i += 1
+    }
+    out
+}
+
+/// Read-only compatibility wrapper around `expand_words_mut`.
+pub fn expand_words(env: core.Env, words: Vec<core.Word>) -> Vec<str> fails { core.ParseError } {
+    let owned = env.clone()
+    expand_words_mut(mut owned, words)?
+}
+
+/// Expand an assignment value word to one string; array fields join with spaces.
+pub fn expand_assign_value_mut(mut env: core.Env, w: core.Word) -> str fails { core.ParseError } {
+    let fields = expand_word_mut(mut env, w)?
+    if fields.len() == 0 { return "" }
+    join_words(fields, " ")
+}
+
+/// Read-only compatibility wrapper around `expand_assign_value_mut`.
+pub fn expand_assign_value(env: core.Env, w: core.Word) -> str fails { core.ParseError } {
+    let owned = env.clone()
+    expand_assign_value_mut(mut owned, w)?
 }
