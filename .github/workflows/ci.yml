@@ -1,0 +1,392 @@
+# CI for zsh-blood.
+#
+# Three jobs:
+#   blood  - pinned Blood 0.0.26 toolchain, `blood check`, `blood test`, and a
+#            release build of app.main -> out/zsh-blood (required gate).
+#   oracle - the Python differential/ztst harness checked against real zsh
+#            (required gate: the harness must be correct before it measures us).
+#   parity - the current candidate shell run through the same harness. This is
+#            informational while the shell is incomplete: every candidate
+#            command is continue-on-error and reports are uploaded. It must not
+#            be configured as a required check until parity is reached.
+#
+# Blood is not on any dependency bot's ecosystem, so its version and hashes are
+# pinned here by hand. Update BLOOD_VERSION/BLOOD_SHA256 and the toolchain cache
+# key together when bumping (see docs/ci.md).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Cancel superseded runs for the same branch/PR.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read-only checkout; artifact actions use the runner runtime token, not this.
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.26"
+  # SHA-256 of blood-0.0.26-linux-x86_64.tar.gz, taken from the release's
+  # SHA256SUMS.txt and cross-checked against the local 0.0.26 toolchain
+  # metadata (~/.blood/toolchains/v0.0.26/.archive-sha256).
+  BLOOD_SHA256: "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6"
+  # CI runners have many cores; cap Blood's parallel workers for predictable
+  # memory use. Local shared-host runs still use BLOOD_JOBS=1 under flock.
+  BLOOD_JOBS: "2"
+  # Upstream zsh source is fetched only for its Test/ harness (ztst.py). The
+  # oracle reference itself is the distro zsh installed by apt (/usr/bin/zsh).
+  ZSH_VERSION: "5.9.3"
+  # SHA-256 of the canonical zsh-5.9.3.tar.xz from https://www.zsh.org/pub/,
+  # byte-identical to the SourceForge mirror copy.
+  ZSH_SHA256: "460a07591097aab196da8befad6941e9495bd8412d1470e2fc3fac6b74d40c26"
+
+jobs:
+  blood:
+    name: Blood check, test, release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Never prompt or auto-download a different toolchain in CI; the binary
+      # we install is already the workspace-pinned 0.0.26.
+      BLOOD_TOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Blood's master cache root (objects, workspace db, package cache) is the
+      # Linux default $HOME/.cache/blood. Export the expanded path for the
+      # Blood steps; the cache action below addresses the same directory with
+      # a tilde path. The toolchain itself lives under ~/.blood (cached
+      # separately).
+      - name: Resolve BLOOD_CACHE_DIR
+        run: echo "BLOOD_CACHE_DIR=$HOME/.cache/blood" >> "$GITHUB_ENV"
+
+      # Blood lowers to LLVM IR and drives clang for IR->object plus ld.lld for
+      # the final link (observed with BLOOD_JOBS=1 on 0.0.26). The hosted image
+      # already carries clang, but install the linker/CRT pieces explicitly so
+      # an image refresh cannot break the build.
+      - name: Install clang, lld and C runtime pieces
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld
+          clang --version
+          ld.lld --version
+
+      - name: Restore Blood toolchain cache
+        id: cache-toolchain
+        uses: actions/cache@v6
+        with:
+          # Keep the version and hash in the key in sync with env above.
+          path: ~/.blood/toolchains/v0.0.26
+          key: blood-toolchain-v0.0.26-linux-x86_64-48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+
+      - name: Install pinned Blood 0.0.26 (checksum verified)
+        run: |
+          set -euo pipefail
+          ver="${BLOOD_VERSION}"
+          asset="blood-${ver}-linux-x86_64.tar.gz"
+          prefix="$HOME/.blood/toolchains/v${ver}"
+          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+
+          if [ -x "$prefix/blood" ]; then
+            echo "blood ${ver} already present at $prefix (toolchain cache hit)"
+          else
+            work="$(mktemp -d)"
+            trap 'rm -rf "$work"' EXIT
+            curl -fSL --retry 3 --retry-delay 2 \
+              -o "$work/$asset" "$base/$asset"
+            curl -fSL --retry 3 --retry-delay 2 \
+              -o "$work/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+
+            # 1) Verify against the release's own SHA256SUMS.txt (fail closed).
+            awk -v a="$asset" '$2 == a { print $1 "  " a }' \
+              "$work/SHA256SUMS.txt" > "$work/$asset.sha256"
+            test -s "$work/$asset.sha256"
+            (cd "$work" && sha256sum -c "$asset.sha256")
+
+            # 2) Verify against the hash pinned in this workflow.
+            printf '%s  %s\n' "${BLOOD_SHA256}" "$work/$asset" \
+              | sha256sum -c -
+
+            # The archive has no top-level directory: blood, blood-dev and
+            # std-store/ are at its root, so extract straight into the prefix.
+            mkdir -p "$prefix"
+            tar -xzf "$work/$asset" -C "$prefix"
+          fi
+
+          chmod +x "$prefix/blood"
+          "$prefix/blood" --version | grep -F "blood ${ver}"
+          echo "$prefix" >> "$GITHUB_PATH"
+
+      - name: Restore Blood build cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/blood
+          # No package.lock exists yet and all deps are workspace members, so
+          # key on the manifests; Blood's own content-addressed cache handles
+          # source-level incremental reuse.
+          key: blood-buildcache-v0.0.26-${{ hashFiles('workspace.blood', '**/package.blood') }}
+          restore-keys: |
+            blood-buildcache-v0.0.26-
+
+      - name: blood check
+        run: blood check
+
+      - name: blood test
+        run: blood test
+
+      - name: Build release binary
+        run: blood build app.main --release -o out/zsh-blood
+
+      - name: Verify release binary
+        run: |
+          set -euxo pipefail
+          test -x out/zsh-blood
+          file out/zsh-blood
+          ./out/zsh-blood --version
+
+      - name: Upload zsh-blood binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: zsh-blood-linux-x86_64
+          path: out/zsh-blood
+          if-no-files-found: error
+          retention-days: 14
+
+  oracle:
+    name: Oracle harness self-check against real zsh
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install zsh and Python
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zsh
+          /usr/bin/zsh --version
+          python3 --version
+
+      # tools/ztst.py drives zsh's unchanged upstream Test/runtests.zsh and
+      # needs the zsh 5.9.3 Test/ tree (zsh-source is deliberately not
+      # vendored in this repo). Fetch and verify just this once per job.
+      - name: Fetch pinned zsh 5.9.3 test harness
+        id: zsh-source
+        run: |
+          set -euo pipefail
+          ver="${ZSH_VERSION}"
+          tarball_name="zsh-${ver}.tar.xz"
+          work="$RUNNER_TEMP/zsh-source"
+          mkdir -p "$work"
+          tarball="$work/$tarball_name"
+
+          urls=(
+            "https://www.zsh.org/pub/zsh-${ver}.tar.xz"
+            "https://downloads.sourceforge.net/project/zsh/zsh/${ver}/zsh-${ver}.tar.xz"
+          )
+          downloaded=0
+          for url in "${urls[@]}"; do
+            if curl -fSL --retry 3 --retry-delay 2 --max-time 180 \
+                 -o "$tarball" "$url"; then
+              downloaded=1
+              break
+            fi
+          done
+          test "$downloaded" -eq 1
+
+          printf '%s  %s\n' "${ZSH_SHA256}" "$tarball" | sha256sum -c -
+          tar -xJf "$tarball" -C "$work"
+
+          src="$work/zsh-${ver}"
+          test -f "$src/Test/runtests.zsh"
+          test -f "$src/Test/ztst.zsh"
+          echo "ZSH_SOURCE_DIR=$src" >> "$GITHUB_ENV"
+          echo "Using zsh test harness at $src"
+
+      # zsh vs zsh must be byte-identical: this validates the oracle sandbox,
+      # normalisation and reporting before any candidate is judged.
+      - name: Oracle self-check (zsh vs zsh, --quick)
+        run: >
+          python3 tools/oracle.py
+          --shell /usr/bin/zsh --oracle /usr/bin/zsh --quick
+
+      # The one-command local gate, also against real zsh. Runs the quick
+      # differential subset plus the A03 quoting ztst smoke (11 blocks).
+      - name: tools/check.sh /usr/bin/zsh
+        run: tools/check.sh /usr/bin/zsh
+
+      # The full 137-case corpus self-check is only a few seconds when both
+      # shells are real zsh, so run it as an additional required harness check.
+      - name: Full corpus self-check (137 cases, zsh vs zsh)
+        run: >
+          python3 tools/oracle.py
+          --shell /usr/bin/zsh --oracle /usr/bin/zsh
+          --json reports/selfcheck-full.json
+
+      - name: Upload self-check reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oracle-selfcheck-reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  parity:
+    name: Candidate parity snapshot (non-blocking)
+    runs-on: ubuntu-latest
+    needs: blood
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install zsh and Python
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y zsh
+          /usr/bin/zsh --version
+          python3 --version
+
+      - name: Fetch pinned zsh 5.9.3 test harness
+        run: |
+          set -euo pipefail
+          ver="${ZSH_VERSION}"
+          tarball_name="zsh-${ver}.tar.xz"
+          work="$RUNNER_TEMP/zsh-source"
+          mkdir -p "$work"
+          tarball="$work/$tarball_name"
+          urls=(
+            "https://www.zsh.org/pub/zsh-${ver}.tar.xz"
+            "https://downloads.sourceforge.net/project/zsh/zsh/${ver}/zsh-${ver}.tar.xz"
+          )
+          downloaded=0
+          for url in "${urls[@]}"; do
+            if curl -fSL --retry 3 --retry-delay 2 --max-time 180 \
+                 -o "$tarball" "$url"; then
+              downloaded=1
+              break
+            fi
+          done
+          test "$downloaded" -eq 1
+          printf '%s  %s\n' "${ZSH_SHA256}" "$tarball" | sha256sum -c -
+          tar -xJf "$tarball" -C "$work"
+          src="$work/zsh-${ver}"
+          test -f "$src/Test/runtests.zsh"
+          echo "ZSH_SOURCE_DIR=$src" >> "$GITHUB_ENV"
+
+      - name: Download candidate binary
+        uses: actions/download-artifact@v8
+        with:
+          name: zsh-blood-linux-x86_64
+          path: out
+
+      - name: Prepare candidate
+        run: |
+          set -euxo pipefail
+          chmod +x out/zsh-blood
+          ./out/zsh-blood --version
+
+      # The shell is still being implemented, so candidate mismatches are
+      # expected. continue-on-error keeps this job informational; the JSON is
+      # the measured pass/fail record. Do not turn this into a required check
+      # until docs/parity.md reports the locked slice is green.
+      - name: Candidate full differential corpus (non-blocking)
+        id: parity-oracle
+        continue-on-error: true
+        run: >
+          python3 tools/oracle.py
+          --shell out/zsh-blood --oracle /usr/bin/zsh
+          --json reports/parity-oracle.json
+
+      - name: Candidate ztst A03 smoke (non-blocking)
+        id: parity-ztst
+        continue-on-error: true
+        run: >
+          python3 tools/ztst.py
+          --candidate out/zsh-blood --files A03 --timeout 30
+          --json reports/parity-ztst-a03.json
+
+      - name: Parity summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          lines = ["## Candidate parity snapshot (non-blocking)", ""]
+
+          op = Path("reports/parity-oracle.json")
+          if op.is_file():
+              d = json.loads(op.read_text(encoding="utf-8"))
+              c = d.get("counts", {})
+              lines += [
+                  "### Differential corpus (candidate vs real zsh)",
+                  "",
+                  f"- total={c.get('total')} passed={c.get('passed')} "
+                  f"failed={c.get('failed')} skipped={c.get('skipped')} "
+                  f"excluded={c.get('excluded')} "
+                  f"gate_failures={c.get('gate_failures')}",
+                  f"- candidate: `{d.get('shell')}`",
+                  f"- oracle: `{d.get('oracle_version')}`",
+                  "",
+              ]
+          else:
+              lines += [
+                  "### Differential corpus",
+                  "",
+                  "_No oracle JSON produced (missing candidate or harness error)._",
+                  "",
+              ]
+
+          zp = Path("reports/parity-ztst-a03.json")
+          if zp.is_file():
+              z = json.loads(zp.read_text(encoding="utf-8"))
+              t = z.get("totals", {})
+              lines += [
+                  "### ztst A03 (candidate through upstream zsh harness)",
+                  "",
+                  f"- files: {t.get('files_passed')} pass / "
+                  f"{t.get('files_failed')} fail / {t.get('files_error')} error "
+                  f"(of {t.get('files_total')})",
+                  f"- blocks: {t.get('blocks_passed')} pass / "
+                  f"{t.get('blocks_failed')} fail / {t.get('blocks_skipped')} skip / "
+                  f"{t.get('blocks_error')} error (of {t.get('blocks_total')})",
+                  "",
+              ]
+
+          summary = "\n".join(lines)
+          print(summary)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(summary + "\n")
+          PY
+
+      - name: Upload parity reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: parity-reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 30

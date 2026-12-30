@@ -1,0 +1,15 @@
+# Keep GitHub Actions references current. The Blood toolchain itself is not a
+# Dependabot ecosystem: bump BLOOD_VERSION/BLOOD_SHA256 in
+# .github/workflows/ci.yml by hand after verifying the release checksums.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
