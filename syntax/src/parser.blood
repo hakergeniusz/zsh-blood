@@ -234,6 +234,19 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
                 if depth == 0 { break }
                 continue
             }
+            if bj == 36 && j + 1 < n && text.byte(j + 1) == 39 {
+                // ANSI-C $'...' quote inside command substitution: backslash
+                // escapes the next byte (including \').
+                j = j + 2
+                loop {
+                    if j >= n { fail core.ParseError { message: "unterminated dollar-single quote in $(...)", line: line } }
+                    let cj = text.byte(j)
+                    if cj == 39 { j = j + 1; break }
+                    if cj == 92 && j + 1 < n { j = j + 2; continue }
+                    j = j + 1
+                }
+                continue
+            }
             if bj == 39 {
                 j = j + 1
                 loop {
