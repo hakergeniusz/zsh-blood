@@ -8,11 +8,16 @@ The look follows the editorial infographic launch style of recent Blood
 projects: cream/crimson/ink palette, large serif data cards, monospaced
 terminal and test labels, code card, and an echo typography end card.
 
+The soundtrack is a 20-second 140 BPM dark cinematic tech-trailer cue
+(synth bass, four-on-the-floor kick, snare/claps, 16th hats, supersaw pads,
+pluck arps, risers/impacts and reverb resolve), matching the cinematic
+trailer vibe identified in the reference launch video.
+
 - `launch.json` - Bloodshot project: five scenes with kinetic typography,
   data cards, a test-tile mosaic, terminal code, and the synthesized
   soundtrack in `soundtrack.wav`.
 - `make_project.py` - regenerates `launch.json`.
-- `gen_sound.py` - synthesizes `soundtrack.wav` (stdlib only).
+- `gen_sound.py` - synthesizes `soundtrack.wav` (requires Python 3 + numpy).
 - `fonts/` - Anton, OpenMono Brand, IBM Plex Mono, Noto Serif; all under the
   SIL Open Font License 1.1 (see `fonts/OFL-AND-NOTICES.md` and
   `fonts/OFL-NotoSerif.txt`).
