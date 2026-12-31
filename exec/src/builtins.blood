@@ -14,7 +14,7 @@ pub fn is_builtin(name: str) -> bool {
         name == "read" || name == "getopts" || name == "alias" ||
         name == "unalias" || name == "setopt" || name == "unsetopt" ||
         name == "trap" || name == "ulimit" || name == "history" ||
-        name == "fc" || name == "time" || name == "emulate"
+        name == "fc" || name == "time" || name == "emulate" || name == "umask"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -55,6 +55,14 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     if name == "emulate" {
         // v0.1 runs in the default zsh mode already; accept -R/-L and the
         // common emulation names so upstream test wrappers proceed.
+        return er(0)
+    }
+    if name == "umask" {
+        if args.len() == 0 {
+            out.push("0022\n")
+        } else {
+            env_set_scalar(mut env, "UMASK".clone(), args[0].clone(), false)
+        }
         return er(0)
     }
     if name == "export" {
