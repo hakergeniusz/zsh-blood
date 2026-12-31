@@ -385,3 +385,297 @@ test "repl editor config enables autosaved history" {
     assert off.history_path == ""
     assert off.history_autosave
 }
+
+// --- Startup and CLI option-flow tests (zsh 5.9.3 semantics) --------------
+
+fn opts_has(opts: Vec<(str, bool)>, key: str, on: bool) -> bool {
+    for opt in opts {
+        if opt.0 == key && opt.1 == on {
+            return true
+        }
+    }
+    false
+}
+
+test "login and global-rcs flags parse for short and long forms" {
+    let short_l = parse_cli(["-l", "-c", "echo hi"])
+    assert short_l.mode == CliMode.Command
+    assert short_l.login
+    assert opts_has(short_l.options, "LOGIN", true)
+    let long_l = parse_cli(["--login"])
+    assert long_l.mode == CliMode.Stdin
+    assert long_l.login
+    assert opts_has(long_l.options, "LOGIN", true)
+
+    let d = parse_cli(["-d"])
+    assert d.no_global_rcs
+    assert !d.no_rcs
+    assert opts_has(d.options, "GLOBAL_RCS", false)
+    let long_d = parse_cli(["--no-globalrcs"])
+    assert long_d.no_global_rcs
+    assert opts_has(long_d.options, "GLOBAL_RCS", false)
+    let long_d2 = parse_cli(["--no-global-rcs"])
+    assert long_d2.no_global_rcs
+
+    let f = parse_cli(["-f"])
+    assert f.no_rcs
+    assert !f.no_global_rcs
+    let rcs = parse_cli(["--rcs"])
+    assert !rcs.no_rcs
+    let globalrcs = parse_cli(["--globalrcs"])
+    assert !globalrcs.no_global_rcs
+}
+
+test "clusters -lic and -fl keep login, interactive, command, and rc flags" {
+    let lic = parse_cli(["-lic", "echo cmd"])
+    assert lic.mode == CliMode.Command
+    assert lic.command == "echo cmd"
+    assert lic.login
+    assert lic.force_interactive
+    assert !lic.no_rcs
+    assert opts_has(lic.options, "LOGIN", true)
+
+    let fl = parse_cli(["-fl"])
+    assert fl.mode == CliMode.Stdin
+    assert fl.login
+    assert fl.no_rcs
+    assert opts_has(fl.options, "RCS", false)
+    let dfl = parse_cli(["-dfl"])
+    assert dfl.login && dfl.no_rcs && dfl.no_global_rcs
+
+    let long = parse_cli(["--login", "--no-globalrcs", "--noexec", "s.zsh", "p"])
+    assert long.mode == CliMode.Script
+    assert long.script == "s.zsh"
+    assert long.login && long.no_global_rcs
+    assert long.positional.len() == 1 && long.positional[0] == "p"
+}
+
+test "noexec verbose xtrace and -g set the matching options" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess } {
+        let n_short = prepare_env(parse_cli(["-n"]))
+        assert !n_short.option_enabled("EXEC")
+        assert n_short.option_enabled("NO_EXEC")
+        let n_long = prepare_env(parse_cli(["--noexec"]))
+        assert !n_long.option_enabled("EXEC")
+        assert n_long.option_enabled("NO_EXEC")
+        let n_long2 = prepare_env(parse_cli(["--no-exec"]))
+        assert !n_long2.option_enabled("EXEC")
+        let v = prepare_env(parse_cli(["-v"]))
+        assert v.option_enabled("VERBOSE")
+        let long_v = prepare_env(parse_cli(["--verbose"]))
+        assert long_v.option_enabled("VERBOSE")
+        let x = prepare_env(parse_cli(["-xv"]))
+        assert x.option_enabled("XTRACE") && x.option_enabled("VERBOSE")
+        let long_x = prepare_env(parse_cli(["--xtrace"]))
+        assert long_x.option_enabled("XTRACE")
+        let g = prepare_env(parse_cli(["-g"]))
+        assert g.option_enabled("HIST_IGNORE_SPACE")
+        let long_i = prepare_env(parse_cli(["--interactive"]))
+        assert long_i.option_enabled("INTERACTIVE")
+    }
+}
+
+test "argv0 starting with dash is detected as login" {
+    assert argv0_is_login("-zsh")
+    assert argv0_is_login("-")
+    assert !argv0_is_login("zsh")
+    assert !argv0_is_login("/usr/bin/zsh")
+    assert !argv0_is_login("")
+}
+
+test "global config dir resolution prefers /etc/zsh then /etc" {
+    assert resolve_global_config_dir(true) == "/etc/zsh"
+    assert resolve_global_config_dir(false) == "/etc"
+}
+
+fn write_startup_marker(path: str, marker: str, log: str) -> ()
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    std.sys.write_text(path, "print -r -- ${marker} >> '${log}'\n")?
+}
+
+fn write_full_startup_tree(home: str, zdot: str, global: str, log: str) -> ()
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    std.sys.Fs.make_dir_all(home.clone())?
+    std.sys.Fs.make_dir_all(zdot.clone())?
+    std.sys.Fs.make_dir_all(global.clone())?
+    write_startup_marker("${global}/zshenv", "global-zshenv", log.clone())?
+    write_startup_marker("${global}/zprofile", "global-zprofile", log.clone())?
+    write_startup_marker("${global}/zshrc", "global-zshrc", log.clone())?
+    write_startup_marker("${global}/zlogin", "global-zlogin", log.clone())?
+    write_startup_marker("${global}/zlogout", "global-zlogout", log.clone())?
+    write_startup_marker("${zdot}/.zshenv", "user-zshenv", log.clone())?
+    write_startup_marker("${zdot}/.zprofile", "user-zprofile", log.clone())?
+    write_startup_marker("${zdot}/.zshrc", "user-zshrc", log.clone())?
+    write_startup_marker("${zdot}/.zlogin", "user-zlogin", log.clone())?
+    write_startup_marker("${zdot}/.zlogout", "user-zlogout", log.clone())?
+}
+
+test "interactive login startup and logout order matches zsh" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-startup-login")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_full_startup_tree(home.clone(), zdot.clone(), global.clone(), log.clone())?
+        let env = core.Env.new()
+        env.set_scalar("HOME", home.clone())
+        env.set_scalar("ZDOTDIR", zdot.clone())
+        env.options.insert("LOGIN".clone(), true)
+        env.options.insert("INTERACTIVE".clone(), true)
+        run_startup_files_in(mut env, global.clone())
+        let before = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert before == "global-zshenv\nuser-zshenv\nglobal-zprofile\nuser-zprofile\nglobal-zshrc\nuser-zshrc\nglobal-zlogin\nuser-zlogin\n"
+        run_logout_files(mut env, global.clone())
+        let after = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after == "${before}user-zlogout\nglobal-zlogout\n"
+    }
+}
+
+test "noninteractive login shell skips zshrc and logout files" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-startup-nonint")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_full_startup_tree(home.clone(), zdot.clone(), global.clone(), log.clone())?
+        let env = core.Env.new()
+        env.set_scalar("HOME", home.clone())
+        env.set_scalar("ZDOTDIR", zdot.clone())
+        env.options.insert("LOGIN".clone(), true)
+        run_startup_files_in(mut env, global.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "global-zshenv\nuser-zshenv\nglobal-zprofile\nuser-zprofile\nglobal-zlogin\nuser-zlogin\n"
+        run_logout_files(mut env, global.clone())
+        let after = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after == got
+    }
+}
+
+test "interactive nonlogin shell sources only zshenv and zshrc" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-startup-int")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_full_startup_tree(home.clone(), zdot.clone(), global.clone(), log.clone())?
+        let env = core.Env.new()
+        env.set_scalar("HOME", home.clone())
+        env.set_scalar("ZDOTDIR", zdot.clone())
+        env.options.insert("INTERACTIVE".clone(), true)
+        run_startup_files_in(mut env, global.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "global-zshenv\nuser-zshenv\nglobal-zshrc\nuser-zshrc\n"
+        run_logout_files(mut env, global.clone())
+        let after = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after == got
+    }
+}
+
+test "-f skips all rc files except global zshenv and -d skips only global files" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-startup-fd")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_full_startup_tree(home.clone(), zdot.clone(), global.clone(), log.clone())?
+
+        let env_f = core.Env.new()
+        env_f.set_scalar("HOME", home.clone())
+        env_f.set_scalar("ZDOTDIR", zdot.clone())
+        env_f.options.insert("LOGIN".clone(), true)
+        env_f.options.insert("INTERACTIVE".clone(), true)
+        env_f.options.insert("RCS".clone(), false)
+        run_startup_files_in(mut env_f, global.clone())
+        let got_f = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got_f == "global-zshenv\n"
+        run_logout_files(mut env_f, global.clone())
+        let after_f = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after_f == "global-zshenv\n"
+
+        std.sys.write_text(log.clone(), "")?
+        let env_d = core.Env.new()
+        env_d.set_scalar("HOME", home.clone())
+        env_d.set_scalar("ZDOTDIR", zdot.clone())
+        env_d.options.insert("LOGIN".clone(), true)
+        env_d.options.insert("INTERACTIVE".clone(), true)
+        env_d.options.insert("GLOBAL_RCS".clone(), false)
+        run_startup_files_in(mut env_d, global.clone())
+        let got_d = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got_d == "global-zshenv\nuser-zshenv\nuser-zprofile\nuser-zshrc\nuser-zlogin\n"
+        run_logout_files(mut env_d, global.clone())
+        let after_d = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after_d == "${got_d}user-zlogout\n"
+    }
+}
+
+test "noexec skips startup and logout files; ZDOTDIR overrides HOME" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-startup-noexec")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_full_startup_tree(home.clone(), zdot.clone(), global.clone(), log.clone())?
+        write_startup_marker("${home}/.zshenv", "home-zshenv", log.clone())?
+        std.sys.write_text(log.clone(), "")?
+        let env = core.Env.new()
+        env.set_scalar("HOME", home.clone())
+        env.set_scalar("ZDOTDIR", zdot.clone())
+        env.options.insert("LOGIN".clone(), true)
+        env.options.insert("INTERACTIVE".clone(), true)
+        let _ = env.set_option("NOEXEC".clone())
+        run_startup_files_in(mut env, global.clone())
+        run_logout_files(mut env, global.clone())
+        let got_noexec = std.sys.Fs.read_text(log.clone()) catch { _ => "MISSING" }
+        assert got_noexec == ""
+
+        let env2 = core.Env.new()
+        env2.set_scalar("HOME", home.clone())
+        env2.set_scalar("ZDOTDIR", zdot.clone())
+        env2.options.insert("EXEC".clone(), true)
+        run_startup_files_in(mut env2, global.clone())
+        let got_zdot = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got_zdot == "global-zshenv\nuser-zshenv\n"
+    }
+}
+
+test "startup file can unset rcs to stop later files" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-startup-dyn")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_full_startup_tree(home.clone(), zdot.clone(), global.clone(), log.clone())?
+        std.sys.write_text("${zdot}/.zshenv", "print -r -- user-zshenv >> '${log}'\nunsetopt rcs\n")?
+        let env = core.Env.new()
+        env.set_scalar("HOME", home.clone())
+        env.set_scalar("ZDOTDIR", zdot.clone())
+        env.options.insert("LOGIN".clone(), true)
+        env.options.insert("INTERACTIVE".clone(), true)
+        run_startup_files_in(mut env, global.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "global-zshenv\nuser-zshenv\n"
+        run_logout_files(mut env, global.clone())
+        let after = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after == got
+    }
+}

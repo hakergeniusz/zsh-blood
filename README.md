@@ -101,10 +101,33 @@ out/zsh-blood --help
 ```
 
 Option processing stops at the first script operand. Supported options include
-`-c CMD [NAME [ARG ...]]`, `-s`, `-`, `--`, `-f`/`--no-rcs`, `-i`, `-o`/`+o`,
-short clusters such as `-fi`, and the usual `-e`/`-u`/`-x`/`-v`/`-n` flags.
-If no `-c` or script is given, a pipe is read line-buffered as a script without
-prompts.
+`-c CMD [NAME [ARG ...]]`, `-s`, `-`, `--`, `-f`/`--no-rcs`,
+`-d`/`--no-globalrcs`, `-l`/`--login`, `-i`, `-n`/`--noexec`, `-o`/`+o`,
+short clusters such as `-fi`, `-fl`, and `-lic`, and the usual
+`-e`/`-u`/`-x`/`-v`/`-g` flags. Long forms such as `--verbose`, `--xtrace`,
+and `--interactive` map to option names; `--emulate MODE` remains a leading
+reset. A login shell is also selected when `argv[0]` starts with `-`
+(`exec -a -zsh ...`), with `$0` keeping that name. If no `-c` or script is
+given, a pipe is read line-buffered as a script without prompts.
+
+Startup files follow zsh 5.9.3 order for native zsh emulation:
+
+1. `/etc/zsh/zshenv` (or `/etc/zshenv` when `/etc/zsh` is absent) is always
+   sourced while commands execute, even with `-f` or `-d`.
+2. `$ZDOTDIR/.zshenv` (ZDOTDIR defaults to HOME when unset); `-f` skips it.
+3. Login shells (`-l`/`--login` or dash-prefixed `argv[0]`): global
+   `zprofile`, then `$ZDOTDIR/.zprofile`.
+4. Interactive shells: global `zshrc`, then `$ZDOTDIR/.zshrc`.
+5. Login shells: global `zlogin`, then `$ZDOTDIR/.zlogin`.
+6. Interactive login shells on exit: `$ZDOTDIR/.zlogout`, then global
+   `zlogout`.
+
+`-d`/`--no-globalrcs` suppresses only the global profile/rc/login/logout files,
+while `-f`/`--no-rcs` clears RCS and skips every rc file except global
+`zshenv`. RCS/GLOBAL_RCS are re-checked before each file, so a startup file can
+disable later ones. `-n`/`--noexec` parses but does not execute commands or
+startup files. Missing files are ignored. Calls to `.zlogout` run before the
+`EXIT` trap for login interactive shells.
 
 ### Interactive REPL
 
@@ -131,9 +154,11 @@ On a TTY the REPL uses `lineedit` raw-mode line editing:
 - Prompt from `PS1` (default `zsh-blood% `) supporting `%#`, `%~`, `%?`, `%n`,
   `%m`, `%d`, `%/`, `%%`; continuation prompt is `> ` for unclosed quotes,
   braces, `if`/`while` blocks, and trailing `|`, `|&`, `&&`, `||`, or `\`.
-- Sources `$ZDOTDIR/.zshenv` then `$ZDOTDIR/.zshrc` (`ZDOTDIR` defaults to
-  `$HOME`) unless `-f`/`--no-rcs` is given. Missing files are ignored;
-  startup parse/execution errors warn without aborting the REPL.
+- Sources startup files in zsh order (global/user `zshenv`, login `zprofile`,
+  interactive `zshrc`, login `zlogin`; user then global `zlogout` on exit),
+  respecting `-f`/`--no-rcs`, `-d`/`--no-globalrcs`, and `-l`/`--login`.
+  Missing files are ignored; startup parse/execution errors warn without
+  aborting the REPL.
 - Syntax/runtime errors print to stderr and keep the REPL alive. `exit N` and
   EOF return the last status.
 
@@ -254,10 +279,14 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
   stage-6 `V`-module corpus is extracted and oracle-validated but candidate
   parity against zsh-blood is not recorded yet, and `A09` zwc plus
   `Z01`-`Z03` helpers are covered by stage 5.
-- **Startup files and emulation are partial.** The REPL sources only
-  `$ZDOTDIR/.zshenv` and `$ZDOTDIR/.zshrc` (no login/logout profile files or
-  global rc files on `main`). Full sh/ksh/POSIX emulation, locale/multibyte edge
-  cases, and complete signal/job semantics remain roadmap work.
+- **Startup files and emulation are partial.** Native zsh global/user
+  `zshenv`/`zprofile`/`zshrc`/`zlogin`/`zlogout` ordering, `ZDOTDIR`, `-f`,
+  `-d`, `-l`, `-n`, and interactive login logout are implemented, but the
+  sh/ksh `/etc/profile` + `.profile` + `$ENV` startup branch, zwc precompiled
+  startup files, and the `zsh/newuser` module are not. Global config uses
+  `/etc/zsh` when present, else `/etc`. Full sh/ksh/POSIX emulation,
+  locale/multibyte edge cases, and complete signal/job semantics remain
+  roadmap work.
 - **Drop-in caveats.** Treat this as an actively developed parity project, not
   a certified drop-in replacement for `/usr/bin/zsh`. Command failures outside
   the tested corpora may differ in wording, status, or unsupported features.

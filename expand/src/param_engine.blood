@@ -3360,9 +3360,15 @@ fn pe_resolve_base(env: core.Env, name: str, flags: PeFlags) -> (Vec<str>, bool,
     if name == "!" { return (["${env.last_bg_pid}"], false, false, true) }
     if name == "-" {
         let letters = "569X"
-        if env.option_enabled("XTRACE") { letters.push("x") }
+        if !env.option_enabled("GLOBAL_RCS") { letters.push("d") }
         if env.option_enabled("ERREXIT") { letters.push("e") }
+        if !env.option_enabled("RCS") { letters.push("f") }
+        if env.option_enabled("HIST_IGNORE_SPACE") { letters.push("g") }
+        if env.option_enabled("INTERACTIVE") { letters.push("i") }
+        if env.option_enabled("LOGIN") { letters.push("l") }
         if env.option_enabled("NOUNSET") { letters.push("u") }
+        if env.option_enabled("VERBOSE") { letters.push("v") }
+        if env.option_enabled("XTRACE") { letters.push("x") }
         return ([letters], false, false, true)
     }
     if name == "0" { return ([env.argv0.clone()], false, false, true) }

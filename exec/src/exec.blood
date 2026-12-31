@@ -1218,12 +1218,19 @@ fn zshb_post_command(mut env: core.Env, r: ExecResult)
 pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let state = clone_env(env)
     init_env(mut state)
-    let top_name = if state.argv0.contains("/") { state.argv0.clone() } else { "zsh".clone() }
-    zshb_ctx_set(mut state, top_name.clone(), top_name, 0, -1)
-    env_set_scalar(mut state, "__zshb_cur_line".clone(), "0".clone(), false)
-    let r = run_script_state(mut state, script)
-    let status = zshb_run_exit_trap(mut state, r.status)
-    status
+    let r = run_script_prepared(mut state, script)
+    zshb_run_exit_trap(mut state, r.status)
+}
+
+/// Run an already-initialised shell state (after `init_env` and startup
+/// files), establishing the top-level source context without cloning the
+/// environment so startup state changes and function definitions persist.
+pub fn run_script_prepared(mut env: core.Env, script: core.Script) -> ExecResult
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let top_name = if env.argv0.contains("/") { env.argv0.clone() } else { "zsh".clone() }
+    zshb_ctx_set(mut env, top_name.clone(), top_name, 0, -1)
+    env_set_scalar(mut env, "__zshb_cur_line".clone(), "0".clone(), false)
+    run_script_state(mut env, script)
 }
 
 pub fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -1333,21 +1340,20 @@ pub fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Proc
         }
         break
     }
-    // zsh increments SHLVL on startup (parsing any numeric prefix).
-    if env.vars.contains("SHLVL") {
-        let raw = env_get_scalar(env, "SHLVL")
-        let b = std.bytes.of_str(raw.clone())
-        let n: u64 = 0
-        let i: u64 = 0
-        while i < b.len() {
-            let c = b[i]
-            if c < 48 || c > 57 { break }
-            n = n * 10 + (c - 48).to_u64()
-            i += 1
-        }
-        let val = "${n + 1}"
-        env.vars.insert("SHLVL".clone(), core.Variable.Scalar { value: val, exported: true, readonly: false })
+    // zsh increments SHLVL on startup (parsing any numeric prefix); an
+    // unset or non-numeric SHLVL starts at 0 and becomes 1.
+    let raw = if env.vars.contains("SHLVL".clone()) { env_get_scalar(env, "SHLVL") } else { "0".clone() }
+    let b = std.bytes.of_str(raw.clone())
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < 48 || c > 57 { break }
+        n = n * 10 + (c - 48).to_u64()
+        i += 1
     }
+    let val = "${n + 1}"
+    env.vars.insert("SHLVL".clone(), core.Variable.Scalar { value: val, exported: true, readonly: false })
     env.status = 0
 }
 

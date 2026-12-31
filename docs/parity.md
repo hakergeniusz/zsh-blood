@@ -553,3 +553,48 @@ Tool/report integration: `tools/ztst_matrix_a01_a05.py`,
 `docs/ztst/matrix-a01-a05.{md,json}`,
 `docs/ztst/candidate-report-a01-a05.{md,json}`. No upstream ztst blocks remain
 unimplemented in these three categories beyond the three documented exclusions.
+
+
+## Startup files and CLI option flow 2026-12-31
+
+Merged onto `main` `dda4410` on branch `feat/merge-startup` with a fresh
+Blood 0.0.26 release binary and `/usr/bin/zsh` 5.9.3 as oracle. The merge keeps
+main's stage 4 prompt/multibyte/history behavior (`hist_state`, prompt, xtrace,
+traps, line-buffered stdin, `prepare_env`), completion package, lineedit v2
+REPL, and deterministic PTY smoke helpers alongside the startup/CLI changes:
+
+- Implemented zsh 5.9.3 native startup/shutdown order: unconditional global
+  `zshenv` (when commands execute), user `.zshenv`, login global/user
+  `zprofile`, interactive global/user `zshrc`, login global/user `zlogin`,
+  and interactive-login user then global `zlogout` before the `EXIT` trap.
+  `-f` disables RCS (user files skipped, global `zshenv` still attempted);
+  `-d` disables only GLOBAL_RCS; RCS/GLOBAL_RCS are re-checked before each
+  file. Global config resolves `/etc/zsh` when present, else `/etc`. Missing
+  files are ignored.
+- CLI flags added/aligned: `-l`/`--login`, `-d`/`--no-globalrcs`,
+  `-n`/`--noexec`, `-g`, long option-name mapping (`--verbose`, `--xtrace`,
+  `--interactive`, `--noexec`, `--no-globalrcs`, `--no-rcs`, ...), dash-prefixed
+  `argv[0]` login detection with `$0`, `SHLVL` creation/increment, and `$-`
+  letters for login/interactive/RCS/GLOBAL_RCS/verbose/xtrace. Clusters
+  `-lic` and `-fl` are covered; existing `-o`/`+o`, `--emulate`, and parse
+  error diagnostics are unchanged.
+- Blood tests: `blood check` ok and `blood test` **417 passed, 0 failed/refused**
+  (main baseline 406 = 384 + 12 stage 4 + 10 lineedit; plus 11 new
+  startup/CLI tests using temporary directories and an injectable global rc
+  directory).
+- Gates on the merged release binary: oracle **137/137**, mandatory extracted
+  ztst **209/209**, next-stage **300/300**, `A01/A02/A05` **163/163** (timeout
+  5; two A05 job/wait cases are near the 3s limit), stage 5 **23/23**, stage 4
+  **166/166** at timeout 5, stage 3 **510/667** at timeout 5 (main baseline
+  508/667), stage 6 **2/278**
+  (baseline, V modules not implemented).
+- PTY/app smoke: `python3 app/tests/pty_smoke.py out/zsh-blood` passes all
+  3 gates (17 checks): existing lineedit/REPL checks with main's
+  `consume_until` helper, non-TTY/-i checks, plus startup order vs
+  `/usr/bin/zsh -d` for `-l`, `-d`, `-f`, `-n`/`--noexec`, script/stdin login
+  startup, `-zsh` argv0 `$0`/`$-`, missing global files, and interactive login
+  PTY sourcing `.zprofile`/`.zlogin` and running `.zlogout` on exit.
+- Limitations: sh/ksh startup branch (`/etc/profile`, `.profile`, `$ENV`),
+  zwc precompiled startup files, and verbose (`-v`) input echo are not
+  implemented; `-v`/`-x`/`-g` set their option bits and `$-` letters while
+  xtrace behavior comes from stage 4.

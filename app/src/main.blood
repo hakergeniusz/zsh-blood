@@ -14,7 +14,7 @@ namespace app
 
 const VERSION: str = "zsh-blood 0.1.0"
 
-const USAGE: str = "Usage: zsh-blood [options] [-c CMD [NAME [ARG ...]]] [SCRIPT [ARG ...]]\n  -c CMD              execute CMD; NAME becomes $0 (default: zsh)\n  -f, --no-rcs        do not source .zshenv/.zshrc in interactive mode\n  -i                  force the interactive REPL even when stdin is not a tty\n  -s                  read commands from stdin; remaining args are positional\n  --                  end option processing; the next argument is the script\n  -                   read commands from stdin\n  --version,-version  print the version and exit\n  --help,-help        print this help and exit\n"
+const USAGE: str = "Usage: zsh-blood [options] [-c CMD [NAME [ARG ...]]] [SCRIPT [ARG ...]]\n  -c CMD              execute CMD; NAME becomes $0 (default: zsh)\n  -f, --no-rcs        do not source rc files (global /etc/zsh/zshenv is still read)\n  -d, --no-globalrcs  do not source global rc files\n  -l, --login         act as a login shell\n  -i                  force the interactive REPL even when stdin is not a tty\n  -n, --noexec        read and parse commands but do not execute them\n  -s                  read commands from stdin; remaining args are positional\n  -x                  trace commands\n  -v, --verbose       print input lines as read\n  -g                  histignorespace\n  -o OPTION,+o OPTION set or unset a named option\n  --emulate MODE      reset emulation before other options\n  --                  end option processing; the next argument is the script\n  -                   read commands from stdin\n  --version,-version  print the version and exit\n  --help,-help        print this help and exit\n"
 
 /// Which input source the command line selected.
 @derive(Copy, Eq)
@@ -43,6 +43,8 @@ pub struct CliInvocation {
     pub options: Vec<(str, bool)>
     pub force_interactive: bool
     pub no_rcs: bool
+    pub no_global_rcs: bool
+    pub login: bool
     pub emulate_mode: str
 }
 
@@ -56,10 +58,14 @@ fn with_flags(
     move opts: Vec<(str, bool)>,
     no_rcs: bool,
     force_interactive: bool,
+    login: bool,
+    no_global_rcs: bool,
 ) -> CliInvocation {
     inv.options = opts
     inv.no_rcs = no_rcs
     inv.force_interactive = force_interactive
+    inv.login = login
+    inv.no_global_rcs = no_global_rcs
     inv
 }
 
@@ -76,6 +82,8 @@ pub fn cli_version() -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        no_global_rcs: false,
+        login: false,
         emulate_mode: "",
     }
 }
@@ -93,6 +101,8 @@ pub fn cli_help() -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        no_global_rcs: false,
+        login: false,
         emulate_mode: "",
     }
 }
@@ -111,6 +121,8 @@ pub fn cli_usage(message: str, code: u8) -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        no_global_rcs: false,
+        login: false,
         emulate_mode: "",
     }
 }
@@ -128,6 +140,8 @@ pub fn cli_command(command: str, name: str, positional: Vec<str>) -> CliInvocati
         options: [],
         force_interactive: false,
         no_rcs: false,
+        no_global_rcs: false,
+        login: false,
         emulate_mode: "",
     }
 }
@@ -146,6 +160,8 @@ pub fn cli_script(script: str, positional: Vec<str>) -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        no_global_rcs: false,
+        login: false,
         emulate_mode: "",
     }
 }
@@ -164,6 +180,8 @@ pub fn cli_stdin(positional: Vec<str>) -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        no_global_rcs: false,
+        login: false,
         emulate_mode: "",
     }
 }
@@ -193,6 +211,8 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
     let force_stdin = false
     let options_done = false
     let no_rcs = false
+    let no_global_rcs = false
+    let login = false
     let force_interactive = false
     let opts: Vec<(str, bool)> = []
     while i < args.len() {
@@ -201,9 +221,9 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
         // After `--` every token is an operand (script or, with `-s`, `$1..`).
         if options_done {
             if force_stdin {
-                return with_flags(move cli_stdin(collect_from(args, i)), opts.clone(), no_rcs, force_interactive)
+                return with_flags(move cli_stdin(collect_from(args, i)), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
             }
-            return with_flags(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive)
+            return with_flags(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
         }
 
         if tok == "--" {
@@ -214,7 +234,7 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
             // Remaining tokens are this script's arguments. (Observed zsh
             // 5.9.3 instead treats a lone `-` much like `--`; documented in
             // the handoff report.)
-            return with_flags(move cli_stdin(collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive)
+            return with_flags(move cli_stdin(collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
         } else if tok == "-o" || tok == "+o" {
             let on = tok == "-o"
             if i + 1 >= args.len() {
@@ -227,16 +247,29 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
             opts.push((tok[2..].clone(), on))
             i += 1
         } else if tok.starts_with("--") {
-            if tok == "--no-rcs" {
-                no_rcs = true
-                i += 1
-            } else if tok == "--version" {
+            if tok == "--version" {
                 return cli_version()
             } else if tok == "--help" {
                 return cli_help()
+            } else if tok.len() > 2 {
+                let raw_name = tok[2..tok.len()].clone()
+                match core.resolve_option_public(raw_name.clone()) {
+                    .Some((canon, negated)) => {
+                        let on = !negated
+                        opts.push((canon.clone(), on))
+                        if canon == "RCS" { no_rcs = !on }
+                        else if canon == "GLOBAL_RCS" { no_global_rcs = !on }
+                        else if canon == "LOGIN" { login = on }
+                        else if canon == "INTERACTIVE" { force_interactive = on }
+                        i += 1
+                    },
+                    .None => {
+                        return cli_usage("no such option: ${raw_name}", 1)
+                    },
+                }
             } else {
-                let bad = tok.replace("--", "")
-                return cli_usage("no such option: $bad", 1)
+                let bad = tok[2..tok.len()].clone()
+                return cli_usage("no such option: ${bad}", 1)
             }
         } else if tok == "-version" {
             // Our own identity alias; real zsh rejects `-version` as a short
@@ -258,8 +291,15 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                         force_interactive = true
                     } else if ch == 'f' {
                         no_rcs = true
-                    } else if ch == 'l' || ch == 'g' {
+                        opts.push(("RCS".clone(), false))
+                    } else if ch == 'l' {
+                        login = true
+                        opts.push(("LOGIN".clone(), true))
                     } else if ch == 'd' {
+                        no_global_rcs = true
+                        opts.push(("GLOBAL_RCS".clone(), false))
+                    } else if ch == 'g' {
+                        opts.push(("HIST_IGNORE_SPACE".clone(), true))
                     } else if ch == 'x' {
                         opts.push(("XTRACE".clone(), true))
                     } else if ch == 'v' {
@@ -283,20 +323,20 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                 let has_name = i + 2 < args.len()
                 let name = if has_name { args[i + 2].clone() } else { "zsh" }
                 let pos_start = if has_name { i + 3 } else { i + 2 }
-                return with_flags(move cli_command(command, name, collect_from(args, pos_start)), opts.clone(), no_rcs, force_interactive)
+                return with_flags(move cli_command(command, name, collect_from(args, pos_start)), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
             }
             i += 1
         } else {
             // First non-option operand: the script, unless `-s` forced stdin.
             if force_stdin {
-                return with_flags(move cli_stdin(collect_from(args, i)), opts.clone(), no_rcs, force_interactive)
+                return with_flags(move cli_stdin(collect_from(args, i)), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
             }
-            return with_flags(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive)
+            return with_flags(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
         }
     }
 
     // No `-c` and no script operand: read commands from stdin.
-    with_flags(move cli_stdin([]), opts, no_rcs, force_interactive)
+    with_flags(move cli_stdin([]), opts.clone(), no_rcs, force_interactive, login, no_global_rcs)
 }
 
 /// Convert an engine status to a process exit code. Blood's integer
@@ -368,6 +408,12 @@ pub fn format_parse_error(
     "zsh-blood: ${message}"
 }
 
+/// True when the process `argv[0]` requests a login shell by starting with a
+/// dash (`-zsh`), matching zsh's `**argv == '-'` check.
+pub fn argv0_is_login(argv0: str) -> bool {
+    argv0.starts_with("-")
+}
+
 /// Build a fresh shell environment from the process environment plus CLI
 /// option switches. Used by non-interactive execution and the interactive REPL.
 pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, std.sys.Process } {
@@ -430,6 +476,21 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
         _ => {}
     }
     env.argv0 = mut_argv0
+    if invocation.login {
+        env.options.insert("LOGIN".clone(), true)
+    }
+    if invocation.no_rcs {
+        env.options.insert("RCS".clone(), false)
+    }
+    if invocation.no_global_rcs {
+        env.options.insert("GLOBAL_RCS".clone(), false)
+    }
+    if invocation.force_interactive {
+        env.options.insert("INTERACTIVE".clone(), true)
+    }
+    if argv0_is_login(env.argv0.clone()) && !env.options.contains("LOGIN".clone()) {
+        env.options.insert("LOGIN".clone(), true)
+    }
     env.pid = std.sys.Process.pid().to_u64()
     env
 }
@@ -440,6 +501,16 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
     let bg_status_file = std.sys.Env.var("__zshb_bg_status_file".clone()) ?? ""
+    let env = prepare_env(invocation.clone())
+    exec.init_env(mut env)
+
+    if invocation.mode == CliMode.Script && invocation.script.len() > 0 {
+        env.vars.insert("__zshb_script_path".clone(), core.Variable.Scalar {
+            value: invocation.script.clone(), exported: false, readonly: false,
+        })
+    }
+    run_startup_files(mut env)
+
     let script = syntax.parse_lines(src) catch { e => {
         let rendered = format_parse_error(
             invocation.mode,
@@ -450,21 +521,14 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
         std.sys.Stdio.eprintln(rendered)
         return 1
     } }
-    let env = prepare_env(invocation.clone())
-
-    if !invocation.no_rcs {
-        if env.option_enabled("RCS") {
-            source_startup_file(mut env, ".zshenv")
-        }
+    let result = exec.run_script_prepared(mut env, script)
+    let mut_final = result.status
+    if env.option_enabled("INTERACTIVE") {
+        let gd = startup_global_dir()
+        run_logout_files(mut env, gd)
     }
-
-    if invocation.mode == CliMode.Script && invocation.script.len() > 0 {
-        env.vars.insert("__zshb_script_path".clone(), core.Variable.Scalar {
-            value: invocation.script.clone(), exported: false, readonly: false,
-        })
-    }
-    let status = exec.run_script(env, script)
-    let final_status = normalize_status(status)
+    mut_final = exec.zshb_run_exit_trap(mut env, mut_final)
+    let final_status = normalize_status(mut_final)
     if bg_status_file.len() > 0 {
         let _ = std.sys.Fs.write(bg_status_file.clone(), std.bytes.of_str("${final_status}\n")) catch { _ => () }
     }
@@ -684,28 +748,52 @@ fn try_parse_interactive(src: str) -> InteractiveParse {
     InteractiveParse.Parsed(parsed)
 }
 
-/// Source one interactive startup file (`$ZDOTDIR/NAME`, ZDOTDIR defaulting to
-/// HOME). Missing files are ignored; parse/exec failures produce a warning and
-/// never abort the REPL.
-fn source_startup_file(mut env: core.Env, filename: str)
+/// Resolve the global rc directory: Debian-style `/etc/zsh` when it exists,
+/// otherwise the configure-default `/etc`.
+pub fn resolve_global_config_dir(etc_zsh_exists: bool) -> str {
+    if etc_zsh_exists {
+        "/etc/zsh".clone()
+    } else {
+        "/etc".clone()
+    }
+}
+
+pub fn startup_global_dir() -> str needs { std.sys.Fs } {
+    let has_etc_zsh = std.sys.Fs.exists("/etc/zsh".clone()) catch { _ => false }
+    resolve_global_config_dir(has_etc_zsh)
+}
+
+fn join_startup_path(dir: str, filename: str) -> str {
+    if dir.ends_with("/") {
+        "${dir}${filename}"
+    } else {
+        "${dir}/${filename}"
+    }
+}
+
+/// `$ZDOTDIR` when set (even if empty), otherwise `$HOME`.
+fn startup_user_dir(env: core.Env) -> Option<str> needs { std.sys.Env } {
+    match env.get_scalar("ZDOTDIR".clone()) {
+        .Some(v) => .Some(v),
+        .None => match env.get_scalar("HOME".clone()) {
+            .Some(v) => .Some(v),
+            .None => match std.sys.Env.var("HOME".clone()) {
+                .Some(v) => .Some(v),
+                .None => .None,
+            },
+        },
+    }
+}
+
+/// Source one startup/logout file. Missing files are ignored; parse/exec
+/// failures produce a warning and never abort the shell. No file is sourced
+/// when the EXEC option is off (`-n`/`noexec`), matching zsh.
+pub fn source_startup_path(mut env: core.Env, path: str)
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
-    let zdotdir0 = match env.get_scalar("ZDOTDIR") {
-        .Some(v) => v,
-        .None => "",
-    }
-    let dir = if zdotdir0.len() > 0 {
-        zdotdir0
-    } else {
-        match env.get_scalar("HOME") {
-            .Some(v) => v,
-            .None => std.sys.Env.var("HOME") ?? "",
-        }
-    }
-    if dir.len() == 0 {
+    if !env.option_enabled("EXEC") {
         return
     }
-    let path = if dir.ends_with("/") { "${dir}${filename}" } else { "${dir}/${filename}" }
     let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
     if !exists {
         return
@@ -721,6 +809,90 @@ fn source_startup_file(mut env: core.Env, filename: str)
     let r = exec.run_script_state(mut env, script)
     if r.exit_shell && !r.explicit_exit {
         std.sys.Stdio.eprintln("zsh-blood: warning: startup file failed: ${path}")
+    }
+}
+
+fn source_user_startup(mut env: core.Env, filename: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    match startup_user_dir(env) {
+        .Some(dir) => {
+            let path = join_startup_path(dir, filename)
+            source_startup_path(mut env, path)
+        },
+        .None => {}
+    }
+}
+
+/// Source zsh startup files in 5.9.3 order, checking RCS/GLOBAL_RCS/LOGIN/
+/// INTERACTIVE/PRIVILEGED at each step so startup files can change them.
+/// `global_dir` is injectable for tests; production callers use
+/// `run_startup_files`.
+pub fn run_startup_files_in(mut env: core.Env, global_dir: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if !env.option_enabled("EXEC") {
+        return
+    }
+    // /etc/zsh/zshenv is read unconditionally (even with -f or -d), but only
+    // when commands are actually being executed.
+    source_startup_path(mut env, join_startup_path(global_dir.clone(), "zshenv".clone()))
+    if env.option_enabled("RCS") && !env.option_enabled("PRIVILEGED") {
+        source_user_startup(mut env, ".zshenv".clone())
+    }
+    if env.option_enabled("LOGIN") {
+        if env.option_enabled("RCS") && env.option_enabled("GLOBAL_RCS") {
+            source_startup_path(mut env, join_startup_path(global_dir.clone(), "zprofile".clone()))
+        }
+        if env.option_enabled("RCS") && !env.option_enabled("PRIVILEGED") {
+            source_user_startup(mut env, ".zprofile".clone())
+        }
+    }
+    if env.option_enabled("INTERACTIVE") {
+        if env.option_enabled("RCS") && env.option_enabled("GLOBAL_RCS") {
+            source_startup_path(mut env, join_startup_path(global_dir.clone(), "zshrc".clone()))
+        }
+        if env.option_enabled("RCS") && !env.option_enabled("PRIVILEGED") {
+            source_user_startup(mut env, ".zshrc".clone())
+        }
+    }
+    if env.option_enabled("LOGIN") {
+        if env.option_enabled("RCS") && env.option_enabled("GLOBAL_RCS") {
+            source_startup_path(mut env, join_startup_path(global_dir.clone(), "zlogin".clone()))
+        }
+        if env.option_enabled("RCS") && !env.option_enabled("PRIVILEGED") {
+            source_user_startup(mut env, ".zlogin".clone())
+        }
+    }
+}
+
+pub fn run_startup_files(mut env: core.Env)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let gd = startup_global_dir()
+    run_startup_files_in(mut env, gd)
+}
+
+/// Login shells source user `.zlogout` first, then `/etc/zsh/zlogout`
+/// (GLOBAL_RCS permitting), only on interactive exit with RCS enabled.
+pub fn run_logout_files(mut env: core.Env, global_dir: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if !env.option_enabled("EXEC") {
+        return
+    }
+    if !env.option_enabled("RCS") {
+        return
+    }
+    if !env.option_enabled("INTERACTIVE") {
+        return
+    }
+    if !env.option_enabled("LOGIN") {
+        return
+    }
+    source_user_startup(mut env, ".zlogout".clone())
+    if env.option_enabled("RCS") && env.option_enabled("GLOBAL_RCS") {
+        source_startup_path(mut env, join_startup_path(global_dir.clone(), "zlogout".clone()))
     }
 }
 
@@ -745,19 +917,24 @@ fn repl_prompt_yield() needs { std.sys.Process } {
     }
 }
 
+fn finish_interactive_shell(mut env: core.Env, status: i32, global_dir: str) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    run_logout_files(mut env, global_dir)
+    let final_status = exec.zshb_run_exit_trap(mut env, status)
+    normalize_status(final_status)
+}
+
 /// Persistent interactive loop. One `core.Env` survives across commands so
 /// variables, functions, options, status and cwd carry over.
 pub fn run_interactive(invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
-    let no_rcs = invocation.no_rcs
     let env = prepare_env(invocation)
+    env.options.insert("INTERACTIVE".clone(), true)
     exec.init_interactive_env(mut env)
-
-    if !no_rcs {
-        source_startup_file(mut env, ".zshenv")
-        source_startup_file(mut env, ".zshrc")
-    }
+    let global_dir = startup_global_dir()
+    run_startup_files_in(mut env, global_dir.clone())
 
     let host_fallback = std.sys.Env.hostname() catch { _ => "" }
     let hist_path = lineedit.default_history_path()
@@ -775,12 +952,12 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
         let result = editor.read_line(prompt) catch { _ => {
             let _ = (try editor.save_history()).is_ok()
             std.sys.Stdio.eprintln("zsh-blood: failed to read input")
-            return 1
+            return finish_interactive_shell(mut env, 1, global_dir.clone())
         } }
         match result {
             lineedit.LineResult.Eof => {
                 let _ = (try editor.save_history()).is_ok()
-                return normalize_status(last_status)
+                return finish_interactive_shell(mut env, last_status, global_dir.clone())
             },
             lineedit.LineResult.Interrupt => {
                 pending = ""
@@ -827,7 +1004,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                         last_status = r.status
                         let _ = (try editor.save_history()).is_ok()
                         if r.exit_shell && r.explicit_exit {
-                            return normalize_status(r.status)
+                            return finish_interactive_shell(mut env, r.status, global_dir.clone())
                         }
                     }
                 }
@@ -882,6 +1059,13 @@ pub fn main() -> u8
     let invocation = parse_cli(rest_args)
     if emulate_mode.len() > 0 {
         invocation.emulate_mode = emulate_mode
+    }
+    let proc_argv0 = zshb_argv0_path()
+    if argv0_is_login(proc_argv0.clone()) {
+        invocation.login = true
+        if invocation.name == "zsh" && (invocation.mode == CliMode.Command || invocation.mode == CliMode.Stdin) {
+            invocation.name = proc_argv0.clone()
+        }
     }
 
     if invocation.mode == CliMode.Version {
@@ -949,6 +1133,7 @@ pub fn main() -> u8
     // unconsumed remainder of the stream (line-buffered zsh semantics).
     let env = prepare_env(invocation.clone())
     exec.init_env(mut env)
+    run_startup_files(mut env)
     let mut_status: u8 = 0
     let pending = ""
     let did_exit = false
@@ -974,6 +1159,10 @@ pub fn main() -> u8
         } }
         let r = exec.run_script_state(mut env, script)
         mut_status = normalize_status(r.status)
+    }
+    if env.option_enabled("INTERACTIVE") {
+        let gd = startup_global_dir()
+        run_logout_files(mut env, gd)
     }
     let final_status = exec.zshb_run_exit_trap(mut env, mut_status.to_i32())
     normalize_status(final_status)

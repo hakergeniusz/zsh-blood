@@ -236,6 +236,166 @@ def pty_gate(binary):
             s2.close()
 
 
+STARTUP_FILES = [
+    (".zshenv", "zshenv"),
+    (".zprofile", "zprofile"),
+    (".zshrc", "zshrc"),
+    (".zlogin", "zlogin"),
+    (".zlogout", "zlogout"),
+]
+
+
+def startup_env(home, zdot):
+    return {
+        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "HOME": home,
+        "ZDOTDIR": zdot,
+        "USER": "alice",
+        "HOST": "box",
+        "PS1": "[%n@%m %~ %# %?] ",
+        "TERM": "xterm",
+        "LC_ALL": "C",
+        "LANG": "C",
+        "TZ": "UTC",
+    }
+
+
+def write_startup_fixture(zdot_dir, log_path):
+    os.makedirs(zdot_dir, exist_ok=True)
+    for name, marker in STARTUP_FILES:
+        with open(os.path.join(zdot_dir, name), "w", encoding="utf-8") as f:
+            f.write(f"print -r -- {marker} >> '{log_path}'\n")
+
+
+def clear_log(log_path):
+    if os.path.exists(log_path):
+        os.unlink(log_path)
+
+
+def read_log(log_path):
+    if not os.path.exists(log_path):
+        return ""
+    return Path(log_path).read_text(encoding="utf-8")
+
+
+def run_startup_case(shell, argv, env, cwd, log_path, stdin_bytes=b""):
+    clear_log(log_path)
+    r = subprocess.run(
+        [shell, *argv],
+        cwd=cwd,
+        env=env,
+        input=stdin_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=10,
+    )
+    return r.returncode, r.stdout, r.stderr, read_log(log_path)
+
+
+def startup_gate(binary):
+    reference = "/usr/bin/zsh"
+    with tempfile.TemporaryDirectory(prefix="zshblood-startup-") as tmp:
+        home = os.path.join(tmp, "home")
+        zdot = os.path.join(tmp, "zdot")
+        work = os.path.join(tmp, "work")
+        os.mkdir(home)
+        os.mkdir(work)
+        log = os.path.join(tmp, "startup.log")
+        write_startup_fixture(zdot, log)
+        # A decoy HOME startup file must not be read when ZDOTDIR is set.
+        with open(os.path.join(home, ".zshenv"), "w", encoding="utf-8") as f:
+            f.write(f"print -r -- home-decoy >> '{log}'\n")
+        script = os.path.join(work, "script.zsh")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("echo SCRIPT\n")
+        env = startup_env(home, zdot)
+
+        cases = [
+            (["-d", "-c", "echo CMD"], b"", "zshenv\n", b"CMD\n", 0),
+            (["--no-globalrcs", "-c", "echo CMD"], b"", "zshenv\n", b"CMD\n", 0),
+            (["-d", "-l", "-c", "echo CMD"], b"", "zshenv\nzprofile\nzlogin\n", b"CMD\n", 0),
+            (["--login", "-d", "-c", "echo CMD"], b"", "zshenv\nzprofile\nzlogin\n", b"CMD\n", 0),
+            (["-d", "-lic", "echo CMD"], b"", "zshenv\nzprofile\nzshrc\nzlogin\nzlogout\n", b"CMD\n", 0),
+            (["-d", "-l", "-c", "echo $-"], b"", "zshenv\nzprofile\nzlogin\n", b"569Xdl\n", 0),
+            (["-f", "-d", "-l", "-c", "echo CMD"], b"", "", b"CMD\n", 0),
+            (["-d", "-n", "-l", "-c", "echo CMD"], b"", "", b"", 0),
+            (["-d", "--noexec", "-l", "-c", "echo CMD"], b"", "", b"", 0),
+            (["-d", "-n", "-c", "echo $("], b"", "", b"", 1),
+            (["-d", "-l", script], b"", "zshenv\nzprofile\nzlogin\n", b"SCRIPT\n", 0),
+            (["-d", "-l", "-s"], b"echo PIPE\n", "zshenv\nzprofile\nzlogin\n", b"PIPE\n", 0),
+        ]
+        for argv, stdin_bytes, expected_log, expected_out, expected_rc in cases:
+            cand = run_startup_case(binary, argv, env, work, log, stdin_bytes)
+            assert cand[0] == expected_rc, (argv, cand)
+            assert cand[1] == expected_out, (argv, cand)
+            assert cand[3] == expected_log, (argv, cand)
+            if os.path.exists(reference):
+                ref = run_startup_case(reference, argv, env, work, log, stdin_bytes)
+                assert ref[0] == expected_rc, ("zsh", argv, ref)
+                assert ref[1] == expected_out, ("zsh", argv, ref)
+                assert ref[3] == expected_log, ("zsh", argv, ref)
+        print("PASS startup order/options match /usr/bin/zsh (-l/-d/-f/-n/--noexec)")
+
+        # argv0 beginning with '-' is a login shell and becomes $0.
+        clear_log(log)
+        r = subprocess.run(
+            ["-zsh", "-d", "-c", "echo $0 $-"],
+            executable=binary,
+            cwd=work,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        )
+        assert r.returncode == 0 and r.stdout == b"-zsh 569Xdl\n", (r.returncode, r.stdout, r.stderr)
+        assert read_log(log) == "zshenv\nzprofile\nzlogin\n", read_log(log)
+        if os.path.exists(reference):
+            r2 = subprocess.run(
+                ["-zsh", "-d", "-c", "echo $0 $-"],
+                executable=reference,
+                cwd=work,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            )
+            assert r2.returncode == 0 and r2.stdout == r.stdout, (r2.returncode, r2.stdout)
+        print("PASS argv0 '-zsh' login shell and $0")
+
+        # Missing global rc files are ignored gracefully even on a login shell.
+        with tempfile.TemporaryDirectory(prefix="zshblood-startup-empty-") as empty:
+            empty_env = startup_env(empty, empty)
+            clear_log(log)
+            r = subprocess.run(
+                [binary, "-l", "-c", "echo GLOBAL_OK"],
+                cwd=work,
+                env=empty_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            )
+            assert r.returncode == 0 and r.stdout == b"GLOBAL_OK\n", (r.returncode, r.stdout, r.stderr)
+        print("PASS missing/global rc files handled gracefully")
+
+        # Interactive login on a PTY sources zshenv/zprofile/zshrc/zlogin and
+        # runs zlogout on exit.
+        pty_env = startup_env(home, zdot)
+        clear_log(log)
+        s = PtySession([binary, "-d", "-l"], work, pty_env)
+        try:
+            s.read_until(PROMPT_0)
+            assert read_log(log) == "zshenv\nzprofile\nzshrc\nzlogin\n", read_log(log)
+            s.command(b"echo LOGINPTY\r", b"LOGINPTY\r\n")
+            s.clear()
+            s.send(b"exit\r")
+            rc = s.proc.wait(timeout=5)
+            assert rc == 0, f"expected login PTY exit 0, got {rc}"
+            assert read_log(log) == "zshenv\nzprofile\nzshrc\nzlogin\nzlogout\n", read_log(log)
+        finally:
+            s.close()
+        print("PASS login PTY startup + .zlogout on exit")
+
+
 def non_tty_gate(binary):
     with tempfile.TemporaryDirectory(prefix="zshblood-repl-pipe-") as tmp:
         home = os.path.join(tmp, "home")
@@ -303,6 +463,7 @@ def main():
         return 2
     pty_gate(binary)
     non_tty_gate(binary)
+    startup_gate(binary)
     print("PTY SMOKE OK")
     return 0
 
