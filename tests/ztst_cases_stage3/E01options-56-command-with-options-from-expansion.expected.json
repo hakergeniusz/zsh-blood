@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-56-command-with-options-from-expansion",
+  "script": "E01options-56-command-with-options-from-expansion.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 56,
+    "status_line": 868,
+    "code_start_line": 859
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "command with options from expansion",
+    "stdout": [
+      "foo",
+      "print",
+      "print is a shell builtin"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "foo\nprint\nprint is a shell builtin\n",
+    "stderr": "",
+    "stdout_b64": "Zm9vCnByaW50CnByaW50IGlzIGEgc2hlbGwgYnVpbHRpbgo=",
+    "stderr_b64": ""
+  }
+}

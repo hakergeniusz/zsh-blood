@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D03procsubst-18-external-command-with-on-lhs-of-pipeline-c",
+  "script": "D03procsubst-18-external-command-with-on-lhs-of-pipeline-c.sh",
+  "source": {
+    "file": "D03procsubst.ztst",
+    "block": 18,
+    "status_line": 166,
+    "code_start_line": 161
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "f",
+    "description": "external command with =(...) on LHS of pipeline cleans up its tempfiles",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-7upqvx_v/tmp/zb-ztst-ZPMLnz/procsubst.tmp/tmptDyNnm\n/tmp/zb-ztst-run-7upqvx_v/tmp/zb-ztst-ZPMLnz/procsubst.tmp/tmpw2dDGu\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi03dXBxdnhfdi90bXAvemItenRzdC1aUE1MbnovcHJvY3N1YnN0LnRtcC90bXB0RHlObm0KL3RtcC96Yi16dHN0LXJ1bi03dXBxdnhfdi90bXAvemItenRzdC1aUE1MbnovcHJvY3N1YnN0LnRtcC90bXB3MmRER3UK",
+    "stderr_b64": ""
+  }
+}

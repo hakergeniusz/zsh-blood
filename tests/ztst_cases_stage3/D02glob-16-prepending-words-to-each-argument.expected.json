@@ -1,0 +1,46 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-16-prepending-words-to-each-argument",
+  "script": "D02glob-16-prepending-words-to-each-argument.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 16,
+    "status_line": 347,
+    "code_start_line": 346
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Prepending words to each argument",
+    "stdout": [
+      "-f",
+      "glob.tmp/a",
+      "-f",
+      "glob.tmp/b",
+      "-f",
+      "glob.tmp/c",
+      "-f",
+      "glob.tmp/dir1",
+      "-f",
+      "glob.tmp/dir2",
+      "-f",
+      "glob.tmp/dir3",
+      "-f",
+      "glob.tmp/dir4"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "-f\nglob.tmp/a\n-f\nglob.tmp/b\n-f\nglob.tmp/c\n-f\nglob.tmp/dir1\n-f\nglob.tmp/dir2\n-f\nglob.tmp/dir3\n-f\nglob.tmp/dir4\n",
+    "stderr": "",
+    "stdout_b64": "LWYKZ2xvYi50bXAvYQotZgpnbG9iLnRtcC9iCi1mCmdsb2IudG1wL2MKLWYKZ2xvYi50bXAvZGlyMQotZgpnbG9iLnRtcC9kaXIyCi1mCmdsb2IudG1wL2RpcjMKLWYKZ2xvYi50bXAvZGlyNAo=",
+    "stderr_b64": ""
+  }
+}

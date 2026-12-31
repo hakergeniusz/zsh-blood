@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-68-simultaneous-left-and-right-padding",
+  "script": "D04parameter-68-simultaneous-left-and-right-padding.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 68,
+    "status_line": 779,
+    "code_start_line": 774
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "simultaneous left and right padding",
+    "stdout": [
+      "Xresulting XXXwordsYY proariousl XXpaddedYY",
+      "XXresultin XXXXwordsY uproarious XXXpaddedY",
+      "XXXresulti XXXXXwords Xuproariou XXXXpadded",
+      "XAresultingB XXXAwordsBYY uproariously XXApaddedBYY",
+      "GAresultingB OOGAwordsBAR uproariously OGApaddedBAR"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Xresulting XXXwordsYY proariousl XXpaddedYY\nXXresultin XXXXwordsY uproarious XXXpaddedY\nXXXresulti XXXXXwords Xuproariou XXXXpadded\nXAresultingB XXXAwordsBYY uproariously XXApaddedBYY\nGAresultingB OOGAwordsBAR uproariously OGApaddedBAR\n",
+    "stderr": "",
+    "stdout_b64": "WHJlc3VsdGluZyBYWFh3b3Jkc1lZIHByb2FyaW91c2wgWFhwYWRkZWRZWQpYWHJlc3VsdGluIFhYWFh3b3Jkc1kgdXByb2FyaW91cyBYWFhwYWRkZWRZClhYWHJlc3VsdGkgWFhYWFh3b3JkcyBYdXByb2FyaW91IFhYWFhwYWRkZWQKWEFyZXN1bHRpbmdCIFhYWEF3b3Jkc0JZWSB1cHJvYXJpb3VzbHkgWFhBcGFkZGVkQllZCkdBcmVzdWx0aW5nQiBPT0dBd29yZHNCQVIgdXByb2FyaW91c2x5IE9HQXBhZGRlZEJBUgo=",
+    "stderr_b64": ""
+  }
+}

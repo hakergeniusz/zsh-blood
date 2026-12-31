@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-90-rule-11-padding",
+  "script": "D04parameter-90-rule-11-padding.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 90,
+    "status_line": 962,
+    "code_start_line": 959
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Rule 11: Padding",
+    "stdout": [
+      "XXXXXXXXXconfinement"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "XXXXXXXXXconfinement\n",
+    "stderr": "",
+    "stdout_b64": "WFhYWFhYWFhYY29uZmluZW1lbnQK",
+    "stderr_b64": ""
+  }
+}

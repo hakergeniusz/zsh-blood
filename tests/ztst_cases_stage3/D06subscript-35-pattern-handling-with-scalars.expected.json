@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-35-pattern-handling-with-scalars",
+  "script": "D06subscript-35-pattern-handling-with-scalars.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 35,
+    "status_line": 284,
+    "code_start_line": 277
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Pattern handling with scalars",
+    "stdout": [
+      "4 24",
+      "b b",
+      "barbaz foob?rbaz foob?r",
+      "14 24",
+      "b b",
+      "b?rbaz foob?r"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "4 24\nb b\nbarbaz foob?rbaz foob?r\n14 24\nb b\nb?rbaz foob?r\n",
+    "stderr": "",
+    "stdout_b64": "NCAyNApiIGIKYmFyYmF6IGZvb2I/cmJheiBmb29iP3IKMTQgMjQKYiBiCmI/cmJheiBmb29iP3IK",
+    "stderr_b64": ""
+  }
+}

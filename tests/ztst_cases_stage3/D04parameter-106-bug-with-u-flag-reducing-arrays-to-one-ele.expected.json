@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-106-bug-with-u-flag-reducing-arrays-to-one-ele",
+  "script": "D04parameter-106-bug-with-u-flag-reducing-arrays-to-one-ele.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 106,
+    "status_line": 1282,
+    "code_start_line": 1280
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Bug with (u) flag reducing arrays to one element",
+    "stdout": [
+      "JAMESyesJOYCE",
+      "JAMESyes",
+      "she",
+      "said",
+      "i",
+      "willJOYCE"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "JAMESyesJOYCE\nJAMESyes\nshe\nsaid\ni\nwillJOYCE\n",
+    "stderr": "",
+    "stdout_b64": "SkFNRVN5ZXNKT1lDRQpKQU1FU3llcwpzaGUKc2FpZAppCndpbGxKT1lDRQo=",
+    "stderr_b64": ""
+  }
+}

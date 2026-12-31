@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-47-readonly-p-output-no-readonly-specials",
+  "script": "B02typeset-47-readonly-p-output-no-readonly-specials.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 47,
+    "status_line": 638,
+    "code_start_line": 636
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "readonly -p output (no readonly specials)",
+    "stdout": [
+      "typeset -r foo=bar",
+      "typeset -r novalue=''"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -r foo=bar\ntypeset -r novalue=''\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtciBmb289YmFyCnR5cGVzZXQgLXIgbm92YWx1ZT0nJwo=",
+    "stderr_b64": ""
+  }
+}

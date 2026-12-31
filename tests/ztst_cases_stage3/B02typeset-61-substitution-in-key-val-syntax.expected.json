@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-61-substitution-in-key-val-syntax",
+  "script": "B02typeset-61-substitution-in-key-val-syntax.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 61,
+    "status_line": 906,
+    "code_start_line": 891
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Substitution in [key]=val syntax",
+    "stdout": [
+      "*",
+      "?not_globbed?",
+      "another key",
+      "another value",
+      "the key",
+      "the value",
+      "*",
+      "?not_globbed?",
+      "another key",
+      "another value",
+      "the key",
+      "the value",
+      "typeset -A keyvalhash=( ['*']='?not_globbed?' ['another key']='another value' ['the key']='the value' )"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "*\n?not_globbed?\nanother key\nanother value\nthe key\nthe value\n*\n?not_globbed?\nanother key\nanother value\nthe key\nthe value\ntypeset -A keyvalhash=( ['*']='?not_globbed?' ['another key']='another value' ['the key']='the value' )\n",
+    "stderr": "",
+    "stdout_b64": "Kgo/bm90X2dsb2JiZWQ/CmFub3RoZXIga2V5CmFub3RoZXIgdmFsdWUKdGhlIGtleQp0aGUgdmFsdWUKKgo/bm90X2dsb2JiZWQ/CmFub3RoZXIga2V5CmFub3RoZXIgdmFsdWUKdGhlIGtleQp0aGUgdmFsdWUKdHlwZXNldCAtQSBrZXl2YWxoYXNoPSggWycqJ109Jz9ub3RfZ2xvYmJlZD8nIFsnYW5vdGhlciBrZXknXT0nYW5vdGhlciB2YWx1ZScgWyd0aGUga2V5J109J3RoZSB2YWx1ZScgKQo=",
+    "stderr_b64": ""
+  }
+}

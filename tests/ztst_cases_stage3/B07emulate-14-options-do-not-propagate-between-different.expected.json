@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-14-options-do-not-propagate-between-different",
+  "script": "B07emulate-14-options-do-not-propagate-between-different.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 14,
+    "status_line": 246,
+    "code_start_line": 234
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "options do not propagate between different emulations",
+    "stdout": [
+      "extendedglob is initially off",
+      "bareglobqual is still on",
+      "extendedglob is on, too"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "extendedglob is initially off\nbareglobqual is still on\nextendedglob is on, too\n",
+    "stderr": "",
+    "stdout_b64": "ZXh0ZW5kZWRnbG9iIGlzIGluaXRpYWxseSBvZmYKYmFyZWdsb2JxdWFsIGlzIHN0aWxsIG9uCmV4dGVuZGVkZ2xvYiBpcyBvbiwgdG9vCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D05array-18-glob-array-indexing",
+  "script": "D05array-18-glob-array-indexing.sh",
+  "source": {
+    "file": "D05array.ztst",
+    "block": 18,
+    "status_line": 99,
+    "code_start_line": 96
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Glob array indexing",
+    "stdout": [
+      ". 3 4 5 ."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": ". 3 4 5 .\n",
+    "stderr": "",
+    "stdout_b64": "LiAzIDQgNSAuCg==",
+    "stderr_b64": ""
+  }
+}

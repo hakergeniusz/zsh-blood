@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-73-e-glob-qualifier-delimiters-quoting-and-ex",
+  "script": "D02glob-73-e-glob-qualifier-delimiters-quoting-and-ex.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 73,
+    "status_line": 902,
+    "code_start_line": 882
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "e glob qualifier delimiters, quoting, and expansion",
+    "stdout": [
+      "* * *",
+      "* * *",
+      "* * *",
+      "* * *",
+      "* * *",
+      "* (eval):1: unknown file attribute: ) (eval):1: unknown file attribute: )",
+      "* (eval):1: unknown file attribute:   *",
+      "* * *"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "* * *\n* * *\n* * *\n* * *\n* * *\n* (eval):1: unknown file attribute: ) (eval):1: unknown file attribute: )\n* (eval):1: unknown file attribute:   *\n* * *\n",
+    "stderr": "",
+    "stdout_b64": "KiAqICoKKiAqICoKKiAqICoKKiAqICoKKiAqICoKKiAoZXZhbCk6MTogdW5rbm93biBmaWxlIGF0dHJpYnV0ZTogKSAoZXZhbCk6MTogdW5rbm93biBmaWxlIGF0dHJpYnV0ZTogKQoqIChldmFsKToxOiB1bmtub3duIGZpbGUgYXR0cmlidXRlOiAgICoKKiAqICoK",
+    "stderr_b64": ""
+  }
+}

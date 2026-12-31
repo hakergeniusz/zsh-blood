@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-11-conversion-of-floating-point-to-integer",
+  "script": "B02typeset-11-conversion-of-floating-point-to-integer.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 11,
+    "status_line": 213,
+    "code_start_line": 208
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Conversion of floating point to integer",
+    "stdout": [
+      "float local f",
+      "integer 2 local f",
+      "2#11"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "float local f\ninteger 2 local f\n2#11\n",
+    "stderr": "",
+    "stdout_b64": "ZmxvYXQgbG9jYWwgZgppbnRlZ2VyIDIgbG9jYWwgZgoyIzExCg==",
+    "stderr_b64": ""
+  }
+}

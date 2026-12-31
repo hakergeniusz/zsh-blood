@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-12-performs-expansion-on-the-message",
+  "script": "D04parameter-12-performs-expansion-on-the-message.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 12,
+    "status_line": 115,
+    "code_start_line": 113
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "${...?....} performs expansion on the message",
+    "stdout": [],
+    "stderr": [
+      "(eval):2: UNSET_PARAM: expand me and remove quotes"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):2: UNSET_PARAM: expand me and remove quotes\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjI6IFVOU0VUX1BBUkFNOiBleHBhbmQgbWUgYW5kIHJlbW92ZSBxdW90ZXMK"
+  }
+}

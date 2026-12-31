@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E03posix-13-ifs-applies-to-math-results-numbers-treate",
+  "script": "E03posix-13-ifs-applies-to-math-results-numbers-treate.sh",
+  "source": {
+    "file": "E03posix.ztst",
+    "block": 13,
+    "status_line": 147,
+    "code_start_line": 146
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "f",
+    "description": "IFS applies to math results (numbers treated as strings)",
+    "stdout": [
+      "<1>",
+      "<1>"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "<121>\n",
+    "stderr": "",
+    "stdout_b64": "PDEyMT4K",
+    "stderr_b64": ""
+  }
+}

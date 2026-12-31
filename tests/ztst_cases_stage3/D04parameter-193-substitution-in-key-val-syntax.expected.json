@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-193-substitution-in-key-val-syntax",
+  "script": "D04parameter-193-substitution-in-key-val-syntax.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 193,
+    "status_line": 2452,
+    "code_start_line": 2443
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Substitution in [key]=val syntax",
+    "stdout": [
+      "*",
+      "?not_globbed?",
+      "another key",
+      "another value",
+      "the key",
+      "the value"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "*\n?not_globbed?\nanother key\nanother value\nthe key\nthe value\n",
+    "stderr": "",
+    "stdout_b64": "Kgo/bm90X2dsb2JiZWQ/CmFub3RoZXIga2V5CmFub3RoZXIgdmFsdWUKdGhlIGtleQp0aGUgdmFsdWUK",
+    "stderr_b64": ""
+  }
+}

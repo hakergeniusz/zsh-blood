@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-147-zipping-arrays-scalar-input",
+  "script": "D04parameter-147-zipping-arrays-scalar-input.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 147,
+    "status_line": 1845,
+    "code_start_line": 1834
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Zipping arrays, scalar input",
+    "stdout": [
+      "",
+      "text",
+      "text other",
+      "text array",
+      "text array text elements",
+      "array text",
+      "array text elements text"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "\ntext\ntext other\ntext array\ntext array text elements\narray text\narray text elements text\n",
+    "stderr": "",
+    "stdout_b64": "CnRleHQKdGV4dCBvdGhlcgp0ZXh0IGFycmF5CnRleHQgYXJyYXkgdGV4dCBlbGVtZW50cwphcnJheSB0ZXh0CmFycmF5IHRleHQgZWxlbWVudHMgdGV4dAo=",
+    "stderr_b64": ""
+  }
+}

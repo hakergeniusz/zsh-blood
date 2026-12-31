@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-10-c-bases-option",
+  "script": "E01options-10-c-bases-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 10,
+    "status_line": 202,
+    "code_start_line": 193
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "C_BASES option",
+    "stdout": [
+      "16#F",
+      "8#11",
+      "0x1F",
+      "8#21",
+      "023"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "16#F\n8#11\n0x1F\n8#21\n023\n",
+    "stderr": "",
+    "stdout_b64": "MTYjRgo4IzExCjB4MUYKOCMyMQowMjMK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-66-regression-test-for-exclusion-after-branch",
+  "script": "D02glob-66-regression-test-for-exclusion-after-branch.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 66,
+    "status_line": 846,
+    "code_start_line": 845
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test for exclusion after branches: empty first alternative",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

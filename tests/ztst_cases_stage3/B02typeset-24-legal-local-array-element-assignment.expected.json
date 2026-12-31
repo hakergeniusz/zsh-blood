@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-24-legal-local-array-element-assignment",
+  "script": "B02typeset-24-legal-local-array-element-assignment.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 24,
+    "status_line": 350,
+    "code_start_line": 347
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Legal local array element assignment",
+    "stdout": [
+      "a b c"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a b c\n",
+    "stderr": "",
+    "stdout_b64": "YSBiIGMK",
+    "stderr_b64": ""
+  }
+}

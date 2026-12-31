@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B09hash-08-multiple-arguments-with-no-assignment-not",
+  "script": "B09hash-08-multiple-arguments-with-no-assignment-not.sh",
+  "source": {
+    "file": "B09hash.ztst",
+    "block": 8,
+    "status_line": 65,
+    "code_start_line": 64
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Multiple arguments with no assignment not in verbose mode",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

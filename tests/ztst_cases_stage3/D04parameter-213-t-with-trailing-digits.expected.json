@@ -1,0 +1,46 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-213-t-with-trailing-digits",
+  "script": "D04parameter-213-t-with-trailing-digits.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 213,
+    "status_line": 2649,
+    "code_start_line": 2644
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "t with trailing digits",
+    "stdout": [
+      "four0",
+      "four",
+      "four1",
+      "four",
+      "four2",
+      "three/four",
+      "four3",
+      "two/three/four",
+      "four4",
+      "one/two/three/four",
+      "four5",
+      "/one/two/three/four",
+      "four6",
+      "/one/two/three/four"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "four0\nfour\nfour1\nfour\nfour2\nthree/four\nfour3\ntwo/three/four\nfour4\none/two/three/four\nfour5\n/one/two/three/four\nfour6\n/one/two/three/four\n",
+    "stderr": "",
+    "stdout_b64": "Zm91cjAKZm91cgpmb3VyMQpmb3VyCmZvdXIyCnRocmVlL2ZvdXIKZm91cjMKdHdvL3RocmVlL2ZvdXIKZm91cjQKb25lL3R3by90aHJlZS9mb3VyCmZvdXI1Ci9vbmUvdHdvL3RocmVlL2ZvdXIKZm91cjYKL29uZS90d28vdGhyZWUvZm91cgo=",
+    "stderr_b64": ""
+  }
+}

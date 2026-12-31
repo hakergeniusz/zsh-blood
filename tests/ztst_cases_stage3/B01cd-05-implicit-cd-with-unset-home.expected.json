@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B01cd-05-implicit-cd-with-unset-home",
+  "script": "B01cd-05-implicit-cd-with-unset-home.sh",
+  "source": {
+    "file": "B01cd.ztst",
+    "block": 5,
+    "status_line": 145,
+    "code_start_line": 144
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Implicit cd with unset HOME.",
+    "stdout": [],
+    "stderr": [
+      "zsh:cd:1: HOME not set"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "zsh:cd:1: HOME not set\n",
+    "stdout_b64": "",
+    "stderr_b64": "enNoOmNkOjE6IEhPTUUgbm90IHNldAo="
+  }
+}

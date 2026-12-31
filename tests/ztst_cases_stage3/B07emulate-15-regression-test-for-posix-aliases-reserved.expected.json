@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-15-regression-test-for-posix-aliases-reserved",
+  "script": "B07emulate-15-regression-test-for-posix-aliases-reserved.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 15,
+    "status_line": 252,
+    "code_start_line": 251
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "regression test for POSIX_ALIASES reserved words",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

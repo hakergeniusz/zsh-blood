@@ -1,0 +1,46 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-151-use-of-variable-to-get-separator-when-spli",
+  "script": "D04parameter-151-use-of-variable-to-get-separator-when-spli.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 151,
+    "status_line": 1873,
+    "code_start_line": 1869
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Use of variable to get separator when splitting parameter",
+    "stdout": [
+      "a@b,c@d",
+      "e@f,g@h",
+      "i@j,k@l",
+      "a@b",
+      "c@d:e@f",
+      "g@h:i@j",
+      "k@l",
+      "a",
+      "b,c",
+      "d:e",
+      "f,g",
+      "h:i",
+      "j,k",
+      "l"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a@b,c@d\ne@f,g@h\ni@j,k@l\na@b\nc@d:e@f\ng@h:i@j\nk@l\na\nb,c\nd:e\nf,g\nh:i\nj,k\nl\n",
+    "stderr": "",
+    "stdout_b64": "YUBiLGNAZAplQGYsZ0BoCmlAaixrQGwKYUBiCmNAZDplQGYKZ0BoOmlAagprQGwKYQpiLGMKZDplCmYsZwpoOmkKaixrCmwK",
+    "stderr_b64": ""
+  }
+}

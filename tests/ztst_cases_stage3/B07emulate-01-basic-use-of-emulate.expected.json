@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-01-basic-use-of-emulate",
+  "script": "B07emulate-01-basic-use-of-emulate.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 1,
+    "status_line": 31,
+    "code_start_line": 23
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Basic use of emulate",
+    "stdout": [
+      "Before",
+      "shwordsplit: no",
+      "banghist: yes",
+      "After",
+      "shwordsplit: yes",
+      "banghist: yes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Before\nshwordsplit: no\nbanghist: yes\nAfter\nshwordsplit: yes\nbanghist: yes\n",
+    "stderr": "",
+    "stdout_b64": "QmVmb3JlCnNod29yZHNwbGl0OiBubwpiYW5naGlzdDogeWVzCkFmdGVyCnNod29yZHNwbGl0OiB5ZXMKYmFuZ2hpc3Q6IHllcwo=",
+    "stderr_b64": ""
+  }
+}

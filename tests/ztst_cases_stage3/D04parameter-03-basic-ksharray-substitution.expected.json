@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-03-basic-ksharray-substitution",
+  "script": "D04parameter-03-basic-ksharray-substitution.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 3,
+    "status_line": 35,
+    "code_start_line": 32
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Basic ksharray substitution",
+    "stdout": [
+      "the",
+      "the"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "the\nthe\n",
+    "stderr": "",
+    "stdout_b64": "dGhlCnRoZQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-129-globsubst-only-on-parameter-substitution-a",
+  "script": "D04parameter-129-globsubst-only-on-parameter-substitution-a.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 129,
+    "status_line": 1563,
+    "code_start_line": 1552
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "GLOBSUBST only on parameter substitution arguments",
+    "stdout": [
+      "no",
+      "yes",
+      "yes",
+      "no",
+      "no",
+      "no",
+      "yes",
+      "no",
+      "no",
+      "no"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "no\nyes\nyes\nno\nno\nno\nyes\nno\nno\nno\n",
+    "stderr": "",
+    "stdout_b64": "bm8KeWVzCnllcwpubwpubwpubwp5ZXMKbm8Kbm8Kbm8K",
+    "stderr_b64": ""
+  }
+}

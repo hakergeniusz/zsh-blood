@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-83-warn-when-changing-type-of-nested-variable",
+  "script": "E01options-83-warn-when-changing-type-of-nested-variable.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 83,
+    "status_line": 1329,
+    "code_start_line": 1321
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Warn when changing type of nested variable: array to scalar.",
+    "stdout": [
+      "three"
+    ],
+    "stderr": [
+      "(anon): scalar parameter var set in enclosing scope in function (anon)"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "three\n",
+    "stderr": "(anon): scalar parameter var set in enclosing scope in function (anon)\n",
+    "stdout_b64": "dGhyZWUK",
+    "stderr_b64": "KGFub24pOiBzY2FsYXIgcGFyYW1ldGVyIHZhciBzZXQgaW4gZW5jbG9zaW5nIHNjb3BlIGluIGZ1bmN0aW9uIChhbm9uKQo="
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-67-redeclare-a-tied-variable-with-different-a",
+  "script": "B02typeset-67-redeclare-a-tied-variable-with-different-a.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 67,
+    "status_line": 999,
+    "code_start_line": 996
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "redeclare a tied variable with different attributes",
+    "stdout": [
+      "A+B"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "A+B\n",
+    "stderr": "",
+    "stdout_b64": "QStCCg==",
+    "stderr_b64": ""
+  }
+}

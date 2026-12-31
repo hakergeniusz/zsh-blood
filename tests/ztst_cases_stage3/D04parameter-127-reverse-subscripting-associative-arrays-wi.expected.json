@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-127-reverse-subscripting-associative-arrays-wi",
+  "script": "D04parameter-127-reverse-subscripting-associative-arrays-wi.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 127,
+    "status_line": 1528,
+    "code_start_line": 1519
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Reverse subscripting associative arrays with literal matching",
+    "stdout": [
+      "star *",
+      "of *this*",
+      "and !that!",
+      "or (the|other)",
+      "and !that!",
+      "of *this*",
+      "or (the|other)"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "star *\nof *this*\nand !that!\nor (the|other)\nand !that!\nof *this*\nor (the|other)\n",
+    "stderr": "",
+    "stdout_b64": "c3RhciAqCm9mICp0aGlzKgphbmQgIXRoYXQhCm9yICh0aGV8b3RoZXIpCmFuZCAhdGhhdCEKb2YgKnRoaXMqCm9yICh0aGV8b3RoZXIpCg==",
+    "stderr_b64": ""
+  }
+}

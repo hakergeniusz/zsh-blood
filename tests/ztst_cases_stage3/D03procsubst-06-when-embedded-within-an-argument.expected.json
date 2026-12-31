@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D03procsubst-06-when-embedded-within-an-argument",
+  "script": "D03procsubst-06-when-embedded-within-an-argument.sh",
+  "source": {
+    "file": "D03procsubst.ztst",
+    "block": 6,
+    "status_line": 61,
+    "code_start_line": 50
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": ">(...) when embedded within an argument",
+    "stdout": [
+      "muddy",
+      "vesture",
+      "How thweet the moonlight thitth upon the bank"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "muddy\nvesture\nHow thweet the moonlight thitth upon the bank\n",
+    "stderr": "",
+    "stdout_b64": "bXVkZHkKdmVzdHVyZQpIb3cgdGh3ZWV0IHRoZSBtb29ubGlnaHQgdGhpdHRoIHVwb24gdGhlIGJhbmsK",
+    "stderr_b64": ""
+  }
+}

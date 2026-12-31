@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B13whence-01-whence-symlink-resolution",
+  "script": "B13whence-01-whence-symlink-resolution.sh",
+  "source": {
+    "file": "B13whence.ztst",
+    "block": 1,
+    "status_line": 26,
+    "code_start_line": 21
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "whence symlink resolution",
+    "stdout": [
+      "${prefix:P}/step1 -> ${prefix:P}/step2 -> ${prefix:P}/step3 -> ${prefix:P}/real",
+      "${prefix:P}/step1 -> ${prefix:P}/real"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-7wbbzhsl/tmp/zb-ztst-vVPGOq/whence.tmp/step1 -> /tmp/zb-ztst-run-7wbbzhsl/tmp/zb-ztst-vVPGOq/whence.tmp/step2 -> /tmp/zb-ztst-run-7wbbzhsl/tmp/zb-ztst-vVPGOq/whence.tmp/step3 -> /tmp/zb-ztst-run-7wbbzhsl/tmp/zb-ztst-vVPGOq/whence.tmp/real\n/tmp/zb-ztst-run-7wbbzhsl/tmp/zb-ztst-vVPGOq/whence.tmp/step1 -> /tmp/zb-ztst-run-7wbbzhsl/tmp/zb-ztst-vVPGOq/whence.tmp/real\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi03d2JiemhzbC90bXAvemItenRzdC12VlBHT3Evd2hlbmNlLnRtcC9zdGVwMSAtPiAvdG1wL3piLXp0c3QtcnVuLTd3YmJ6aHNsL3RtcC96Yi16dHN0LXZWUEdPcS93aGVuY2UudG1wL3N0ZXAyIC0+IC90bXAvemItenRzdC1ydW4tN3diYnpoc2wvdG1wL3piLXp0c3QtdlZQR09xL3doZW5jZS50bXAvc3RlcDMgLT4gL3RtcC96Yi16dHN0LXJ1bi03d2JiemhzbC90bXAvemItenRzdC12VlBHT3Evd2hlbmNlLnRtcC9yZWFsCi90bXAvemItenRzdC1ydW4tN3diYnpoc2wvdG1wL3piLXp0c3QtdlZQR09xL3doZW5jZS50bXAvc3RlcDEgLT4gL3RtcC96Yi16dHN0LXJ1bi03d2JiemhzbC90bXAvemItenRzdC12VlBHT3Evd2hlbmNlLnRtcC9yZWFsCg==",
+    "stderr_b64": ""
+  }
+}

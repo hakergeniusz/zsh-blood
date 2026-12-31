@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B05eval-01-eval-retains-value-of",
+  "script": "B05eval-01-eval-retains-value-of.sh",
+  "source": {
+    "file": "B05eval.ztst",
+    "block": 1,
+    "status_line": 13,
+    "code_start_line": 11
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "eval retains value of $?",
+    "stdout": [
+      "1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1\n",
+    "stderr": "",
+    "stdout_b64": "MQo=",
+    "stderr_b64": ""
+  }
+}

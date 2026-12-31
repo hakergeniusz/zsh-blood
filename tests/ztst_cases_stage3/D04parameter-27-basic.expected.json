@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-27-basic",
+  "script": "D04parameter-27-basic.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 27,
+    "status_line": 250,
+    "code_start_line": 247
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "basic ${^...}",
+    "stdout": [
+      "IFonce bitten twice shyTHEN",
+      "IFonceTHEN IFbittenTHEN IFtwiceTHEN IFshyTHEN"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "IFonce bitten twice shyTHEN\nIFonceTHEN IFbittenTHEN IFtwiceTHEN IFshyTHEN\n",
+    "stderr": "",
+    "stdout_b64": "SUZvbmNlIGJpdHRlbiB0d2ljZSBzaHlUSEVOCklGb25jZVRIRU4gSUZiaXR0ZW5USEVOIElGdHdpY2VUSEVOIElGc2h5VEhFTgo=",
+    "stderr_b64": ""
+  }
+}

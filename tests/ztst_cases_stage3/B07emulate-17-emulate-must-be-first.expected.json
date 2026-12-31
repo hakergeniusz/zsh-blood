@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-17-emulate-must-be-first",
+  "script": "B07emulate-17-emulate-must-be-first.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 17,
+    "status_line": 264,
+    "code_start_line": 263
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "--emulate must be first",
+    "stdout": [],
+    "stderr": [
+      "*: --emulate: must precede other options"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": true
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "/usr/bin/zsh: --emulate: must precede other options\n",
+    "stdout_b64": "",
+    "stderr_b64": "L3Vzci9iaW4venNoOiAtLWVtdWxhdGU6IG11c3QgcHJlY2VkZSBvdGhlciBvcHRpb25zCg=="
+  }
+}

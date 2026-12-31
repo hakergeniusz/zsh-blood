@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-20-scalar-s",
+  "script": "D04parameter-20-scalar-s.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 20,
+    "status_line": 171,
+    "code_start_line": 168
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "scalar ${...//.../...}, ${(S)...//.../...}",
+    "stdout": [
+      "Please no",
+      "Please no this is sPlease no, sPlease no sPlease no very dull"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Please no\nPlease no this is sPlease no, sPlease no sPlease no very dull\n",
+    "stderr": "",
+    "stdout_b64": "UGxlYXNlIG5vClBsZWFzZSBubyB0aGlzIGlzIHNQbGVhc2Ugbm8sIHNQbGVhc2Ugbm8gc1BsZWFzZSBubyB2ZXJ5IGR1bGwK",
+    "stderr_b64": ""
+  }
+}

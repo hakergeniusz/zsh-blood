@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-137-regression-test-for-missing-length-after-o",
+  "script": "D04parameter-137-regression-test-for-missing-length-after-o.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 137,
+    "status_line": 1740,
+    "code_start_line": 1737
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Regression test for missing length after offset",
+    "stdout": [
+      ""
+    ],
+    "stderr": [
+      "(eval):3: unrecognized modifier"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "\n",
+    "stderr": "(eval):3: unrecognized modifier\n",
+    "stdout_b64": "Cg==",
+    "stderr_b64": "KGV2YWwpOjM6IHVucmVjb2duaXplZCBtb2RpZmllcgo="
+  }
+}

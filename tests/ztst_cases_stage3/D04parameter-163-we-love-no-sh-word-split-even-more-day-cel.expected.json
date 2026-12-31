@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-163-we-love-no-sh-word-split-even-more-day-cel",
+  "script": "D04parameter-163-we-love-no-sh-word-split-even-more-day-cel.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 163,
+    "status_line": 2025,
+    "code_start_line": 2009
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "We Love NO_SH_WORD_SPLIT Even More Day celebrated as sanity check",
+    "stdout": [
+      "1:  foo ",
+      "1:  foo bar ",
+      "1:  bar ",
+      "1:  bar bar ",
+      "1: x foo y",
+      "1: x foo bar y",
+      "1: x bar y",
+      "1: x bar bar y",
+      "1: x bar y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1:  foo \n1:  foo bar \n1:  bar \n1:  bar bar \n1: x foo y\n1: x foo bar y\n1: x bar y\n1: x bar bar y\n1: x bar y\n",
+    "stderr": "",
+    "stdout_b64": "MTogIGZvbyAKMTogIGZvbyBiYXIgCjE6ICBiYXIgCjE6ICBiYXIgYmFyIAoxOiB4IGZvbyB5CjE6IHggZm9vIGJhciB5CjE6IHggYmFyIHkKMTogeCBiYXIgYmFyIHkKMTogeCBiYXIgeQo=",
+    "stderr_b64": ""
+  }
+}

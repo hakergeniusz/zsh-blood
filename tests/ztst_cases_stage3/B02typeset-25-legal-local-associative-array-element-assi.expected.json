@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-25-legal-local-associative-array-element-assi",
+  "script": "B02typeset-25-legal-local-associative-array-element-assi.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 25,
+    "status_line": 360,
+    "code_start_line": 353
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Legal local associative array element assignment",
+    "stdout": [
+      "a 2 c",
+      "typeset -A assoc=( [1]=a [3]=c [b]=2 )",
+      "assoc=( [1]=a [3]=c [b]=2 )",
+      "association local assoc"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a 2 c\ntypeset -A assoc=( [1]=a [3]=c [b]=2 )\nassoc=( [1]=a [3]=c [b]=2 )\nassociation local assoc\n",
+    "stderr": "",
+    "stdout_b64": "YSAyIGMKdHlwZXNldCAtQSBhc3NvYz0oIFsxXT1hIFszXT1jIFtiXT0yICkKYXNzb2M9KCBbMV09YSBbM109YyBbYl09MiApCmFzc29jaWF0aW9uIGxvY2FsIGFzc29jCg==",
+    "stderr_b64": ""
+  }
+}

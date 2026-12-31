@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-108-quoted-zero-length-strings-are-handled-pro",
+  "script": "D04parameter-108-quoted-zero-length-strings-are-handled-pro.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 108,
+    "status_line": 1302,
+    "code_start_line": 1300
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Quoted zero-length strings are handled properly",
+    "stdout": [
+      ""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "\n",
+    "stderr": "",
+    "stdout_b64": "Cg==",
+    "stderr_b64": ""
+  }
+}

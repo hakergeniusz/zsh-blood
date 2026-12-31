@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-74-the-qualfier-enables-extended-glob-for-pat",
+  "script": "D02glob-74-the-qualfier-enables-extended-glob-for-pat.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 74,
+    "status_line": 916,
+    "code_start_line": 914
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "the '*' qualfier enables extended_glob for pattern matching",
+    "stdout": [
+      "-a A -b B"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "-a A -b B\n",
+    "stderr": "",
+    "stdout_b64": "LWEgQSAtYiBCCg==",
+    "stderr_b64": ""
+  }
+}

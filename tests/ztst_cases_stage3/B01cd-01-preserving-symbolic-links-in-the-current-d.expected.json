@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B01cd-01-preserving-symbolic-links-in-the-current-d",
+  "script": "B01cd-01-preserving-symbolic-links-in-the-current-d.sh",
+  "source": {
+    "file": "B01cd.ztst",
+    "block": 1,
+    "status_line": 115,
+    "code_start_line": 112
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "Preserving symbolic links in the current directory string",
+    "stdout": [
+      "$mydir/cdtst.tmp/sub/fake",
+      "$mydir/cdtst.tmp/sub/fake"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-bui0l8wk/tmp/zb-ztst-T7F2mR/cdtst.tmp/sub/fake\n/tmp/zb-ztst-run-bui0l8wk/tmp/zb-ztst-T7F2mR/cdtst.tmp/sub/fake\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi1idWkwbDh3ay90bXAvemItenRzdC1UN0YybVIvY2R0c3QudG1wL3N1Yi9mYWtlCi90bXAvemItenRzdC1ydW4tYnVpMGw4d2svdG1wL3piLXp0c3QtVDdGMm1SL2NkdHN0LnRtcC9zdWIvZmFrZQo=",
+    "stderr_b64": ""
+  }
+}

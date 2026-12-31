@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-89-rule-10-re-evaluation",
+  "script": "D04parameter-89-rule-10-re-evaluation.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 89,
+    "status_line": 955,
+    "code_start_line": 950
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Rule 10: Re-Evaluation",
+    "stdout": [
+      "b* e*",
+      "boringfile evenmoreboringfile"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "b* e*\nboringfile evenmoreboringfile\n",
+    "stderr": "",
+    "stdout_b64": "YiogZSoKYm9yaW5nZmlsZSBldmVubW9yZWJvcmluZ2ZpbGUK",
+    "stderr_b64": ""
+  }
+}

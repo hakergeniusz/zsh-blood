@@ -1,0 +1,53 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-17-prepending-two-words-to-each-argument",
+  "script": "D02glob-17-prepending-two-words-to-each-argument.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 17,
+    "status_line": 364,
+    "code_start_line": 363
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Prepending two words to each argument",
+    "stdout": [
+      "one word",
+      "another word",
+      "glob.tmp/a",
+      "one word",
+      "another word",
+      "glob.tmp/b",
+      "one word",
+      "another word",
+      "glob.tmp/c",
+      "one word",
+      "another word",
+      "glob.tmp/dir1",
+      "one word",
+      "another word",
+      "glob.tmp/dir2",
+      "one word",
+      "another word",
+      "glob.tmp/dir3",
+      "one word",
+      "another word",
+      "glob.tmp/dir4"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one word\nanother word\nglob.tmp/a\none word\nanother word\nglob.tmp/b\none word\nanother word\nglob.tmp/c\none word\nanother word\nglob.tmp/dir1\none word\nanother word\nglob.tmp/dir2\none word\nanother word\nglob.tmp/dir3\none word\nanother word\nglob.tmp/dir4\n",
+    "stderr": "",
+    "stdout_b64": "b25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2EKb25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2IKb25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2MKb25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2RpcjEKb25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2RpcjIKb25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2RpcjMKb25lIHdvcmQKYW5vdGhlciB3b3JkCmdsb2IudG1wL2RpcjQK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B11kill-06-kill-with-sigspec-only",
+  "script": "B11kill-06-kill-with-sigspec-only.sh",
+  "source": {
+    "file": "B11kill.ztst",
+    "block": 6,
+    "status_line": 59,
+    "code_start_line": 56
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "kill with sigspec only",
+    "stdout": [],
+    "stderr": [
+      "(eval):kill:2: not enough arguments"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):kill:2: not enough arguments\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOmtpbGw6Mjogbm90IGVub3VnaCBhcmd1bWVudHMK"
+  }
+}

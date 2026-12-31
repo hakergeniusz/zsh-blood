@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-100-unsetting-and-recreation-of-tied-normal-pa",
+  "script": "D04parameter-100-unsetting-and-recreation-of-tied-normal-pa.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 100,
+    "status_line": 1233,
+    "code_start_line": 1209
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Unsetting and recreation of tied normal parameters",
+    "stdout": [
+      "a:b a b",
+      "x y z",
+      "a:b a b",
+      "x y z",
+      "a:b a b",
+      "x:y:z",
+      "a:b a b",
+      "x:y:z"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a:b a b\nx y z\na:b a b\nx y z\na:b a b\nx:y:z\na:b a b\nx:y:z\n",
+    "stderr": "",
+    "stdout_b64": "YTpiIGEgYgp4IHkgegphOmIgYSBiCnggeSB6CmE6YiBhIGIKeDp5OnoKYTpiIGEgYgp4Onk6ego=",
+    "stderr_b64": ""
+  }
+}

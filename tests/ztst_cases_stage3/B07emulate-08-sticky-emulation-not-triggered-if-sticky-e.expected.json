@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-08-sticky-emulation-not-triggered-if-sticky-e",
+  "script": "B07emulate-08-sticky-emulation-not-triggered-if-sticky-e.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 8,
+    "status_line": 176,
+    "code_start_line": 164
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Sticky emulation not triggered if sticky emulation unchanged",
+    "stdout": [
+      "on",
+      "off"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "on\noff\n",
+    "stderr": "",
+    "stdout_b64": "b24Kb2ZmCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-94-regression-test-of-1-bug-and-some-related",
+  "script": "D04parameter-94-regression-test-of-1-bug-and-some-related.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 94,
+    "status_line": 1018,
+    "code_start_line": 1009
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test of ${=1+\"$@\"} bug and some related expansions",
+    "stdout": [
+      "Make",
+      "sure that",
+      "this test keeps",
+      "on",
+      "preserving all",
+      "varieties of",
+      "quoted",
+      "whitespace",
+      "Make",
+      "sure",
+      "that",
+      "this test keeps",
+      "on",
+      "preserving all",
+      "varieties of",
+      "quoted",
+      "whitespace",
+      "array",
+      "1",
+      "2",
+      "5",
+      "4",
+      "321"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Make\nsure that\nthis test keeps\non\npreserving all\nvarieties of\nquoted\nwhitespace\nMake\nsure\nthat\nthis test keeps\non\npreserving all\nvarieties of\nquoted\nwhitespace\narray\n1\n2\n5\n4\n321\n",
+    "stderr": "",
+    "stdout_b64": "TWFrZQpzdXJlIHRoYXQKdGhpcyB0ZXN0IGtlZXBzCm9uCnByZXNlcnZpbmcgYWxsCnZhcmlldGllcyBvZgpxdW90ZWQKd2hpdGVzcGFjZQpNYWtlCnN1cmUKdGhhdAp0aGlzIHRlc3Qga2VlcHMKb24KcHJlc2VydmluZyBhbGwKdmFyaWV0aWVzIG9mCnF1b3RlZAp3aGl0ZXNwYWNlCmFycmF5CjEKMgo1CjQKMzIxCg==",
+    "stderr_b64": ""
+  }
+}

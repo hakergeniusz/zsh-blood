@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-155-alias-expansion-in-command-substitution-in",
+  "script": "D04parameter-155-alias-expansion-in-command-substitution-in.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 155,
+    "status_line": 1920,
+    "code_start_line": 1917
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Alias expansion in command substitution in parameter evaluation",
+    "stdout": [
+      "Expanded in substitution"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Expanded in substitution\n",
+    "stderr": "",
+    "stdout_b64": "RXhwYW5kZWQgaW4gc3Vic3RpdHV0aW9uCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-223-s-with-zero-length-matches-at-start",
+  "script": "D04parameter-223-s-with-zero-length-matches-at-start.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 223,
+    "status_line": 2761,
+    "code_start_line": 2756
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "(S) with zero-length matches at start",
+    "stdout": [
+      "1: pws",
+      "2:",
+      "3: ws",
+      "4: ws"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1: pws\n2:\n3: ws\n4: ws\n",
+    "stderr": "",
+    "stdout_b64": "MTogcHdzCjI6CjM6IHdzCjQ6IHdzCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-56-setting-empty-array-in-typeset",
+  "script": "B02typeset-56-setting-empty-array-in-typeset.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 56,
+    "status_line": 844,
+    "code_start_line": 835
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "setting empty array in typeset",
+    "stdout": [
+      "typeset -a array=( '' two '' four )",
+      "typeset -a array=( one '' three )",
+      "no really nothing here"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -a array=( '' two '' four )\ntypeset -a array=( one '' three )\nno really nothing here\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtYSBhcnJheT0oICcnIHR3byAnJyBmb3VyICkKdHlwZXNldCAtYSBhcnJheT0oIG9uZSAnJyB0aHJlZSApCm5vIHJlYWxseSBub3RoaW5nIGhlcmUK",
+    "stderr_b64": ""
+  }
+}

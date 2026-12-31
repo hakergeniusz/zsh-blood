@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B08shift-01-shifting-positional-parameters",
+  "script": "B08shift-01-shifting-positional-parameters.sh",
+  "source": {
+    "file": "B08shift.ztst",
+    "block": 1,
+    "status_line": 14,
+    "code_start_line": 5
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "shifting positional parameters",
+    "stdout": [
+      "two three four five six seven eight nine ten",
+      "four five six seven eight nine ten",
+      "four five six seven",
+      "four five six"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "two three four five six seven eight nine ten\nfour five six seven eight nine ten\nfour five six seven\nfour five six\n",
+    "stderr": "",
+    "stdout_b64": "dHdvIHRocmVlIGZvdXIgZml2ZSBzaXggc2V2ZW4gZWlnaHQgbmluZSB0ZW4KZm91ciBmaXZlIHNpeCBzZXZlbiBlaWdodCBuaW5lIHRlbgpmb3VyIGZpdmUgc2l4IHNldmVuCmZvdXIgZml2ZSBzaXgK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B10getopts-16-one-illegal-option",
+  "script": "B10getopts-16-one-illegal-option.sh",
+  "source": {
+    "file": "B10getopts.ztst",
+    "block": 16,
+    "status_line": 76,
+    "code_start_line": 75
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "one illegal option",
+    "stdout": [
+      "test_getopts:3: bad option: -x"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "test_getopts:3: bad option: -x\n",
+    "stderr": "",
+    "stdout_b64": "dGVzdF9nZXRvcHRzOjM6IGJhZCBvcHRpb246IC14Cg==",
+    "stderr_b64": ""
+  }
+}

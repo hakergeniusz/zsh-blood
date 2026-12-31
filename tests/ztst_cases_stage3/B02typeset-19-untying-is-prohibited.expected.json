@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-19-untying-is-prohibited",
+  "script": "B02typeset-19-untying-is-prohibited.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 19,
+    "status_line": 306,
+    "code_start_line": 304
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Untying is prohibited",
+    "stdout": [],
+    "stderr": [
+      "(eval):typeset:2: use unset to remove tied variables"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):typeset:2: use unset to remove tied variables\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnR5cGVzZXQ6MjogdXNlIHVuc2V0IHRvIHJlbW92ZSB0aWVkIHZhcmlhYmxlcwo="
+  }
+}

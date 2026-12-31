@@ -1,0 +1,43 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-81-warn-nested-var-option",
+  "script": "E01options-81-warn-nested-var-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 81,
+    "status_line": 1293,
+    "code_start_line": 1248
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "WARN_NESTED_VAR option",
+    "stdout": [],
+    "stderr": [
+      "option off",
+      "option on",
+      "fn_wnv:2: scalar parameter foo1 set in enclosing scope in function fn_wnv",
+      "fn_wnv:11: scalar parameter foo3 set in enclosing scope in function fn_wnv",
+      "fn2:2: scalar parameter foo3 set in enclosing scope in function fn2",
+      "fn_wnv:20: numeric parameter foo5 set in enclosing scope in function fn_wnv",
+      "function attribute on",
+      "fn_wnv:2: scalar parameter foo1 set in enclosing scope in function fn_wnv",
+      "fn_wnv:11: scalar parameter foo3 set in enclosing scope in function fn_wnv",
+      "fn_wnv:20: numeric parameter foo5 set in enclosing scope in function fn_wnv",
+      "all off again"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "option off\noption on\nfn_wnv:2: scalar parameter foo1 set in enclosing scope in function fn_wnv\nfn_wnv:11: scalar parameter foo3 set in enclosing scope in function fn_wnv\nfn2:2: scalar parameter foo3 set in enclosing scope in function fn2\nfn_wnv:20: numeric parameter foo5 set in enclosing scope in function fn_wnv\nfunction attribute on\nfn_wnv:2: scalar parameter foo1 set in enclosing scope in function fn_wnv\nfn_wnv:11: scalar parameter foo3 set in enclosing scope in function fn_wnv\nfn_wnv:20: numeric parameter foo5 set in enclosing scope in function fn_wnv\nall off again\n",
+    "stdout_b64": "",
+    "stderr_b64": "b3B0aW9uIG9mZgpvcHRpb24gb24KZm5fd252OjI6IHNjYWxhciBwYXJhbWV0ZXIgZm9vMSBzZXQgaW4gZW5jbG9zaW5nIHNjb3BlIGluIGZ1bmN0aW9uIGZuX3dudgpmbl93bnY6MTE6IHNjYWxhciBwYXJhbWV0ZXIgZm9vMyBzZXQgaW4gZW5jbG9zaW5nIHNjb3BlIGluIGZ1bmN0aW9uIGZuX3dudgpmbjI6Mjogc2NhbGFyIHBhcmFtZXRlciBmb28zIHNldCBpbiBlbmNsb3Npbmcgc2NvcGUgaW4gZnVuY3Rpb24gZm4yCmZuX3dudjoyMDogbnVtZXJpYyBwYXJhbWV0ZXIgZm9vNSBzZXQgaW4gZW5jbG9zaW5nIHNjb3BlIGluIGZ1bmN0aW9uIGZuX3dudgpmdW5jdGlvbiBhdHRyaWJ1dGUgb24KZm5fd252OjI6IHNjYWxhciBwYXJhbWV0ZXIgZm9vMSBzZXQgaW4gZW5jbG9zaW5nIHNjb3BlIGluIGZ1bmN0aW9uIGZuX3dudgpmbl93bnY6MTE6IHNjYWxhciBwYXJhbWV0ZXIgZm9vMyBzZXQgaW4gZW5jbG9zaW5nIHNjb3BlIGluIGZ1bmN0aW9uIGZuX3dudgpmbl93bnY6MjA6IG51bWVyaWMgcGFyYW1ldGVyIGZvbzUgc2V0IGluIGVuY2xvc2luZyBzY29wZSBpbiBmdW5jdGlvbiBmbl93bnYKYWxsIG9mZiBhZ2Fpbgo="
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-13-associative-array-lookup-using-a-pattern-s",
+  "script": "D06subscript-13-associative-array-lookup-using-a-pattern-s.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 13,
+    "status_line": 129,
+    "code_start_line": 126
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Associative array lookup using a pattern subscript to get the key",
+    "stdout": [
+      "obrack obrack",
+      "] ]",
+      "backcbrack"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "obrack obrack\n] ]\nbackcbrack\n",
+    "stderr": "",
+    "stdout_b64": "b2JyYWNrIG9icmFjawpdIF0KYmFja2NicmFjawo=",
+    "stderr_b64": ""
+  }
+}

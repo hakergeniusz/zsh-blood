@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-20-export-of-tied-parameters",
+  "script": "B02typeset-20-export-of-tied-parameters.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 20,
+    "status_line": 312,
+    "code_start_line": 309
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Export of tied parameters",
+    "stdout": [
+      "i:n:n:e:r",
+      "local -xT OUTER outer=( i n n e r )",
+      "typeset -aT OUTER outer=( i n n e r )",
+      "OUTER=i:n:n:e:r",
+      "outer=( i n n e r )",
+      "local exported tied outer OUTER",
+      "array local tied OUTER outer",
+      "outer"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "i:n:n:e:r\nlocal -xT OUTER outer=( i n n e r )\ntypeset -aT OUTER outer=( i n n e r )\nOUTER=i:n:n:e:r\nouter=( i n n e r )\nlocal exported tied outer OUTER\narray local tied OUTER outer\nouter\n",
+    "stderr": "",
+    "stdout_b64": "aTpuOm46ZTpyCmxvY2FsIC14VCBPVVRFUiBvdXRlcj0oIGkgbiBuIGUgciApCnR5cGVzZXQgLWFUIE9VVEVSIG91dGVyPSggaSBuIG4gZSByICkKT1VURVI9aTpuOm46ZTpyCm91dGVyPSggaSBuIG4gZSByICkKbG9jYWwgZXhwb3J0ZWQgdGllZCBvdXRlciBPVVRFUgphcnJheSBsb2NhbCB0aWVkIE9VVEVSIG91dGVyCm91dGVyCg==",
+    "stderr_b64": ""
+  }
+}

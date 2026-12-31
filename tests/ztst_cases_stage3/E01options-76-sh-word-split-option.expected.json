@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-76-sh-word-split-option",
+  "script": "E01options-76-sh-word-split-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 76,
+    "status_line": 1166,
+    "code_start_line": 1155
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "SH_WORD_SPLIT option",
+    "stdout": [
+      "option set",
+      "two",
+      "words",
+      "two",
+      "words",
+      "option unset",
+      "two words",
+      "two",
+      "words"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "option set\ntwo\nwords\ntwo\nwords\noption unset\ntwo words\ntwo\nwords\n",
+    "stderr": "",
+    "stdout_b64": "b3B0aW9uIHNldAp0d28Kd29yZHMKdHdvCndvcmRzCm9wdGlvbiB1bnNldAp0d28gd29yZHMKdHdvCndvcmRzCg==",
+    "stderr_b64": ""
+  }
+}

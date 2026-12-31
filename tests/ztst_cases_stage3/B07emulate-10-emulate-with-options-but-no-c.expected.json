@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-10-emulate-with-options-but-no-c",
+  "script": "B07emulate-10-emulate-with-options-but-no-c.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 10,
+    "status_line": 197,
+    "code_start_line": 191
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "emulate with options but no -c",
+    "stdout": [
+      "Yay, ignorebraces is no longer set",
+      "Yay, extendedglob is set"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Yay, ignorebraces is no longer set\nYay, extendedglob is set\n",
+    "stderr": "",
+    "stdout_b64": "WWF5LCBpZ25vcmVicmFjZXMgaXMgbm8gbG9uZ2VyIHNldApZYXksIGV4dGVuZGVkZ2xvYiBpcyBzZXQK",
+    "stderr_b64": ""
+  }
+}

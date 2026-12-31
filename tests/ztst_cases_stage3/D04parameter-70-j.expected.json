@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-70-j",
+  "script": "D04parameter-70-j.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 70,
+    "status_line": 793,
+    "code_start_line": 791
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(j)...}",
+    "stdout": [
+      "I'm--simply--putting--a--brave--face--on"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "I'm--simply--putting--a--brave--face--on\n",
+    "stderr": "",
+    "stdout_b64": "SSdtLS1zaW1wbHktLXB1dHRpbmctLWEtLWJyYXZlLS1mYWNlLS1vbgo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-59-key-val-for-hashes",
+  "script": "B02typeset-59-key-val-for-hashes.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 59,
+    "status_line": 869,
+    "code_start_line": 864
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "[key]=val for hashes",
+    "stdout": [
+      "one eins",
+      "three drei",
+      "two zwei"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one eins\nthree drei\ntwo zwei\n",
+    "stderr": "",
+    "stdout_b64": "b25lIGVpbnMKdGhyZWUgZHJlaQp0d28gendlaQo=",
+    "stderr_b64": ""
+  }
+}

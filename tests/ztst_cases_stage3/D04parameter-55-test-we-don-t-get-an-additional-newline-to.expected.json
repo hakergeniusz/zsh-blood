@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-55-test-we-don-t-get-an-additional-newline-to",
+  "script": "D04parameter-55-test-we-don-t-get-an-additional-newline-to.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 55,
+    "status_line": 619,
+    "code_start_line": 617
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Test we don't get an additional newline token",
+    "stdout": [
+      "with",
+      "comment"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "with\ncomment\n",
+    "stderr": "",
+    "stdout_b64": "d2l0aApjb21tZW50Cg==",
+    "stderr_b64": ""
+  }
+}

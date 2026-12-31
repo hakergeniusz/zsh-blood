@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-10-integer-and-changing-the-base",
+  "script": "B02typeset-10-integer-and-changing-the-base.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 10,
+    "status_line": 201,
+    "code_start_line": 194
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Integer and changing the base",
+    "stdout": [
+      "integer local i",
+      "2#11",
+      "typeset -i2 i=3",
+      "i=3",
+      "integer 2 local i"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "integer local i\n2#11\ntypeset -i2 i=3\ni=3\ninteger 2 local i\n",
+    "stderr": "",
+    "stdout_b64": "aW50ZWdlciBsb2NhbCBpCjIjMTEKdHlwZXNldCAtaTIgaT0zCmk9MwppbnRlZ2VyIDIgbG9jYWwgaQo=",
+    "stderr_b64": ""
+  }
+}

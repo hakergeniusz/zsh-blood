@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-50-null-glob-option",
+  "script": "E01options-50-null-glob-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 50,
+    "status_line": 781,
+    "code_start_line": 777
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "NULL_GLOB option",
+    "stdout": [
+      "tmpcd tmpfile1 tmpfile2",
+      "frooble* tmpcd tmpfile1 tmpfile2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "tmpcd tmpfile1 tmpfile2\nfrooble* tmpcd tmpfile1 tmpfile2\n",
+    "stderr": "",
+    "stdout_b64": "dG1wY2QgdG1wZmlsZTEgdG1wZmlsZTIKZnJvb2JsZSogdG1wY2QgdG1wZmlsZTEgdG1wZmlsZTIK",
+    "stderr_b64": ""
+  }
+}

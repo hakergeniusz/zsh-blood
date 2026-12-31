@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-93-regression-test-of-a-foo-bug",
+  "script": "D04parameter-93-regression-test-of-a-foo-bug.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 93,
+    "status_line": 999,
+    "code_start_line": 995
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test of \"${(A)foo=$@}\" bug",
+    "stdout": [
+      "If this test fails we have broken the shell again",
+      "array",
+      "If",
+      "this test fails",
+      "we have broken",
+      "the",
+      "shell",
+      "again"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "If this test fails we have broken the shell again\narray\nIf\nthis test fails\nwe have broken\nthe\nshell\nagain\n",
+    "stderr": "",
+    "stdout_b64": "SWYgdGhpcyB0ZXN0IGZhaWxzIHdlIGhhdmUgYnJva2VuIHRoZSBzaGVsbCBhZ2FpbgphcnJheQpJZgp0aGlzIHRlc3QgZmFpbHMKd2UgaGF2ZSBicm9rZW4KdGhlCnNoZWxsCmFnYWluCg==",
+    "stderr_b64": ""
+  }
+}

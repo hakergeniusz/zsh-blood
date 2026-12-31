@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-82-no-false-positive-on-parameter-used-with-s",
+  "script": "E01options-82-no-false-positive-on-parameter-used-with-s.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 82,
+    "status_line": 1317,
+    "code_start_line": 1307
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "No false positive on parameter used with subscripted assignment",
+    "stdout": [
+      "association-local",
+      "foo"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "association-local\nfoo\n",
+    "stderr": "",
+    "stdout_b64": "YXNzb2NpYXRpb24tbG9jYWwKZm9vCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D05array-14-slices-should-return-an-array-elements-a-s",
+  "script": "D05array-14-slices-should-return-an-array-elements-a-s.sh",
+  "source": {
+    "file": "D05array.ztst",
+    "block": 14,
+    "status_line": 70,
+    "code_start_line": 64
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Slices should return an array, elements a scalar",
+    "stdout": [
+      ".b.",
+      ".b.",
+      ".bar.",
+      ".bar.",
+      ".bar.",
+      ".bar."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": ".b.\n.b.\n.bar.\n.bar.\n.bar.\n.bar.\n",
+    "stderr": "",
+    "stdout_b64": "LmIuCi5iLgouYmFyLgouYmFyLgouYmFyLgouYmFyLgo=",
+    "stderr_b64": ""
+  }
+}

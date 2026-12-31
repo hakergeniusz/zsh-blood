@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-12-associative-array-keys-with-open-and-close",
+  "script": "D06subscript-12-associative-array-keys-with-open-and-close.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 12,
+    "status_line": 122,
+    "code_start_line": 114
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Associative array keys with open and close brackets",
+    "stdout": [
+      "obrack cbrack obrack cbrack backobrack backcbrack",
+      "[ ] \\[ \\]"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "obrack cbrack obrack cbrack backobrack backcbrack\n[ ] \\[ \\]\n",
+    "stderr": "",
+    "stdout_b64": "b2JyYWNrIGNicmFjayBvYnJhY2sgY2JyYWNrIGJhY2tvYnJhY2sgYmFja2NicmFjawpbIF0gXFsgXF0K",
+    "stderr_b64": ""
+  }
+}

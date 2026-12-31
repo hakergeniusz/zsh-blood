@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-21-tied-arrays-with-separator-specified",
+  "script": "B02typeset-21-tied-arrays-with-separator-specified.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 21,
+    "status_line": 327,
+    "code_start_line": 322
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Tied arrays with separator specified",
+    "stdout": [
+      "here",
+      "we",
+      "go",
+      "again",
+      "typeset -UT MORESTUFF morestuff=( here we go again ) -",
+      "typeset -aUT MORESTUFF morestuff=( here we go again ) -",
+      "MORESTUFF=here-we-go-again",
+      "morestuff=( here we go again )",
+      "local unique tied morestuff MORESTUFF",
+      "array local unique tied MORESTUFF morestuff"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "here\nwe\ngo\nagain\ntypeset -UT MORESTUFF morestuff=( here we go again ) -\ntypeset -aUT MORESTUFF morestuff=( here we go again ) -\nMORESTUFF=here-we-go-again\nmorestuff=( here we go again )\nlocal unique tied morestuff MORESTUFF\narray local unique tied MORESTUFF morestuff\n",
+    "stderr": "",
+    "stdout_b64": "aGVyZQp3ZQpnbwphZ2Fpbgp0eXBlc2V0IC1VVCBNT1JFU1RVRkYgbW9yZXN0dWZmPSggaGVyZSB3ZSBnbyBhZ2FpbiApIC0KdHlwZXNldCAtYVVUIE1PUkVTVFVGRiBtb3Jlc3R1ZmY9KCBoZXJlIHdlIGdvIGFnYWluICkgLQpNT1JFU1RVRkY9aGVyZS13ZS1nby1hZ2Fpbgptb3Jlc3R1ZmY9KCBoZXJlIHdlIGdvIGFnYWluICkKbG9jYWwgdW5pcXVlIHRpZWQgbW9yZXN0dWZmIE1PUkVTVFVGRgphcnJheSBsb2NhbCB1bmlxdWUgdGllZCBNT1JFU1RVRkYgbW9yZXN0dWZmCg==",
+    "stderr_b64": ""
+  }
+}

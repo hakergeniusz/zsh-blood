@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-27-force-glob-expansion-in-conditions-using-q",
+  "script": "D02glob-27-force-glob-expansion-in-conditions-using-q.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 27,
+    "status_line": 539,
+    "code_start_line": 531
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Force glob expansion in conditions using (#q)",
+    "stdout": [
+      "File beginning with a",
+      "No file beginning with z",
+      "Normal string if nullglob not set"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "File beginning with a\nNo file beginning with z\nNormal string if nullglob not set\n",
+    "stderr": "",
+    "stdout_b64": "RmlsZSBiZWdpbm5pbmcgd2l0aCBhCk5vIGZpbGUgYmVnaW5uaW5nIHdpdGggegpOb3JtYWwgc3RyaW5nIGlmIG51bGxnbG9iIG5vdCBzZXQK",
+    "stderr_b64": ""
+  }
+}

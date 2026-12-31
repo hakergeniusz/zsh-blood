@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E03posix-01-parameter-hiding-and-tagging-printing-type",
+  "script": "E03posix-01-parameter-hiding-and-tagging-printing-type.sh",
+  "source": {
+    "file": "E03posix.ztst",
+    "block": 1,
+    "status_line": 24,
+    "code_start_line": 11
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Parameter hiding and tagging, printing types and values",
+    "stdout": [
+      "array local array",
+      "float local f",
+      "integer local i=9",
+      "local tagged scalar",
+      "array local array",
+      "float local f",
+      "integer local i",
+      "local tagged scalar",
+      "preserved"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "array local array\nfloat local f\ninteger local i=9\nlocal tagged scalar\narray local array\nfloat local f\ninteger local i\nlocal tagged scalar\npreserved\n",
+    "stderr": "",
+    "stdout_b64": "YXJyYXkgbG9jYWwgYXJyYXkKZmxvYXQgbG9jYWwgZgppbnRlZ2VyIGxvY2FsIGk9OQpsb2NhbCB0YWdnZWQgc2NhbGFyCmFycmF5IGxvY2FsIGFycmF5CmZsb2F0IGxvY2FsIGYKaW50ZWdlciBsb2NhbCBpCmxvY2FsIHRhZ2dlZCBzY2FsYXIKcHJlc2VydmVkCg==",
+    "stderr_b64": ""
+  }
+}

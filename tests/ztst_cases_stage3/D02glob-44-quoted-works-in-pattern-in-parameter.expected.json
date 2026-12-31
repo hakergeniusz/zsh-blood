@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-44-quoted-works-in-pattern-in-parameter",
+  "script": "D02glob-44-quoted-works-in-pattern-in-parameter.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 44,
+    "status_line": 639,
+    "code_start_line": 635
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "quoted - works in pattern in parameter",
+    "stdout": [
+      "bcdef",
+      "cdef"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "bcdef\ncdef\n",
+    "stderr": "",
+    "stdout_b64": "YmNkZWYKY2RlZgo=",
+    "stderr_b64": ""
+  }
+}

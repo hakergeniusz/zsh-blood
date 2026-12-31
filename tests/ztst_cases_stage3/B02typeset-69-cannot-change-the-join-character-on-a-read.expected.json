@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-69-cannot-change-the-join-character-on-a-read",
+  "script": "B02typeset-69-cannot-change-the-join-character-on-a-read.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 69,
+    "status_line": 1010,
+    "code_start_line": 1008
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "cannot change the join character on a readonly tied variable",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: read-only variable: var"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: read-only variable: var\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IHJlYWQtb25seSB2YXJpYWJsZTogdmFyCg=="
+  }
+}

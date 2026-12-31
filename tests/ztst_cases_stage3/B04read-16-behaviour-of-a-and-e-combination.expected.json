@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B04read-16-behaviour-of-a-and-e-combination",
+  "script": "B04read-16-behaviour-of-a-and-e-combination.sh",
+  "source": {
+    "file": "B04read.ztst",
+    "block": 16,
+    "status_line": 108,
+    "code_start_line": 105
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Behaviour of -A and -e combination",
+    "stdout": [
+      "four",
+      "five",
+      "six",
+      ""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "four\nfive\nsix\n\n",
+    "stderr": "",
+    "stdout_b64": "Zm91cgpmaXZlCnNpeAoK",
+    "stderr_b64": ""
+  }
+}

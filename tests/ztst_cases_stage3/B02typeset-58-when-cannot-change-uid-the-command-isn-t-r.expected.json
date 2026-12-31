@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-58-when-cannot-change-uid-the-command-isn-t-r",
+  "script": "B02typeset-58-when-cannot-change-uid-the-command-isn-t-r.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 58,
+    "status_line": 859,
+    "code_start_line": 854
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "when cannot change UID, the command isn't run",
+    "stdout": [
+      "Status is printed, 1"
+    ],
+    "stderr": [
+      "*: failed to change user ID: *"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": true
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Status is printed, 1\n",
+    "stderr": "(eval):2: failed to change user ID: operation not permitted\n",
+    "stdout_b64": "U3RhdHVzIGlzIHByaW50ZWQsIDEK",
+    "stderr_b64": "KGV2YWwpOjI6IGZhaWxlZCB0byBjaGFuZ2UgdXNlciBJRDogb3BlcmF0aW9uIG5vdCBwZXJtaXR0ZWQK"
+  }
+}

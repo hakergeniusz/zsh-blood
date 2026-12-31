@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-74-sh-nullcmd-option",
+  "script": "E01options-74-sh-nullcmd-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 74,
+    "status_line": 1115,
+    "code_start_line": 1101
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "SH_NULLCMD option",
+    "stdout": [
+      "option set",
+      "option unset",
+      "hello",
+      "this is bar"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "option set\noption unset\nhello\nthis is bar\n",
+    "stderr": "",
+    "stdout_b64": "b3B0aW9uIHNldApvcHRpb24gdW5zZXQKaGVsbG8KdGhpcyBpcyBiYXIK",
+    "stderr_b64": ""
+  }
+}

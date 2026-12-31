@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-72-can-t-change-the-join-character-of-a-speci",
+  "script": "B02typeset-72-can-t-change-the-join-character-of-a-speci.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 72,
+    "status_line": 1022,
+    "code_start_line": 1021
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Can't change the join character of a special tied variable",
+    "stdout": [],
+    "stderr": [
+      "(eval):typeset:1: cannot change the join character of special tied parameters"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):typeset:1: cannot change the join character of special tied parameters\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnR5cGVzZXQ6MTogY2Fubm90IGNoYW5nZSB0aGUgam9pbiBjaGFyYWN0ZXIgb2Ygc3BlY2lhbCB0aWVkIHBhcmFtZXRlcnMK"
+  }
+}

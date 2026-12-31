@@ -1,0 +1,52 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-07-basic-sticky-function-emulation",
+  "script": "B07emulate-07-basic-sticky-function-emulation.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 7,
+    "status_line": 142,
+    "code_start_line": 128
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Basic sticky function emulation",
+    "stdout": [
+      "Before",
+      "shwordsplit: no",
+      "banghist: yes",
+      "cshnullglob: no",
+      "After definition",
+      "shwordsplit: no",
+      "banghist: yes",
+      "cshnullglob: no",
+      "In sticky csh emulation",
+      "shwordsplit: no",
+      "banghist: yes",
+      "cshnullglob: yes",
+      "In nested sh emulation",
+      "shwordsplit: yes",
+      "banghist: no",
+      "cshnullglob: no",
+      "After sticky emulation",
+      "shwordsplit: no",
+      "banghist: yes",
+      "cshnullglob: no"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Before\nshwordsplit: no\nbanghist: yes\ncshnullglob: no\nAfter definition\nshwordsplit: no\nbanghist: yes\ncshnullglob: no\nIn sticky csh emulation\nshwordsplit: no\nbanghist: yes\ncshnullglob: yes\nIn nested sh emulation\nshwordsplit: yes\nbanghist: no\ncshnullglob: no\nAfter sticky emulation\nshwordsplit: no\nbanghist: yes\ncshnullglob: no\n",
+    "stderr": "",
+    "stdout_b64": "QmVmb3JlCnNod29yZHNwbGl0OiBubwpiYW5naGlzdDogeWVzCmNzaG51bGxnbG9iOiBubwpBZnRlciBkZWZpbml0aW9uCnNod29yZHNwbGl0OiBubwpiYW5naGlzdDogeWVzCmNzaG51bGxnbG9iOiBubwpJbiBzdGlja3kgY3NoIGVtdWxhdGlvbgpzaHdvcmRzcGxpdDogbm8KYmFuZ2hpc3Q6IHllcwpjc2hudWxsZ2xvYjogeWVzCkluIG5lc3RlZCBzaCBlbXVsYXRpb24Kc2h3b3Jkc3BsaXQ6IHllcwpiYW5naGlzdDogbm8KY3NobnVsbGdsb2I6IG5vCkFmdGVyIHN0aWNreSBlbXVsYXRpb24Kc2h3b3Jkc3BsaXQ6IG5vCmJhbmdoaXN0OiB5ZXMKY3NobnVsbGdsb2I6IG5vCg==",
+    "stderr_b64": ""
+  }
+}

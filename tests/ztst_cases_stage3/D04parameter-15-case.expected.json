@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-15-case",
+  "script": "D04parameter-15-case.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 15,
+    "status_line": 136,
+    "code_start_line": 133
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${...%...}, ${...%%...}",
+    "stdout": [
+      "If you're reading this you should go and fix some bugs instea",
+      "If you're rea"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "If you're reading this you should go and fix some bugs instea\nIf you're rea\n",
+    "stderr": "",
+    "stdout_b64": "SWYgeW91J3JlIHJlYWRpbmcgdGhpcyB5b3Ugc2hvdWxkIGdvIGFuZCBmaXggc29tZSBidWdzIGluc3RlYQpJZiB5b3UncmUgcmVhCg==",
+    "stderr_b64": ""
+  }
+}

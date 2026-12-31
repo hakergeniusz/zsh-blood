@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-33-global-export-option",
+  "script": "E01options-33-global-export-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 33,
+    "status_line": 519,
+    "code_start_line": 501
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "GLOBAL_EXPORT option",
+    "stdout": [
+      "inside1 scalar-local-export",
+      "inside2 scalar-local-export",
+      "inside3 scalar-export",
+      "outside1 scalar",
+      "outside2 scalar",
+      "inside3 scalar-export",
+      "inside1 scalar-export",
+      "inside2 scalar-local-export",
+      "inside3 scalar-export",
+      "inside1 scalar-export",
+      "outside2 scalar",
+      "inside3 scalar-export"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "inside1 scalar-local-export\ninside2 scalar-local-export\ninside3 scalar-export\noutside1 scalar\noutside2 scalar\ninside3 scalar-export\ninside1 scalar-export\ninside2 scalar-local-export\ninside3 scalar-export\ninside1 scalar-export\noutside2 scalar\ninside3 scalar-export\n",
+    "stderr": "",
+    "stdout_b64": "aW5zaWRlMSBzY2FsYXItbG9jYWwtZXhwb3J0Cmluc2lkZTIgc2NhbGFyLWxvY2FsLWV4cG9ydAppbnNpZGUzIHNjYWxhci1leHBvcnQKb3V0c2lkZTEgc2NhbGFyCm91dHNpZGUyIHNjYWxhcgppbnNpZGUzIHNjYWxhci1leHBvcnQKaW5zaWRlMSBzY2FsYXItZXhwb3J0Cmluc2lkZTIgc2NhbGFyLWxvY2FsLWV4cG9ydAppbnNpZGUzIHNjYWxhci1leHBvcnQKaW5zaWRlMSBzY2FsYXItZXhwb3J0Cm91dHNpZGUyIHNjYWxhcgppbnNpZGUzIHNjYWxhci1leHBvcnQK",
+    "stderr_b64": ""
+  }
+}

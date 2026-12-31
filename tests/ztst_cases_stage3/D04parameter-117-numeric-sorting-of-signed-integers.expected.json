@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-117-numeric-sorting-of-signed-integers",
+  "script": "D04parameter-117-numeric-sorting-of-signed-integers.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 117,
+    "status_line": 1409,
+    "code_start_line": 1406
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Numeric sorting of signed integers",
+    "stdout": [
+      "a-34 a-17 a-6 a117 b-117 b-2 b6 b17",
+      "b17 b6 b-2 b-117 a117 a-6 a-17 a-34"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a-34 a-17 a-6 a117 b-117 b-2 b6 b17\nb17 b6 b-2 b-117 a117 a-6 a-17 a-34\n",
+    "stderr": "",
+    "stdout_b64": "YS0zNCBhLTE3IGEtNiBhMTE3IGItMTE3IGItMiBiNiBiMTcKYjE3IGI2IGItMiBiLTExNyBhMTE3IGEtNiBhLTE3IGEtMzQK",
+    "stderr_b64": ""
+  }
+}

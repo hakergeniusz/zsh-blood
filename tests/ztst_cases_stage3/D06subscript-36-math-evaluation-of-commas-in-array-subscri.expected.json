@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-36-math-evaluation-of-commas-in-array-subscri",
+  "script": "D06subscript-36-math-evaluation-of-commas-in-array-subscri.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 36,
+    "status_line": 295,
+    "code_start_line": 293
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "f",
+    "description": "Math evaluation of commas in array subscripts",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

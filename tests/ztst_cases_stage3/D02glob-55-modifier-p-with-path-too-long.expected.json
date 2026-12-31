@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-55-modifier-p-with-path-too-long",
+  "script": "D02glob-55-modifier-p-with-path-too-long.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 55,
+    "status_line": 711,
+    "code_start_line": 707
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "modifier ':P' with path too long",
+    "stdout": [
+      "16001"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "16001\n",
+    "stderr": "",
+    "stdout_b64": "MTYwMDEK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D03procsubst-09-graceful-handling-of-bad-substitution-in-e",
+  "script": "D03procsubst-09-graceful-handling-of-bad-substitution-in-e.sh",
+  "source": {
+    "file": "D03procsubst.ztst",
+    "block": 9,
+    "status_line": 86,
+    "code_start_line": 85
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Graceful handling of bad substitution in enclosed context",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: unterminated `=(...)'"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: unterminated `=(...)'\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IHVudGVybWluYXRlZCBgPSguLi4pJwo="
+  }
+}

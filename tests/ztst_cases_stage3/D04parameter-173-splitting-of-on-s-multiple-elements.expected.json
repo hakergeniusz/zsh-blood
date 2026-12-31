@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-173-splitting-of-on-s-multiple-elements",
+  "script": "D04parameter-173-splitting-of-on-s-multiple-elements.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 173,
+    "status_line": 2152,
+    "code_start_line": 2148
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Splitting of $@ on (s): multiple elements",
+    "stdout": [
+      "one",
+      "two bucklemy",
+      "shoe"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one\ntwo bucklemy\nshoe\n",
+    "stderr": "",
+    "stdout_b64": "b25lCnR3byBidWNrbGVteQpzaG9lCg==",
+    "stderr_b64": ""
+  }
+}

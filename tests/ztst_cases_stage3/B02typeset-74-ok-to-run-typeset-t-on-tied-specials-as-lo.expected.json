@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-74-ok-to-run-typeset-t-on-tied-specials-as-lo",
+  "script": "B02typeset-74-ok-to-run-typeset-t-on-tied-specials-as-lo.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 74,
+    "status_line": 1041,
+    "code_start_line": 1037
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "OK to run typeset -T on tied specials as long as peer and joinchar are unchanged",
+    "stdout": [
+      "/"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/\n",
+    "stderr": "",
+    "stdout_b64": "Lwo=",
+    "stderr_b64": ""
+  }
+}

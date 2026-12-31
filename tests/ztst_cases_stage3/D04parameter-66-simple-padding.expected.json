@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-66-simple-padding",
+  "script": "D04parameter-66-simple-padding.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 66,
+    "status_line": 765,
+    "code_start_line": 763
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "simple padding",
+    "stdout": [
+      "!     obfuscatory! +obfuscatory     +"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "!     obfuscatory! +obfuscatory     +\n",
+    "stderr": "",
+    "stdout_b64": "ISAgICAgb2JmdXNjYXRvcnkhICtvYmZ1c2NhdG9yeSAgICAgKwo=",
+    "stderr_b64": ""
+  }
+}

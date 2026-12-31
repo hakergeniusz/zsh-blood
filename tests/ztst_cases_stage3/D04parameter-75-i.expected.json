@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-75-i",
+  "script": "D04parameter-75-i.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 75,
+    "status_line": 845,
+    "code_start_line": 840
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(I:...:)...}",
+    "stdout": [
+      "is the white windmill, whispered walter wisely",
+      "where is the windmill, whispered walter wisely",
+      "where is the white whispered walter wisely",
+      "where is the white windmill, walter wisely"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "is the white windmill, whispered walter wisely\nwhere is the windmill, whispered walter wisely\nwhere is the white whispered walter wisely\nwhere is the white windmill, walter wisely\n",
+    "stderr": "",
+    "stdout_b64": "aXMgdGhlIHdoaXRlIHdpbmRtaWxsLCB3aGlzcGVyZWQgd2FsdGVyIHdpc2VseQp3aGVyZSBpcyB0aGUgd2luZG1pbGwsIHdoaXNwZXJlZCB3YWx0ZXIgd2lzZWx5CndoZXJlIGlzIHRoZSB3aGl0ZSB3aGlzcGVyZWQgd2FsdGVyIHdpc2VseQp3aGVyZSBpcyB0aGUgd2hpdGUgd2luZG1pbGwsIHdhbHRlciB3aXNlbHkK",
+    "stderr_b64": ""
+  }
+}

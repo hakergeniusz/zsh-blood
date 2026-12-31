@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-28-left-justification-of-floating-point",
+  "script": "B02typeset-28-left-justification-of-floating-point.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 28,
+    "status_line": 394,
+    "code_start_line": 387
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Left justification of floating point",
+    "stdout": [
+      "'1.300     '",
+      "'4.600     '",
+      "'-2.987    '",
+      "'-4.910    '",
+      "typeset -FL10 foolf=-4.910",
+      "foolf=-4.910",
+      "float local left justified 10 foolf"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "'1.300     '\n'4.600     '\n'-2.987    '\n'-4.910    '\ntypeset -FL10 foolf=-4.910\nfoolf=-4.910\nfloat local left justified 10 foolf\n",
+    "stderr": "",
+    "stdout_b64": "JzEuMzAwICAgICAnCic0LjYwMCAgICAgJwonLTIuOTg3ICAgICcKJy00LjkxMCAgICAnCnR5cGVzZXQgLUZMMTAgZm9vbGY9LTQuOTEwCmZvb2xmPS00LjkxMApmbG9hdCBsb2NhbCBsZWZ0IGp1c3RpZmllZCAxMCBmb29sZgo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D05array-11-a-slice-with-a-negative-end",
+  "script": "D05array-11-a-slice-with-a-negative-end.sh",
+  "source": {
+    "file": "D05array.ztst",
+    "block": 11,
+    "status_line": 53,
+    "code_start_line": 52
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "A slice with a negative end",
+    "stdout": [
+      ".b c d."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": ".b c d.\n",
+    "stderr": "",
+    "stdout_b64": "LmIgYyBkLgo=",
+    "stderr_b64": ""
+  }
+}

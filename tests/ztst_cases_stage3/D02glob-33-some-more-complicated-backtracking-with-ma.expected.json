@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-33-some-more-complicated-backtracking-with-ma",
+  "script": "D02glob-33-some-more-complicated-backtracking-with-ma.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 33,
+    "status_line": 598,
+    "code_start_line": 595
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Some more complicated backtracking with match counts.",
+    "stdout": [
+      "1 OK",
+      "2 OK",
+      "3 OK"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 OK\n2 OK\n3 OK\n",
+    "stderr": "",
+    "stdout_b64": "MSBPSwoyIE9LCjMgT0sK",
+    "stderr_b64": ""
+  }
+}

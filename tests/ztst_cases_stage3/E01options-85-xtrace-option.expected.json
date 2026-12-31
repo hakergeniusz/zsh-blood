@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-85-xtrace-option",
+  "script": "E01options-85-xtrace-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 85,
+    "status_line": 1353,
+    "code_start_line": 1347
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "XTRACE option",
+    "stdout": [
+      "message",
+      "message"
+    ],
+    "stderr": [
+      "+(eval):4> fn",
+      "+fn:0> print message",
+      "+(eval):5> unsetopt xtrace"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "message\nmessage\n",
+    "stderr": "+(eval):4> fn\n+fn:0> print message\n+(eval):5> unsetopt xtrace\n",
+    "stdout_b64": "bWVzc2FnZQptZXNzYWdlCg==",
+    "stderr_b64": "KyhldmFsKTo0PiBmbgorZm46MD4gcHJpbnQgbWVzc2FnZQorKGV2YWwpOjU+IHVuc2V0b3B0IHh0cmFjZQo="
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-46-multios-attached-to-a-subshell",
+  "script": "E01options-46-multios-attached-to-a-subshell.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 46,
+    "status_line": 746,
+    "code_start_line": 744
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Multios attached to a subshell",
+    "stdout": [
+      "hello",
+      "hello"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "hello\nhello\n",
+    "stderr": "",
+    "stdout_b64": "aGVsbG8KaGVsbG8K",
+    "stderr_b64": ""
+  }
+}

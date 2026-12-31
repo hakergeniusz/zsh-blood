@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-04-use-of-emulate-c",
+  "script": "B07emulate-04-use-of-emulate-c.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 4,
+    "status_line": 78,
+    "code_start_line": 73
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Use of emulate -c",
+    "stdout": [
+      "Before",
+      "shwordsplit: no",
+      "banghist: yes",
+      "During",
+      "shwordsplit: yes",
+      "banghist: yes",
+      "After",
+      "shwordsplit: no",
+      "banghist: yes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Before\nshwordsplit: no\nbanghist: yes\nDuring\nshwordsplit: yes\nbanghist: yes\nAfter\nshwordsplit: no\nbanghist: yes\n",
+    "stderr": "",
+    "stdout_b64": "QmVmb3JlCnNod29yZHNwbGl0OiBubwpiYW5naGlzdDogeWVzCkR1cmluZwpzaHdvcmRzcGxpdDogeWVzCmJhbmdoaXN0OiB5ZXMKQWZ0ZXIKc2h3b3Jkc3BsaXQ6IG5vCmJhbmdoaXN0OiB5ZXMK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-243-regression-for-workers-53179-unicode-zdotd",
+  "script": "D04parameter-243-regression-for-workers-53179-unicode-zdotd.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 243,
+    "status_line": 2879,
+    "code_start_line": 2875
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "regression for workers/53179 unicode ZDOTDIR",
+    "stdout": [
+      "*"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": true,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-8y_75mwd/tmp/zb-ztst-s6npru/parameter.tmp/🔮\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi04eV83NW13ZC90bXAvemItenRzdC1zNm5wcnUvcGFyYW1ldGVyLnRtcC/wn5SuCg==",
+    "stderr_b64": ""
+  }
+}

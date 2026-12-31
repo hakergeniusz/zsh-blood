@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-205-append-to-element-of-array-on-creation",
+  "script": "D04parameter-205-append-to-element-of-array-on-creation.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 205,
+    "status_line": 2581,
+    "code_start_line": 2578
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Append to element of array on creation",
+    "stdout": [
+      "whoisthatmysteriousman",
+      "anyway"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "whoisthatmysteriousman\nanyway\n",
+    "stderr": "",
+    "stdout_b64": "d2hvaXN0aGF0bXlzdGVyaW91c21hbgphbnl3YXkK",
+    "stderr_b64": ""
+  }
+}

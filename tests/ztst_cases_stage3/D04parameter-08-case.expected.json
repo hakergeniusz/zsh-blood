@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-08-case",
+  "script": "D04parameter-08-case.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 8,
+    "status_line": 79,
+    "code_start_line": 72
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${...:=...}, ${...::=...}, ${...=...}",
+    "stdout": [
+      "set1v set2d",
+      "set2d",
+      "wasnull2d",
+      "wasnull2d"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "set1v set2d\nset2d\nwasnull2d\nwasnull2d\n",
+    "stderr": "",
+    "stdout_b64": "c2V0MXYgc2V0MmQKc2V0MmQKd2FzbnVsbDJkCndhc251bGwyZAo=",
+    "stderr_b64": ""
+  }
+}

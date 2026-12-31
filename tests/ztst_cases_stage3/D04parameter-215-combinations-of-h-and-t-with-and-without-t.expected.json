@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-215-combinations-of-h-and-t-with-and-without-t",
+  "script": "D04parameter-215-combinations-of-h-and-t-with-and-without-t.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 215,
+    "status_line": 2694,
+    "code_start_line": 2686
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Combinations of :h and :t with and without trailing digits",
+    "stdout": [
+      "/a/quite/long/path/to/do/messy/stuff2:t3:h5:t16:h2n2",
+      "to/do",
+      "do",
+      "long",
+      "path/to/do",
+      "a/quite/long/path/to/do/messy/stuff",
+      "stuff"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/a/quite/long/path/to/do/messy/stuff2:t3:h5:t16:h2n2\nto/do\ndo\nlong\npath/to/do\na/quite/long/path/to/do/messy/stuff\nstuff\n",
+    "stderr": "",
+    "stdout_b64": "L2EvcXVpdGUvbG9uZy9wYXRoL3RvL2RvL21lc3N5L3N0dWZmMjp0MzpoNTp0MTY6aDJuMgp0by9kbwpkbwpsb25nCnBhdGgvdG8vZG8KYS9xdWl0ZS9sb25nL3BhdGgvdG8vZG8vbWVzc3kvc3R1ZmYKc3R1ZmYK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-208-z-flag-splitting-with-closed-after-embedde",
+  "script": "D04parameter-208-z-flag-splitting-with-closed-after-embedde.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 208,
+    "status_line": 2602,
+    "code_start_line": 2600
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "(Z) flag splitting with $( closed after embedded newline",
+    "stdout": [
+      ": a+=(",
+      ": ${(o)$(ls -1 '.*' | perl -alne '",
+      "END{ print \" \"; }'",
+      ")}",
+      ": )"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": ": a+=(\n: ${(o)$(ls -1 '.*' | perl -alne '\nEND{ print \" \"; }'\n)}\n: )\n",
+    "stderr": "",
+    "stdout_b64": "OiBhKz0oCjogJHsobykkKGxzIC0xICcuKicgfCBwZXJsIC1hbG5lICcKRU5EeyBwcmludCAiICI7IH0nCil9CjogKQo=",
+    "stderr_b64": ""
+  }
+}

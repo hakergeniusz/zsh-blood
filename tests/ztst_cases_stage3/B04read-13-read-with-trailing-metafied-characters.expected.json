@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B04read-13-read-with-trailing-metafied-characters",
+  "script": "B04read-13-read-with-trailing-metafied-characters.sh",
+  "source": {
+    "file": "B04read.ztst",
+    "block": 13,
+    "status_line": 89,
+    "code_start_line": 87
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "read with trailing metafied characters",
+    "stdout": [
+      "24"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "24\n",
+    "stderr": "",
+    "stdout_b64": "MjQK",
+    "stderr_b64": ""
+  }
+}

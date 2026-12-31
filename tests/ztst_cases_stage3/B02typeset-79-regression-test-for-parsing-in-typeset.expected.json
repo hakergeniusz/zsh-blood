@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-79-regression-test-for-parsing-in-typeset",
+  "script": "B02typeset-79-regression-test-for-parsing-in-typeset.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 79,
+    "status_line": 1106,
+    "code_start_line": 1103
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Regression test for {...} parsing in typeset",
+    "stdout": [],
+    "stderr": [
+      "(eval):typeset:2: not valid in this context: {X}",
+      "(eval):typeset:3: not valid in this context: {X}"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):typeset:2: not valid in this context: {X}\n(eval):typeset:3: not valid in this context: {X}\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnR5cGVzZXQ6Mjogbm90IHZhbGlkIGluIHRoaXMgY29udGV4dDoge1h9CihldmFsKTp0eXBlc2V0OjM6IG5vdCB2YWxpZCBpbiB0aGlzIGNvbnRleHQ6IHtYfQo="
+  }
+}

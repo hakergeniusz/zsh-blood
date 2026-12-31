@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-35-f",
+  "script": "D04parameter-35-f.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 35,
+    "status_line": 329,
+    "code_start_line": 328
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(f)$(...)}",
+    "stdout": [
+      "first line",
+      "second line",
+      "third line"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "first line\nsecond line\nthird line\n",
+    "stderr": "",
+    "stdout_b64": "Zmlyc3QgbGluZQpzZWNvbmQgbGluZQp0aGlyZCBsaW5lCg==",
+    "stderr_b64": ""
+  }
+}

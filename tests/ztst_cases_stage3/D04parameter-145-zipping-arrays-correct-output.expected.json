@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-145-zipping-arrays-correct-output",
+  "script": "D04parameter-145-zipping-arrays-correct-output.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 145,
+    "status_line": 1805,
+    "code_start_line": 1793
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Zipping arrays, correct output",
+    "stdout": [
+      "a 1 b 2 c 3",
+      "a 1 b 2 c 3",
+      "a 1 b 2",
+      "a 1 b 2 c 1 d 2",
+      "a a b",
+      "1",
+      "a a",
+      "1",
+      "b",
+      "2 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a 1 b 2 c 3\na 1 b 2 c 3\na 1 b 2\na 1 b 2 c 1 d 2\na a b\n1\na a\n1\nb\n2 2\n",
+    "stderr": "",
+    "stdout_b64": "YSAxIGIgMiBjIDMKYSAxIGIgMiBjIDMKYSAxIGIgMgphIDEgYiAyIGMgMSBkIDIKYSBhIGIKMQphIGEKMQpiCjIgMgo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-107-new-hash-seive-unique-algorithm-for-arrays",
+  "script": "D04parameter-107-new-hash-seive-unique-algorithm-for-arrays.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 107,
+    "status_line": 1291,
+    "code_start_line": 1290
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "New hash seive unique algorithm for arrays of more than 10 elements",
+    "stdout": [
+      "JAMESyes",
+      "she",
+      "said",
+      "i",
+      "will",
+      "and",
+      "didJOYCE"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "JAMESyes\nshe\nsaid\ni\nwill\nand\ndidJOYCE\n",
+    "stderr": "",
+    "stdout_b64": "SkFNRVN5ZXMKc2hlCnNhaWQKaQp3aWxsCmFuZApkaWRKT1lDRQo=",
+    "stderr_b64": ""
+  }
+}

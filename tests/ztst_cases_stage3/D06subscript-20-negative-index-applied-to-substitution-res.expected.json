@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-20-negative-index-applied-to-substitution-res",
+  "script": "D06subscript-20-negative-index-applied-to-substitution-res.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 20,
+    "status_line": 193,
+    "code_start_line": 191
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Negative index applied to substitution result from empty array",
+    "stdout": [
+      "XX"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "XX\n",
+    "stderr": "",
+    "stdout_b64": "WFgK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B10getopts-20-optind-calculation-with-and-without-posix",
+  "script": "B10getopts-20-optind-calculation-with-and-without-posix.sh",
+  "source": {
+    "file": "B10getopts.ztst",
+    "block": 20,
+    "status_line": 125,
+    "code_start_line": 100
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "OPTIND calculation with and without POSIX_BUILTINS (workers/42248)",
+    "stdout": [
+      "no_posix_builtins: <1><1><2><1><1><3><5><7><6>",
+      "posix_builtins: <1><1><2><2><2><3><6><7><7>"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "no_posix_builtins: <1><1><2><1><1><3><5><7><6>\nposix_builtins: <1><1><2><2><2><3><6><7><7>\n",
+    "stderr": "",
+    "stdout_b64": "bm9fcG9zaXhfYnVpbHRpbnM6IDwxPjwxPjwyPjwxPjwxPjwzPjw1Pjw3Pjw2Pgpwb3NpeF9idWlsdGluczogPDE+PDE+PDI+PDI+PDI+PDM+PDY+PDc+PDc+Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-88-rule-9-shell-word-splitting",
+  "script": "D04parameter-88-rule-9-shell-word-splitting.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 88,
+    "status_line": 941,
+    "code_start_line": 937
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Rule 9: Shell Word Splitting",
+    "stdout": [
+      "an",
+      "ther",
+      "p",
+      "xy",
+      "b",
+      "ring",
+      "string"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "an\nther\np\nxy\nb\nring\nstring\n",
+    "stderr": "",
+    "stdout_b64": "YW4KdGhlcgpwCnh5CmIKcmluZwpzdHJpbmcK",
+    "stderr_b64": ""
+  }
+}

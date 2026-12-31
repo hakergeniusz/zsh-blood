@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-53-path-dirs-option",
+  "script": "E01options-53-path-dirs-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 53,
+    "status_line": 833,
+    "code_start_line": 816
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "PATH_DIRS option",
+    "stdout": [
+      "File in upper dir",
+      "File in lower dir",
+      "unsetting option..."
+    ],
+    "stderr": [
+      "(eval):14: no such file or directory: pathtestdir/findme"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "File in upper dir\nFile in lower dir\nunsetting option...\n",
+    "stderr": "(eval):14: no such file or directory: pathtestdir/findme\n",
+    "stdout_b64": "RmlsZSBpbiB1cHBlciBkaXIKRmlsZSBpbiBsb3dlciBkaXIKdW5zZXR0aW5nIG9wdGlvbi4uLgo=",
+    "stderr_b64": "KGV2YWwpOjE0OiBubyBzdWNoIGZpbGUgb3IgZGlyZWN0b3J5OiBwYXRodGVzdGRpci9maW5kbWUK"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-14-associative-array-substitution-assignment",
+  "script": "D06subscript-14-associative-array-substitution-assignment.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 14,
+    "status_line": 137,
+    "code_start_line": 134
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Associative array substitution-assignment with reverse pattern subscript key",
+    "stdout": [
+      "zounds",
+      "zounds",
+      "zounds"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "zounds\nzounds\nzounds\n",
+    "stderr": "",
+    "stdout_b64": "em91bmRzCnpvdW5kcwp6b3VuZHMK",
+    "stderr_b64": ""
+  }
+}

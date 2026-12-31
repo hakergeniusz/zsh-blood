@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-64-the-p-modifier-handles-symlink-loops-befor",
+  "script": "D02glob-64-the-p-modifier-handles-symlink-loops-befor.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 64,
+    "status_line": 825,
+    "code_start_line": 817
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "the ':P' modifier handles symlink loops before the last path component",
+    "stdout": [
+      "*/glob.tmp/loop/trailing/components",
+      "*/glob.tmp/(loop|trap)/trailing/components"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": true,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-qh3ycuk4/tmp/zb-ztst-0nHXNS/glob.tmp/loop/trailing/components\n/tmp/zb-ztst-run-qh3ycuk4/tmp/zb-ztst-0nHXNS/glob.tmp/trap/trailing/components\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi1xaDN5Y3VrNC90bXAvemItenRzdC0wbkhYTlMvZ2xvYi50bXAvbG9vcC90cmFpbGluZy9jb21wb25lbnRzCi90bXAvemItenRzdC1ydW4tcWgzeWN1azQvdG1wL3piLXp0c3QtMG5IWE5TL2dsb2IudG1wL3RyYXAvdHJhaWxpbmcvY29tcG9uZW50cwo=",
+    "stderr_b64": ""
+  }
+}

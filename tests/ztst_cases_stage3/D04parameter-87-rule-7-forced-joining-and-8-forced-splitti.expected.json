@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-87-rule-7-forced-joining-and-8-forced-splitti",
+  "script": "D04parameter-87-rule-7-forced-joining-and-8-forced-splitti.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 87,
+    "status_line": 934,
+    "code_start_line": 932
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Rule 7: Forced Joining, and 8: Forced splitting",
+    "stdout": [
+      "he+ ell +z+ hell +by+the+z+ hore"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "he+ ell +z+ hell +by+the+z+ hore\n",
+    "stderr": "",
+    "stdout_b64": "aGUrIGVsbCAreisgaGVsbCArYnkrdGhlK3orIGhvcmUK",
+    "stderr_b64": ""
+  }
+}

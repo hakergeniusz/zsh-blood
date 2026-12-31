@@ -1,0 +1,43 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-43-magic-equal-subst-option",
+  "script": "E01options-43-magic-equal-subst-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 43,
+    "status_line": 693,
+    "code_start_line": 683
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "MAGIC_EQUAL_SUBST option",
+    "stdout": [
+      "var=/any/old/name",
+      "anything goes/here=/any/old/name",
+      "split=maybe",
+      "not",
+      "var=/any/old/name",
+      "anything goes/here=/any/old/name",
+      "split=maybe not",
+      "var=~",
+      "anything goes/here=~",
+      "split=maybe",
+      "not"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "var=/any/old/name\nanything goes/here=/any/old/name\nsplit=maybe\nnot\nvar=/any/old/name\nanything goes/here=/any/old/name\nsplit=maybe not\nvar=~\nanything goes/here=~\nsplit=maybe\nnot\n",
+    "stderr": "",
+    "stdout_b64": "dmFyPS9hbnkvb2xkL25hbWUKYW55dGhpbmcgZ29lcy9oZXJlPS9hbnkvb2xkL25hbWUKc3BsaXQ9bWF5YmUKbm90CnZhcj0vYW55L29sZC9uYW1lCmFueXRoaW5nIGdvZXMvaGVyZT0vYW55L29sZC9uYW1lCnNwbGl0PW1heWJlIG5vdAp2YXI9fgphbnl0aGluZyBnb2VzL2hlcmU9fgpzcGxpdD1tYXliZQpub3QK",
+    "stderr_b64": ""
+  }
+}

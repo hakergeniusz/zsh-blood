@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E03posix-05-t",
+  "script": "E03posix-05-t.sh",
+  "source": {
+    "file": "E03posix.ztst",
+    "block": 5,
+    "status_line": 74,
+    "code_start_line": 67
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(t)...}",
+    "stdout": [
+      "scalar array association-local integer-local float-local"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "scalar array association-local integer-local float-local\n",
+    "stderr": "",
+    "stdout_b64": "c2NhbGFyIGFycmF5IGFzc29jaWF0aW9uLWxvY2FsIGludGVnZXItbG9jYWwgZmxvYXQtbG9jYWwK",
+    "stderr_b64": ""
+  }
+}

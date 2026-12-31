@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-202-append-to-element-s-of-array",
+  "script": "D04parameter-202-append-to-element-s-of-array.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 202,
+    "status_line": 2554,
+    "code_start_line": 2550
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Append to element(s) of array",
+    "stdout": [
+      "1a b 3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1a b 3\n",
+    "stderr": "",
+    "stdout_b64": "MWEgYiAzCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-26-local-scalar-subscript-assignment",
+  "script": "B02typeset-26-local-scalar-subscript-assignment.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 26,
+    "status_line": 371,
+    "code_start_line": 366
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Local scalar subscript assignment",
+    "stdout": [
+      "abc",
+      "typeset scalar=abc",
+      "scalar=abc",
+      "local scalar"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "abc\ntypeset scalar=abc\nscalar=abc\nlocal scalar\n",
+    "stderr": "",
+    "stdout_b64": "YWJjCnR5cGVzZXQgc2NhbGFyPWFiYwpzY2FsYXI9YWJjCmxvY2FsIHNjYWxhcgo=",
+    "stderr_b64": ""
+  }
+}

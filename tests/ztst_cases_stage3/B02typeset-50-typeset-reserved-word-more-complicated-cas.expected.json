@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-50-typeset-reserved-word-more-complicated-cas",
+  "script": "B02typeset-50-typeset-reserved-word-more-complicated-cas.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 50,
+    "status_line": 704,
+    "code_start_line": 677
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "typeset reserved word, more complicated cases",
+    "stdout": [
+      "five",
+      "four",
+      "three",
+      "two",
+      "the_same_value",
+      "the_same_value",
+      "the_same_value",
+      "extends over multiple lines",
+      "10",
+      "i=1",
+      "j=2",
+      "k=3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "five\nfour\nthree\ntwo\nthe_same_value\nthe_same_value\nthe_same_value\nextends over multiple lines\n10\ni=1\nj=2\nk=3\n",
+    "stderr": "",
+    "stdout_b64": "Zml2ZQpmb3VyCnRocmVlCnR3bwp0aGVfc2FtZV92YWx1ZQp0aGVfc2FtZV92YWx1ZQp0aGVfc2FtZV92YWx1ZQpleHRlbmRzIG92ZXIgbXVsdGlwbGUgbGluZXMKMTAKaT0xCmo9MgprPTMK",
+    "stderr_b64": ""
+  }
+}

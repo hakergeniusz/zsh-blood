@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-51-q-with-handling-of",
+  "script": "D04parameter-51-q-with-handling-of.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 51,
+    "status_line": 471,
+    "code_start_line": 469
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(Q)...} with handling of $'...'",
+    "stdout": [
+      "XABY"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "XABY\n",
+    "stderr": "",
+    "stdout_b64": "WEFCWQo=",
+    "stderr_b64": ""
+  }
+}

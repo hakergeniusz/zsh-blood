@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B04read-12-read-with-null-delimiter",
+  "script": "B04read-12-read-with-null-delimiter.sh",
+  "source": {
+    "file": "B04read.ztst",
+    "block": 12,
+    "status_line": 81,
+    "code_start_line": 79
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "read with null delimiter",
+    "stdout": [
+      "Testing the",
+      "null hypothesis"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Testing the\nnull hypothesis\n",
+    "stderr": "",
+    "stdout_b64": "VGVzdGluZyB0aGUKbnVsbCBoeXBvdGhlc2lzCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-46-readonly-with-posix-builtins",
+  "script": "B02typeset-46-readonly-with-posix-builtins.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 46,
+    "status_line": 628,
+    "code_start_line": 617
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "readonly with POSIX_BUILTINS",
+    "stdout": [],
+    "stderr": [
+      "0",
+      "(eval):5: read-only variable: pbro",
+      "(eval):6: read-only variable: pbro",
+      "readonly pbro",
+      "0",
+      "(eval):10: read-only variable: pbro"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "0\n(eval):5: read-only variable: pbro\n(eval):6: read-only variable: pbro\nreadonly pbro\n0\n(eval):10: read-only variable: pbro\n",
+    "stdout_b64": "",
+    "stderr_b64": "MAooZXZhbCk6NTogcmVhZC1vbmx5IHZhcmlhYmxlOiBwYnJvCihldmFsKTo2OiByZWFkLW9ubHkgdmFyaWFibGU6IHBicm8KcmVhZG9ubHkgcGJybwowCihldmFsKToxMDogcmVhZC1vbmx5IHZhcmlhYmxlOiBwYnJvCg=="
+  }
+}

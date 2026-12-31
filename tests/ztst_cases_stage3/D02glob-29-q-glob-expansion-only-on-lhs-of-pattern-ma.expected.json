@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-29-q-glob-expansion-only-on-lhs-of-pattern-ma",
+  "script": "D02glob-29-q-glob-expansion-only-on-lhs-of-pattern-ma.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 29,
+    "status_line": 556,
+    "code_start_line": 548
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "(#q) glob expansion only on lhs of pattern-match conditions",
+    "stdout": [
+      "lhs 1",
+      "rhs 1",
+      "rhs 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "lhs 1\nrhs 1\nrhs 2\n",
+    "stderr": "",
+    "stdout_b64": "bGhzIDEKcmhzIDEKcmhzIDIK",
+    "stderr_b64": ""
+  }
+}

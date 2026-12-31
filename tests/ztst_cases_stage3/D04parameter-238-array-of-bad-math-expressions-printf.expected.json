@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-238-array-of-bad-math-expressions-printf",
+  "script": "D04parameter-238-array-of-bad-math-expressions-printf.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 238,
+    "status_line": 2845,
+    "code_start_line": 2844
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(#)...}: array of bad math expressions, printf",
+    "stdout": [
+      "az"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "az\n",
+    "stderr": "",
+    "stdout_b64": "YXoK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-23-can-t-set-element-zero-if-ksh-zero-subscri",
+  "script": "D06subscript-23-can-t-set-element-zero-if-ksh-zero-subscri.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 23,
+    "status_line": 206,
+    "code_start_line": 205
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Can't set element zero if KSH_ZERO_SUBSCRIPT is off.",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: array: assignment to invalid subscript range"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: array: assignment to invalid subscript range\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IGFycmF5OiBhc3NpZ25tZW50IHRvIGludmFsaWQgc3Vic2NyaXB0IHJhbmdlCg=="
+  }
+}

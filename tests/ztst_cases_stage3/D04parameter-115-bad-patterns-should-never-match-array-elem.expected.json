@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-115-bad-patterns-should-never-match-array-elem",
+  "script": "D04parameter-115-bad-patterns-should-never-match-array-elem.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 115,
+    "status_line": 1394,
+    "code_start_line": 1389
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Bad patterns should never match array elements",
+    "stdout": [
+      "AXB C1D",
+      "AB C0D",
+      "AB C0D"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "AXB C1D\nAB C0D\nAB C0D\n",
+    "stderr": "",
+    "stdout_b64": "QVhCIEMxRApBQiBDMEQKQUIgQzBECg==",
+    "stderr_b64": ""
+  }
+}

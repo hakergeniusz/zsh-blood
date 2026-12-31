@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-233-users-28784-inspired-this-substituting-a-s",
+  "script": "D04parameter-233-users-28784-inspired-this-substituting-a-s.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 233,
+    "status_line": 2824,
+    "code_start_line": 2822
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "(users/28784 inspired this) substituting a single-quoted backslash, part #3: control",
+    "stdout": [
+      "xfooy"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "xfooy\n",
+    "stderr": "",
+    "stdout_b64": "eGZvb3kK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-23-use-of-backslashes-in-substitutions",
+  "script": "D04parameter-23-use-of-backslashes-in-substitutions.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 23,
+    "status_line": 191,
+    "code_start_line": 185
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "use of backslashes in //-substitutions",
+    "stdout": [
+      "a-string-with-backslashes",
+      "a-string-with-backslashes",
+      "a-string-with-slashes",
+      "a-string-with-slashes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a-string-with-backslashes\na-string-with-backslashes\na-string-with-slashes\na-string-with-slashes\n",
+    "stderr": "",
+    "stdout_b64": "YS1zdHJpbmctd2l0aC1iYWNrc2xhc2hlcwphLXN0cmluZy13aXRoLWJhY2tzbGFzaGVzCmEtc3RyaW5nLXdpdGgtc2xhc2hlcwphLXN0cmluZy13aXRoLXNsYXNoZXMK",
+    "stderr_b64": ""
+  }
+}

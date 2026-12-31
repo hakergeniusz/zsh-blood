@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-31-function-argzero-option",
+  "script": "E01options-31-function-argzero-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 31,
+    "status_line": 489,
+    "code_start_line": 483
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "FUNCTION_ARGZERO option",
+    "stdout": [
+      "My name is (anon)",
+      "My name is foo"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "My name is (anon)\nMy name is foo\n",
+    "stderr": "",
+    "stdout_b64": "TXkgbmFtZSBpcyAoYW5vbikKTXkgbmFtZSBpcyBmb28K",
+    "stderr_b64": ""
+  }
+}

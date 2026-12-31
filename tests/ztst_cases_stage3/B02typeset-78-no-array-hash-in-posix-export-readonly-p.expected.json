@@ -1,0 +1,47 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-78-no-array-hash-in-posix-export-readonly-p",
+  "script": "B02typeset-78-no-array-hash-in-posix-export-readonly-p.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 78,
+    "status_line": 1086,
+    "code_start_line": 1071
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "no array/hash in POSIX export/readonly -p",
+    "stdout": [
+      "zsh:",
+      "local -arx zsh_exported_readonly_array=( 2 )",
+      "local -Arx zsh_exported_readonly_hash=( [3]=3 )",
+      "local -rx zsh_exported_readonly_scalar=1",
+      "local -arx zsh_exported_readonly_array=( 2 )",
+      "local -Arx zsh_exported_readonly_hash=( [3]=3 )",
+      "local -rx zsh_exported_readonly_scalar=1",
+      "sh:",
+      "export zsh_exported_readonly_scalar=1",
+      "readonly zsh_exported_readonly_scalar=1",
+      "still asking for arrays:",
+      "export zsh_exported_readonly_array=( 2 )",
+      "export zsh_exported_readonly_scalar=1",
+      "readonly zsh_exported_readonly_array=( 2 )",
+      "readonly zsh_exported_readonly_scalar=1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "zsh:\nlocal -arx zsh_exported_readonly_array=( 2 )\nlocal -Arx zsh_exported_readonly_hash=( [3]=3 )\nlocal -rx zsh_exported_readonly_scalar=1\nlocal -arx zsh_exported_readonly_array=( 2 )\nlocal -Arx zsh_exported_readonly_hash=( [3]=3 )\nlocal -rx zsh_exported_readonly_scalar=1\nsh:\nexport zsh_exported_readonly_scalar=1\nreadonly zsh_exported_readonly_scalar=1\nstill asking for arrays:\nexport zsh_exported_readonly_array=( 2 )\nexport zsh_exported_readonly_scalar=1\nreadonly zsh_exported_readonly_array=( 2 )\nreadonly zsh_exported_readonly_scalar=1\n",
+    "stderr": "",
+    "stdout_b64": "enNoOgpsb2NhbCAtYXJ4IHpzaF9leHBvcnRlZF9yZWFkb25seV9hcnJheT0oIDIgKQpsb2NhbCAtQXJ4IHpzaF9leHBvcnRlZF9yZWFkb25seV9oYXNoPSggWzNdPTMgKQpsb2NhbCAtcnggenNoX2V4cG9ydGVkX3JlYWRvbmx5X3NjYWxhcj0xCmxvY2FsIC1hcnggenNoX2V4cG9ydGVkX3JlYWRvbmx5X2FycmF5PSggMiApCmxvY2FsIC1BcnggenNoX2V4cG9ydGVkX3JlYWRvbmx5X2hhc2g9KCBbM109MyApCmxvY2FsIC1yeCB6c2hfZXhwb3J0ZWRfcmVhZG9ubHlfc2NhbGFyPTEKc2g6CmV4cG9ydCB6c2hfZXhwb3J0ZWRfcmVhZG9ubHlfc2NhbGFyPTEKcmVhZG9ubHkgenNoX2V4cG9ydGVkX3JlYWRvbmx5X3NjYWxhcj0xCnN0aWxsIGFza2luZyBmb3IgYXJyYXlzOgpleHBvcnQgenNoX2V4cG9ydGVkX3JlYWRvbmx5X2FycmF5PSggMiApCmV4cG9ydCB6c2hfZXhwb3J0ZWRfcmVhZG9ubHlfc2NhbGFyPTEKcmVhZG9ubHkgenNoX2V4cG9ydGVkX3JlYWRvbmx5X2FycmF5PSggMiApCnJlYWRvbmx5IHpzaF9leHBvcnRlZF9yZWFkb25seV9zY2FsYXI9MQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-12-equivalence-of-functions-and-typeset-f",
+  "script": "B02typeset-12-equivalence-of-functions-and-typeset-f.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 12,
+    "status_line": 219,
+    "code_start_line": 218
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "Equivalence of functions and typeset -f",
+    "stdout": [
+      "$(functions)"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "scope00 () {\n\ttypeset scalar\n\tscalar=local \n\ttypeset -a array\n\tarray=(l o c a l) \n\tprint $scalar $array\n\ttypeset -p scalar array\n\ttypeset -m scalar array\n\ttypeset +m scalar array\n}\nscope01 () {\n\tlocal scalar\n\tscalar=local \n\tlocal -a array\n\tarray=(l o c a l) \n\tprint $scalar $array\n\ttypeset -p scalar array\n\ttypeset -m scalar array\n\ttypeset +m scalar array\n}\nscope02 () {\n\tdeclare scalar\n\tscalar=local \n\tdeclare -a array\n\tarray=(l o c a l) \n\tprint $scalar $array\n\ttypeset -p scalar array\n\ttypeset -m scalar array\n\ttypeset +m scalar array\n}\nscope10 () {\n\texport outer=outer \n\t/bin/sh -fc 'echo $outer'\n\ttypeset -p outer\n\ttypeset -m outer\n\ttypeset +m outer\n}\nscope11 () {\n\ttypeset -x outer=outer \n\t/bin/sh -fc 'echo $outer'\n}\nscope12 () {\n\tlocal -x outer=inner \n\t/bin/sh -fc 'echo $outer'\n}\nscope13 () {\n\tlocal -xT OUTER outer\n\touter=(i n n e r) \n\t/bin/sh -fc 'echo $OUTER'\n\ttypeset -p OUTER outer\n\ttypeset -m OUTER outer\n\ttypeset +m OUTER outer\n}\nstress00 () {\n\ttypeset -h +g -m [[:alpha:]_]*\n\tunset -m [[:alpha:]_]*\n\ttypeset +m [[:alpha:]_]*\n}\nzb_exec () {\n\t() {\n\t\tunsetopt localloops\n\t\teval \"$(cat <<'ZB_ZTST_CHUNK_7F3A'\n typeset -f\nZB_ZTST_CHUNK_7F3A\n)\"\n\t} < \"$zb_stdin_file\"\n}\nzb_test () {\n\tzb_exec\n}\n",
+    "stderr": "",
+    "stdout_b64": "c2NvcGUwMCAoKSB7Cgl0eXBlc2V0IHNjYWxhcgoJc2NhbGFyPWxvY2FsIAoJdHlwZXNldCAtYSBhcnJheQoJYXJyYXk9KGwgbyBjIGEgbCkgCglwcmludCAkc2NhbGFyICRhcnJheQoJdHlwZXNldCAtcCBzY2FsYXIgYXJyYXkKCXR5cGVzZXQgLW0gc2NhbGFyIGFycmF5Cgl0eXBlc2V0ICttIHNjYWxhciBhcnJheQp9CnNjb3BlMDEgKCkgewoJbG9jYWwgc2NhbGFyCglzY2FsYXI9bG9jYWwgCglsb2NhbCAtYSBhcnJheQoJYXJyYXk9KGwgbyBjIGEgbCkgCglwcmludCAkc2NhbGFyICRhcnJheQoJdHlwZXNldCAtcCBzY2FsYXIgYXJyYXkKCXR5cGVzZXQgLW0gc2NhbGFyIGFycmF5Cgl0eXBlc2V0ICttIHNjYWxhciBhcnJheQp9CnNjb3BlMDIgKCkgewoJZGVjbGFyZSBzY2FsYXIKCXNjYWxhcj1sb2NhbCAKCWRlY2xhcmUgLWEgYXJyYXkKCWFycmF5PShsIG8gYyBhIGwpIAoJcHJpbnQgJHNjYWxhciAkYXJyYXkKCXR5cGVzZXQgLXAgc2NhbGFyIGFycmF5Cgl0eXBlc2V0IC1tIHNjYWxhciBhcnJheQoJdHlwZXNldCArbSBzY2FsYXIgYXJyYXkKfQpzY29wZTEwICgpIHsKCWV4cG9ydCBvdXRlcj1vdXRlciAKCS9iaW4vc2ggLWZjICdlY2hvICRvdXRlcicKCXR5cGVzZXQgLXAgb3V0ZXIKCXR5cGVzZXQgLW0gb3V0ZXIKCXR5cGVzZXQgK20gb3V0ZXIKfQpzY29wZTExICgpIHsKCXR5cGVzZXQgLXggb3V0ZXI9b3V0ZXIgCgkvYmluL3NoIC1mYyAnZWNobyAkb3V0ZXInCn0Kc2NvcGUxMiAoKSB7Cglsb2NhbCAteCBvdXRlcj1pbm5lciAKCS9iaW4vc2ggLWZjICdlY2hvICRvdXRlcicKfQpzY29wZTEzICgpIHsKCWxvY2FsIC14VCBPVVRFUiBvdXRlcgoJb3V0ZXI9KGkgbiBuIGUgcikgCgkvYmluL3NoIC1mYyAnZWNobyAkT1VURVInCgl0eXBlc2V0IC1wIE9VVEVSIG91dGVyCgl0eXBlc2V0IC1tIE9VVEVSIG91dGVyCgl0eXBlc2V0ICttIE9VVEVSIG91dGVyCn0Kc3RyZXNzMDAgKCkgewoJdHlwZXNldCAtaCArZyAtbSBbWzphbHBoYTpdX10qCgl1bnNldCAtbSBbWzphbHBoYTpdX10qCgl0eXBlc2V0ICttIFtbOmFscGhhOl1fXSoKfQp6Yl9leGVjICgpIHsKCSgpIHsKCQl1bnNldG9wdCBsb2NhbGxvb3BzCgkJZXZhbCAiJChjYXQgPDwnWkJfWlRTVF9DSFVOS183RjNBJwogdHlwZXNldCAtZgpaQl9aVFNUX0NIVU5LXzdGM0EKKSIKCX0gPCAiJHpiX3N0ZGluX2ZpbGUiCn0KemJfdGVzdCAoKSB7Cgl6Yl9leGVjCn0K",
+    "stderr_b64": ""
+  }
+}

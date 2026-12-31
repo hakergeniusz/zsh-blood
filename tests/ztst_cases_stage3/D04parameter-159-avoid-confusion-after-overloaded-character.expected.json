@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-159-avoid-confusion-after-overloaded-character",
+  "script": "D04parameter-159-avoid-confusion-after-overloaded-character.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 159,
+    "status_line": 1960,
+    "code_start_line": 1956
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Avoid confusion after overloaded characters in braceless substitution in sh",
+    "stdout": [
+      "13",
+      "0-1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "13\n0-1\n",
+    "stderr": "",
+    "stdout_b64": "MTMKMC0xCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-99-unsetting-and-recreation-of-tied-special-p",
+  "script": "D04parameter-99-unsetting-and-recreation-of-tied-special-p.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 99,
+    "status_line": 1203,
+    "code_start_line": 1195
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Unsetting and recreation of tied special parameters",
+    "stdout": [
+      "0",
+      "/here:/there",
+      "0",
+      "/elsewhere /somewhere"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0\n/here:/there\n0\n/elsewhere /somewhere\n",
+    "stderr": "",
+    "stdout_b64": "MAovaGVyZTovdGhlcmUKMAovZWxzZXdoZXJlIC9zb21ld2hlcmUK",
+    "stderr_b64": ""
+  }
+}

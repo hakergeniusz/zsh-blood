@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-19-emulate-followed-by-other-options",
+  "script": "B07emulate-19-emulate-followed-by-other-options.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 19,
+    "status_line": 276,
+    "code_start_line": 271
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "--emulate followed by other options",
+    "stdout": [
+      "yes",
+      "no"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "yes\nno\n",
+    "stderr": "",
+    "stdout_b64": "eWVzCm5vCg==",
+    "stderr_b64": ""
+  }
+}

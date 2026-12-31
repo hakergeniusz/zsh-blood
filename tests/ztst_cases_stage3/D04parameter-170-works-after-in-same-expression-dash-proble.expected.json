@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-170-works-after-in-same-expression-dash-proble",
+  "script": "D04parameter-170-works-after-in-same-expression-dash-proble.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 170,
+    "status_line": 2121,
+    "code_start_line": 2118
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "\"-\" works after \"[\" in same expression (Dash problem)",
+    "stdout": [
+      "foo two three"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "foo two three\n",
+    "stderr": "",
+    "stdout_b64": "Zm9vIHR3byB0aHJlZQo=",
+    "stderr_b64": ""
+  }
+}

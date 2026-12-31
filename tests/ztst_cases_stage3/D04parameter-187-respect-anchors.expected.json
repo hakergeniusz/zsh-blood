@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-187-respect-anchors",
+  "script": "D04parameter-187-respect-anchors.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 187,
+    "status_line": 2376,
+    "code_start_line": 2366
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Respect anchors",
+    "stdout": [
+      "1REPLACEDdef",
+      "2abcdef",
+      "3abcdef",
+      "4abcdef",
+      "5abcREPLACED",
+      "6abcdef",
+      "7abcdef",
+      "8abcdef",
+      "9abcdef"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1REPLACEDdef\n2abcdef\n3abcdef\n4abcdef\n5abcREPLACED\n6abcdef\n7abcdef\n8abcdef\n9abcdef\n",
+    "stderr": "",
+    "stdout_b64": "MVJFUExBQ0VEZGVmCjJhYmNkZWYKM2FiY2RlZgo0YWJjZGVmCjVhYmNSRVBMQUNFRAo2YWJjZGVmCjdhYmNkZWYKOGFiY2RlZgo5YWJjZGVmCg==",
+    "stderr_b64": ""
+  }
+}

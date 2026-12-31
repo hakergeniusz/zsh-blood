@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D06subscript-32-can-t-set-only-element-zero-of-string",
+  "script": "D06subscript-32-can-t-set-only-element-zero-of-string.sh",
+  "source": {
+    "file": "D06subscript.ztst",
+    "block": 32,
+    "status_line": 250,
+    "code_start_line": 249
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Can't set only element zero of string",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: string: assignment to invalid subscript range"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: string: assignment to invalid subscript range\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IHN0cmluZzogYXNzaWdubWVudCB0byBpbnZhbGlkIHN1YnNjcmlwdCByYW5nZQo="
+  }
+}

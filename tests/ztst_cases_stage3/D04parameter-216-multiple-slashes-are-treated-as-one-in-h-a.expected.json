@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-216-multiple-slashes-are-treated-as-one-in-h-a",
+  "script": "D04parameter-216-multiple-slashes-are-treated-as-one-in-h-a.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 216,
+    "status_line": 2706,
+    "code_start_line": 2703
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Multiple slashes are treated as one in :h and :t but are not removed",
+    "stdout": [
+      "///this//has",
+      "and////lots//of////slashes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "///this//has\nand////lots//of////slashes\n",
+    "stderr": "",
+    "stdout_b64": "Ly8vdGhpcy8vaGFzCmFuZC8vLy9sb3RzLy9vZi8vLy9zbGFzaGVzCg==",
+    "stderr_b64": ""
+  }
+}

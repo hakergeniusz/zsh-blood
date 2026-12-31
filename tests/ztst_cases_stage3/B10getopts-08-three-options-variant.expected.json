@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B10getopts-08-three-options-variant",
+  "script": "B10getopts-08-three-options-variant.sh",
+  "source": {
+    "file": "B10getopts.ztst",
+    "block": 8,
+    "status_line": 44,
+    "code_start_line": 43
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "three options, + variant",
+    "stdout": [
+      "a b +a"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a b +a\n",
+    "stderr": "",
+    "stdout_b64": "YSBiICthCg==",
+    "stderr_b64": ""
+  }
+}

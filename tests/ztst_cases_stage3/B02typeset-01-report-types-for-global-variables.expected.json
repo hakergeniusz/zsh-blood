@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-01-report-types-for-global-variables",
+  "script": "B02typeset-01-report-types-for-global-variables.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 1,
+    "status_line": 108,
+    "code_start_line": 105
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Report types for global variables",
+    "stdout": [
+      "typeset -g scalar=scalar",
+      "typeset -g -a array=( a r r a y )",
+      "scalar=scalar",
+      "array=( a r r a y )",
+      "scalar",
+      "array array"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -g scalar=scalar\ntypeset -g -a array=( a r r a y )\nscalar=scalar\narray=( a r r a y )\nscalar\narray array\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtZyBzY2FsYXI9c2NhbGFyCnR5cGVzZXQgLWcgLWEgYXJyYXk9KCBhIHIgciBhIHkgKQpzY2FsYXI9c2NhbGFyCmFycmF5PSggYSByIHIgYSB5ICkKc2NhbGFyCmFycmF5IGFycmF5Cg==",
+    "stderr_b64": ""
+  }
+}

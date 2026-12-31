@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B01cd-02-changing-directory-up-through-symbolic-lin",
+  "script": "B01cd-02-changing-directory-up-through-symbolic-lin.sh",
+  "source": {
+    "file": "B01cd.ztst",
+    "block": 2,
+    "status_line": 124,
+    "code_start_line": 121
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "Changing directory up through symbolic links without following them",
+    "stdout": [
+      "$mydir",
+      "$mydir"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp\n/tmp\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcAovdG1wCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-06-basic-sticky-function-emulation",
+  "script": "B07emulate-06-basic-sticky-function-emulation.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 6,
+    "status_line": 114,
+    "code_start_line": 105
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Basic sticky function emulation",
+    "stdout": [
+      "Before",
+      "shwordsplit: no",
+      "banghist: yes",
+      "After definition",
+      "shwordsplit: no",
+      "banghist: yes",
+      "In sticky emulation",
+      "shwordsplit: yes",
+      "banghist: no",
+      "After sticky emulation",
+      "shwordsplit: no",
+      "banghist: yes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Before\nshwordsplit: no\nbanghist: yes\nAfter definition\nshwordsplit: no\nbanghist: yes\nIn sticky emulation\nshwordsplit: yes\nbanghist: no\nAfter sticky emulation\nshwordsplit: no\nbanghist: yes\n",
+    "stderr": "",
+    "stdout_b64": "QmVmb3JlCnNod29yZHNwbGl0OiBubwpiYW5naGlzdDogeWVzCkFmdGVyIGRlZmluaXRpb24Kc2h3b3Jkc3BsaXQ6IG5vCmJhbmdoaXN0OiB5ZXMKSW4gc3RpY2t5IGVtdWxhdGlvbgpzaHdvcmRzcGxpdDogeWVzCmJhbmdoaXN0OiBubwpBZnRlciBzdGlja3kgZW11bGF0aW9uCnNod29yZHNwbGl0OiBubwpiYW5naGlzdDogeWVzCg==",
+    "stderr_b64": ""
+  }
+}

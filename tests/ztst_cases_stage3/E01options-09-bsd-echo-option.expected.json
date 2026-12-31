@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-09-bsd-echo-option",
+  "script": "E01options-09-bsd-echo-option.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 9,
+    "status_line": 186,
+    "code_start_line": 181
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "BSD_ECHO option",
+    "stdout": [
+      "histon\\nimpington",
+      "girton",
+      "cottenham",
+      "newnham",
+      "comberton"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "histon\\nimpington\ngirton\ncottenham\nnewnham\ncomberton\n",
+    "stderr": "",
+    "stdout_b64": "aGlzdG9uXG5pbXBpbmd0b24KZ2lydG9uCmNvdHRlbmhhbQpuZXduaGFtCmNvbWJlcnRvbgo=",
+    "stderr_b64": ""
+  }
+}

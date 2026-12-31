@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B01cd-06-cd-with-moved-pwd",
+  "script": "B01cd-06-cd-with-moved-pwd.sh",
+  "source": {
+    "file": "B01cd.ztst",
+    "block": 6,
+    "status_line": 163,
+    "code_start_line": 152
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "cd . with moved PWD",
+    "stdout": [
+      "$mydir/cdtst.tmp/foo",
+      "$mydir/cdtst.tmp/foo",
+      "$mydir/cdtst.tmp/bar",
+      "$mydir/cdtst.tmp/bar"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-uawfumeb/tmp/zb-ztst-BSOft9/cdtst.tmp/foo\n/tmp/zb-ztst-run-uawfumeb/tmp/zb-ztst-BSOft9/cdtst.tmp/foo\n/tmp/zb-ztst-run-uawfumeb/tmp/zb-ztst-BSOft9/cdtst.tmp/bar\n/tmp/zb-ztst-run-uawfumeb/tmp/zb-ztst-BSOft9/cdtst.tmp/bar\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi11YXdmdW1lYi90bXAvemItenRzdC1CU09mdDkvY2R0c3QudG1wL2ZvbwovdG1wL3piLXp0c3QtcnVuLXVhd2Z1bWViL3RtcC96Yi16dHN0LUJTT2Z0OS9jZHRzdC50bXAvZm9vCi90bXAvemItenRzdC1ydW4tdWF3ZnVtZWIvdG1wL3piLXp0c3QtQlNPZnQ5L2NkdHN0LnRtcC9iYXIKL3RtcC96Yi16dHN0LXJ1bi11YXdmdW1lYi90bXAvemItenRzdC1CU09mdDkvY2R0c3QudG1wL2Jhcgo=",
+    "stderr_b64": ""
+  }
+}

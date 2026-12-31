@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-177-q-and-b-quoting-deal-with-the-equals-optio",
+  "script": "D04parameter-177-q-and-b-quoting-deal-with-the-equals-optio.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 177,
+    "status_line": 2195,
+    "code_start_line": 2194
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "(q) and (b) quoting deal with the EQUALS option",
+    "stdout": [
+      "\\=foo =foo '=foo'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "\\=foo =foo '=foo'\n",
+    "stderr": "",
+    "stdout_b64": "XD1mb28gPWZvbyAnPWZvbycK",
+    "stderr_b64": ""
+  }
+}

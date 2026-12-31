@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B10getopts-14-one-option-missing-value",
+  "script": "B10getopts-14-one-option-missing-value.sh",
+  "source": {
+    "file": "B10getopts.ztst",
+    "block": 14,
+    "status_line": 68,
+    "code_start_line": 67
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "one option missing value",
+    "stdout": [
+      "test_getopts:3: argument expected after -c option"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "test_getopts:3: argument expected after -c option\n",
+    "stderr": "",
+    "stdout_b64": "dGVzdF9nZXRvcHRzOjM6IGFyZ3VtZW50IGV4cGVjdGVkIGFmdGVyIC1jIG9wdGlvbgo=",
+    "stderr_b64": ""
+  }
+}

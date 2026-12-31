@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-54-can-set-empty-array",
+  "script": "B02typeset-54-can-set-empty-array.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 54,
+    "status_line": 814,
+    "code_start_line": 807
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "can set empty array",
+    "stdout": [
+      "array-local 0",
+      "array-local",
+      "yes",
+      "no"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "array-local 0\narray-local\nyes\nno\n",
+    "stderr": "",
+    "stdout_b64": "YXJyYXktbG9jYWwgMAphcnJheS1sb2NhbAp5ZXMKbm8K",
+    "stderr_b64": ""
+  }
+}

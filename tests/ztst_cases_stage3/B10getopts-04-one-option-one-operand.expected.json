@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B10getopts-04-one-option-one-operand",
+  "script": "B10getopts-04-one-option-one-operand.sh",
+  "source": {
+    "file": "B10getopts.ztst",
+    "block": 4,
+    "status_line": 28,
+    "code_start_line": 27
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "one option, one operand",
+    "stdout": [
+      "a"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a\n",
+    "stderr": "",
+    "stdout_b64": "YQo=",
+    "stderr_b64": ""
+  }
+}

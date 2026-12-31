@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-175-joining-of-does-not-happen-when-ifs-is-emp",
+  "script": "D04parameter-175-joining-of-does-not-happen-when-ifs-is-emp.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 175,
+    "status_line": 2175,
+    "code_start_line": 2169
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Joining of $@ does not happen when IFS is empty, but splitting $* does",
+    "stdout": [
+      "one:two",
+      "bucklemy:shoe",
+      "one",
+      "twobucklemy",
+      "shoe",
+      "one",
+      "two-bucklemy",
+      "shoe"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one:two\nbucklemy:shoe\none\ntwobucklemy\nshoe\none\ntwo-bucklemy\nshoe\n",
+    "stderr": "",
+    "stdout_b64": "b25lOnR3bwpidWNrbGVteTpzaG9lCm9uZQp0d29idWNrbGVteQpzaG9lCm9uZQp0d28tYnVja2xlbXkKc2hvZQo=",
+    "stderr_b64": ""
+  }
+}

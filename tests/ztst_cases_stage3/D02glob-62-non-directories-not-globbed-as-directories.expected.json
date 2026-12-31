@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-62-non-directories-not-globbed-as-directories",
+  "script": "D02glob-62-non-directories-not-globbed-as-directories.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 62,
+    "status_line": 798,
+    "code_start_line": 790
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "non-directories not globbed as directories",
+    "stdout": [
+      "glob.tmp/not-a-directory ,"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "glob.tmp/not-a-directory ,\n",
+    "stderr": "",
+    "stdout_b64": "Z2xvYi50bXAvbm90LWEtZGlyZWN0b3J5ICwK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E01options-93-t-returns-correct-type",
+  "script": "E01options-93-t-returns-correct-type.sh",
+  "source": {
+    "file": "E01options.ztst",
+    "block": 93,
+    "status_line": 1471,
+    "code_start_line": 1467
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "(t) returns correct type",
+    "stdout": [
+      "scalar-local"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "scalar-local\n",
+    "stderr": "",
+    "stdout_b64": "c2NhbGFyLWxvY2FsCg==",
+    "stderr_b64": ""
+  }
+}

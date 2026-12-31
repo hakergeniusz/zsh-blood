@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-16-emulate-option",
+  "script": "B07emulate-16-emulate-option.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 16,
+    "status_line": 258,
+    "code_start_line": 255
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "--emulate option",
+    "stdout": [
+      "ksh",
+      "sh",
+      "zsh"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ksh\nsh\nzsh\n",
+    "stderr": "",
+    "stdout_b64": "a3NoCnNoCnpzaAo=",
+    "stderr_b64": ""
+  }
+}

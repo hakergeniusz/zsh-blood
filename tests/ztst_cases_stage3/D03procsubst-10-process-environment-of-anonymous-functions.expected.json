@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D03procsubst-10-process-environment-of-anonymous-functions",
+  "script": "D03procsubst-10-process-environment-of-anonymous-functions.sh",
+  "source": {
+    "file": "D03procsubst.ztst",
+    "block": 10,
+    "status_line": 102,
+    "code_start_line": 90
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Process environment of anonymous functions",
+    "stdout": [
+      "first: This becomes argument one",
+      "second: and this argument two",
+      "third: This becomes argument three",
+      "fourth: and this argument four"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "first: This becomes argument one\nsecond: and this argument two\nthird: This becomes argument three\nfourth: and this argument four\n",
+    "stderr": "",
+    "stdout_b64": "Zmlyc3Q6IFRoaXMgYmVjb21lcyBhcmd1bWVudCBvbmUKc2Vjb25kOiBhbmQgdGhpcyBhcmd1bWVudCB0d28KdGhpcmQ6IFRoaXMgYmVjb21lcyBhcmd1bWVudCB0aHJlZQpmb3VydGg6IGFuZCB0aGlzIGFyZ3VtZW50IGZvdXIK",
+    "stderr_b64": ""
+  }
+}

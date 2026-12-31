@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-32-right-justification-of-integers-with-zero",
+  "script": "B02typeset-32-right-justification-of-integers-with-zero.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 32,
+    "status_line": 442,
+    "code_start_line": 438
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Right justification of integers with zero, no initial base",
+    "stdout": [
+      "'0000000042'",
+      "'-000000042'",
+      "'0000000043'",
+      "'-000000043'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "'0000000042'\n'-000000042'\n'0000000043'\n'-000000043'\n",
+    "stderr": "",
+    "stdout_b64": "JzAwMDAwMDAwNDInCictMDAwMDAwMDQyJwonMDAwMDAwMDA0MycKJy0wMDAwMDAwNDMnCg==",
+    "stderr_b64": ""
+  }
+}

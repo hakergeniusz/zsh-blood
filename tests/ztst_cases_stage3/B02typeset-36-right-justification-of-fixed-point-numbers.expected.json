@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-36-right-justification-of-fixed-point-numbers",
+  "script": "B02typeset-36-right-justification-of-fixed-point-numbers.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 36,
+    "status_line": 498,
+    "code_start_line": 494
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Right justification of fixed point numbers with zero",
+    "stdout": [
+      "'000003.142'",
+      "'-00003.142'",
+      "'000004.000'",
+      "'-00004.000'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "'000003.142'\n'-00003.142'\n'000004.000'\n'-00004.000'\n",
+    "stderr": "",
+    "stdout_b64": "JzAwMDAwMy4xNDInCictMDAwMDMuMTQyJwonMDAwMDA0LjAwMCcKJy0wMDAwNC4wMDAnCg==",
+    "stderr_b64": ""
+  }
+}

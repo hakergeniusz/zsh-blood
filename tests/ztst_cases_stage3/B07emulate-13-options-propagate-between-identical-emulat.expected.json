@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B07emulate-13-options-propagate-between-identical-emulat",
+  "script": "B07emulate-13-options-propagate-between-identical-emulat.sh",
+  "source": {
+    "file": "B07emulate.ztst",
+    "block": 13,
+    "status_line": 229,
+    "code_start_line": 217
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "options propagate between identical emulations",
+    "stdout": [
+      "extendedglob is initially off",
+      "bareglobqual was turned off",
+      "extendedglob is on, though"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "extendedglob is initially off\nbareglobqual was turned off\nextendedglob is on, though\n",
+    "stderr": "",
+    "stdout_b64": "ZXh0ZW5kZWRnbG9iIGlzIGluaXRpYWxseSBvZmYKYmFyZWdsb2JxdWFsIHdhcyB0dXJuZWQgb2ZmCmV4dGVuZGVkZ2xvYiBpcyBvbiwgdGhvdWdoCg==",
+    "stderr_b64": ""
+  }
+}

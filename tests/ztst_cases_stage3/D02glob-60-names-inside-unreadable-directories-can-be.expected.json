@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-60-names-inside-unreadable-directories-can-be",
+  "script": "D02glob-60-names-inside-unreadable-directories-can-be.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 60,
+    "status_line": 777,
+    "code_start_line": 765
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "names inside unreadable directories can be globbed if searchable",
+    "stdout": [
+      "glob.tmp/secret-d444/dir   glob.tmp/secret-d444/file",
+      "glob.tmp/secret-s444/dir   glob.tmp/secret-s444/file",
+      "glob.tmp/secret-d111/file  glob.tmp/secret-s111/file"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "glob.tmp/secret-d444/dir   glob.tmp/secret-d444/file\nglob.tmp/secret-s444/dir   glob.tmp/secret-s444/file\nglob.tmp/secret-d111/file  glob.tmp/secret-s111/file\n",
+    "stderr": "",
+    "stdout_b64": "Z2xvYi50bXAvc2VjcmV0LWQ0NDQvZGlyICAgZ2xvYi50bXAvc2VjcmV0LWQ0NDQvZmlsZQpnbG9iLnRtcC9zZWNyZXQtczQ0NC9kaXIgICBnbG9iLnRtcC9zZWNyZXQtczQ0NC9maWxlCmdsb2IudG1wL3NlY3JldC1kMTExL2ZpbGUgIGdsb2IudG1wL3NlY3JldC1zMTExL2ZpbGUK",
+    "stderr_b64": ""
+  }
+}

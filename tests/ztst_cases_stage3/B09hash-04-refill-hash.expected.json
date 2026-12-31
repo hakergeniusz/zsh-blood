@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B09hash-04-refill-hash",
+  "script": "B09hash-04-refill-hash.sh",
+  "source": {
+    "file": "B09hash.ztst",
+    "block": 4,
+    "status_line": 35,
+    "code_start_line": 33
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Refill hash",
+    "stdout": [
+      "four=/bored/with/this/now",
+      "one=/first/directory",
+      "three=/noch/ein/verzeichnis",
+      "two=/directory/the/second"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "four=/bored/with/this/now\none=/first/directory\nthree=/noch/ein/verzeichnis\ntwo=/directory/the/second\n",
+    "stderr": "",
+    "stdout_b64": "Zm91cj0vYm9yZWQvd2l0aC90aGlzL25vdwpvbmU9L2ZpcnN0L2RpcmVjdG9yeQp0aHJlZT0vbm9jaC9laW4vdmVyemVpY2huaXMKdHdvPS9kaXJlY3RvcnkvdGhlL3NlY29uZAo=",
+    "stderr_b64": ""
+  }
+}

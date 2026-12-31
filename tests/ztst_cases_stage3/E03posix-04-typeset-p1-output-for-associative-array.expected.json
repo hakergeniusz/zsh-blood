@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E03posix-04-typeset-p1-output-for-associative-array",
+  "script": "E03posix-04-typeset-p1-output-for-associative-array.sh",
+  "source": {
+    "file": "E03posix.ztst",
+    "block": 4,
+    "status_line": 59,
+    "code_start_line": 55
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "typeset -p1 output for associative array",
+    "stdout": [
+      "typeset -A myhash",
+      "typeset -A myhash=(",
+      "  [four]='[]'",
+      "  [one]=two",
+      "  [three]=''",
+      ")"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -A myhash\ntypeset -A myhash=(\n  [four]='[]'\n  [one]=two\n  [three]=''\n)\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtQSBteWhhc2gKdHlwZXNldCAtQSBteWhhc2g9KAogIFtmb3VyXT0nW10nCiAgW29uZV09dHdvCiAgW3RocmVlXT0nJwopCg==",
+    "stderr_b64": ""
+  }
+}

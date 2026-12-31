@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-48-another-q-test",
+  "script": "D04parameter-48-another-q-test.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 48,
+    "status_line": 448,
+    "code_start_line": 445
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Another ${(q...)...} test",
+    "stdout": [
+      "a '' \\\\b c\\ d \\$e",
+      "a '' '\\b' 'c d' '$e'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a '' \\\\b c\\ d \\$e\na '' '\\b' 'c d' '$e'\n",
+    "stderr": "",
+    "stdout_b64": "YSAnJyBcXGIgY1wgZCBcJGUKYSAnJyAnXGInICdjIGQnICckZScK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-52-z-and-q-for-some-hard-to-parse-cases",
+  "script": "D04parameter-52-z-and-q-for-some-hard-to-parse-cases.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 52,
+    "status_line": 483,
+    "code_start_line": 474
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(z)...} and ${(Q)...} for some hard to parse cases",
+    "stdout": [
+      "<",
+      "five",
+      ">",
+      "{six}",
+      "(",
+      "seven",
+      ")",
+      ">",
+      "eight",
+      "<",
+      "}nine{",
+      "|",
+      "forty-two",
+      "|",
+      "$many$",
+      ")",
+      "ten( more"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "<\nfive\n>\n{six}\n(\nseven\n)\n>\neight\n<\n}nine{\n|\nforty-two\n|\n$many$\n)\nten( more\n",
+    "stderr": "",
+    "stdout_b64": "PApmaXZlCj4Ke3NpeH0KKApzZXZlbgopCj4KZWlnaHQKPAp9bmluZXsKfApmb3J0eS10d28KfAokbWFueSQKKQp0ZW4oIG1vcmUK",
+    "stderr_b64": ""
+  }
+}

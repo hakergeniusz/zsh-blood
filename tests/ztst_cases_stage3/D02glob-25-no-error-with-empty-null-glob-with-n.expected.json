@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-25-no-error-with-empty-null-glob-with-n",
+  "script": "D02glob-25-no-error-with-empty-null-glob-with-n.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 25,
+    "status_line": 501,
+    "code_start_line": 496
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "No error with empty null glob with (N).",
+    "stdout": [
+      ""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "\n",
+    "stderr": "",
+    "stdout_b64": "Cg==",
+    "stderr_b64": ""
+  }
+}

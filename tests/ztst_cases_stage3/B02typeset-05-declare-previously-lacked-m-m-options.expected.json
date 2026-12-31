@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B02typeset-05-declare-previously-lacked-m-m-options",
+  "script": "B02typeset-05-declare-previously-lacked-m-m-options.sh",
+  "source": {
+    "file": "B02typeset.ztst",
+    "block": 5,
+    "status_line": 153,
+    "code_start_line": 152
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "declare previously lacked -m/+m options",
+    "stdout": [
+      "scalar"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "scalar\n",
+    "stderr": "",
+    "stdout_b64": "c2NhbGFyCg==",
+    "stderr_b64": ""
+  }
+}

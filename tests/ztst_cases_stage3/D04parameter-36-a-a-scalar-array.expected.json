@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D04parameter-36-a-a-scalar-array",
+  "script": "D04parameter-36-a-a-scalar-array.sh",
+  "source": {
+    "file": "D04parameter.ztst",
+    "block": 36,
+    "status_line": 345,
+    "code_start_line": 334
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(A)...=...}, ${(A)...::=...}, ${scalar=$array}",
+    "stdout": [
+      "splitting by numbers",
+      "array",
+      "splitting",
+      "by",
+      "spaces,",
+      "actually",
+      "array",
+      "uno",
+      "array",
+      "uno",
+      "scalar",
+      "the second array",
+      "scalar"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "splitting by numbers\narray\nsplitting\nby\nspaces,\nactually\narray\nuno\narray\nuno\nscalar\nthe second array\nscalar\n",
+    "stderr": "",
+    "stdout_b64": "c3BsaXR0aW5nIGJ5IG51bWJlcnMKYXJyYXkKc3BsaXR0aW5nCmJ5CnNwYWNlcywKYWN0dWFsbHkKYXJyYXkKdW5vCmFycmF5CnVubwpzY2FsYXIKdGhlIHNlY29uZCBhcnJheQpzY2FsYXIK",
+    "stderr_b64": ""
+  }
+}

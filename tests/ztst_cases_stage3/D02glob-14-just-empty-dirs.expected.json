@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D02glob-14-just-empty-dirs",
+  "script": "D02glob-14-just-empty-dirs.sh",
+  "source": {
+    "file": "D02glob.ztst",
+    "block": 14,
+    "status_line": 338,
+    "code_start_line": 337
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Just empty dirs",
+    "stdout": [
+      "glob.tmp/dir4"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "glob.tmp/dir4\n",
+    "stderr": "",
+    "stdout_b64": "Z2xvYi50bXAvZGlyNAo=",
+    "stderr_b64": ""
+  }
+}
