@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-44-err-return-with-and-a-following-false",
+  "script": "C03traps-44-err-return-with-and-a-following-false.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 44,
+    "status_line": 675,
+    "code_start_line": 665
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "ERR_RETURN with \"!\" and a following false",
+    "stdout": [
+      "before"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "before\n",
+    "stderr": "",
+    "stdout_b64": "YmVmb3JlCg==",
+    "stderr_b64": ""
+  }
+}

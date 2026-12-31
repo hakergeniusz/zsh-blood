@@ -1,0 +1,55 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-14-splitting-with-multibyte-characters",
+  "script": "D07multibyte-14-splitting-with-multibyte-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 14,
+    "status_line": 181,
+    "code_start_line": 176
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Splitting with multibyte characters",
+    "stdout": [
+      "Ølaf",
+      "Ødd",
+      "øpénëd",
+      "ån",
+      "àpple",
+      "Ἐν",
+      "ἀρχῇ",
+      "ἦν",
+      "ὁ",
+      "λόγος,",
+      "καὶ",
+      "ὁ",
+      "λόγος",
+      "ἦν",
+      "πρὸς",
+      "τὸν",
+      "θεόν,",
+      "καὶ",
+      "θεὸς",
+      "ἦν",
+      "ὁ",
+      "λόγος.",
+      "17"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Ølaf\nØdd\nøpénëd\nån\nàpple\nἘν\nἀρχῇ\nἦν\nὁ\nλόγος,\nκαὶ\nὁ\nλόγος\nἦν\nπρὸς\nτὸν\nθεόν,\nκαὶ\nθεὸς\nἦν\nὁ\nλόγος.\n17\n",
+    "stderr": "",
+    "stdout_b64": "w5hsYWYKw5hkZArDuHDDqW7Dq2QKw6VuCsOgcHBsZQrhvJjOvQrhvIDPgc+H4b+HCuG8ps69CuG9gQrOu+G9uc6zzr/PgiwKzrrOseG9tgrhvYEKzrvhvbnOs86/z4IK4bymzr0Kz4DPgeG9uM+CCs+E4b24zr0KzrjOteG9uc69LArOus6x4b22Cs64zrXhvbjPggrhvKbOvQrhvYEKzrvhvbnOs86/z4IuCjE3Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-09-case-modification-of-multibyte-strings",
+  "script": "D07multibyte-09-case-modification-of-multibyte-strings.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 9,
+    "status_line": 132,
+    "code_start_line": 125
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Case modification of multibyte strings",
+    "stdout": [
+      "TÉNÉBREUX",
+      "ténébreux",
+      "Je Suis Le Ténébreux, Le Veuf, L'Inconsolé",
+      "L'État C'Est Moi"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "TÉNÉBREUX\nténébreux\nJe Suis Le Ténébreux, Le Veuf, L'Inconsolé\nL'État C'Est Moi\n",
+    "stderr": "",
+    "stdout_b64": "VMOJTsOJQlJFVVgKdMOpbsOpYnJldXgKSmUgU3VpcyBMZSBUw6luw6licmV1eCwgTGUgVmV1ZiwgTCdJbmNvbnNvbMOpCkwnw4l0YXQgQydFc3QgTW9pCg==",
+    "stderr_b64": ""
+  }
+}

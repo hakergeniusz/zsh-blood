@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-10-nested-trap-int-on-untriggered-trap-int",
+  "script": "C03traps-10-nested-trap-int-on-untriggered-trap-int.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 10,
+    "status_line": 123,
+    "code_start_line": 114
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Nested `trap - INT' on untriggered `trap ... INT'",
+    "stdout": [
+      "trap -- 'print INT1' INT",
+      "trap -- 'print INT1' INT"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "trap -- 'print INT1' INT\ntrap -- 'print INT1' INT\n",
+    "stderr": "",
+    "stdout_b64": "dHJhcCAtLSAncHJpbnQgSU5UMScgSU5UCnRyYXAgLS0gJ3ByaW50IElOVDEnIElOVAo=",
+    "stderr_b64": ""
+  }
+}

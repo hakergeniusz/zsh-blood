@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-48-err-return-not-triggered-on-lhs-of-in-func",
+  "script": "C03traps-48-err-return-not-triggered-on-lhs-of-in-func.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 48,
+    "status_line": 728,
+    "code_start_line": 718
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ERR_RETURN not triggered on LHS of \"&&\" in function",
+    "stdout": [
+      "before-out",
+      "before-in",
+      "after-in",
+      "after-out"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "before-out\nbefore-in\nafter-in\nafter-out\n",
+    "stderr": "",
+    "stdout_b64": "YmVmb3JlLW91dApiZWZvcmUtaW4KYWZ0ZXItaW4KYWZ0ZXItb3V0Cg==",
+    "stderr_b64": ""
+  }
+}

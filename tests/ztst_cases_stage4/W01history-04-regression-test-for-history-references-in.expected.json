@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W01history-04-regression-test-for-history-references-in",
+  "script": "W01history-04-regression-test-for-history-references-in.sh",
+  "source": {
+    "file": "W01history.ztst",
+    "block": 4,
+    "status_line": 54,
+    "code_start_line": 50
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test for history references in command substitution",
+    "stdout": [
+      "foo bar",
+      "foo bar again",
+      "more foo bar again"
+    ],
+    "stderr": [
+      "*"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": true
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "foo bar\nfoo bar again\nmore foo bar again\n",
+    "stderr": "",
+    "stdout_b64": "Zm9vIGJhcgpmb28gYmFyIGFnYWluCm1vcmUgZm9vIGJhciBhZ2Fpbgo=",
+    "stderr_b64": ""
+  }
+}

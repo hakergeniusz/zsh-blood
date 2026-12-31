@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C05debug-02-trapreturn-handling-bug-is-properly-fixed",
+  "script": "C05debug-02-trapreturn-handling-bug-is-properly-fixed.sh",
+  "source": {
+    "file": "C05debug.ztst",
+    "block": 2,
+    "status_line": 62,
+    "code_start_line": 46
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "trapreturn handling bug is properly fixed",
+    "stdout": [
+      "./zsh-trapreturn-bug2:5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "./zsh-trapreturn-bug2:5\n",
+    "stderr": "",
+    "stdout_b64": "Li96c2gtdHJhcHJldHVybi1idWcyOjUK",
+    "stderr_b64": ""
+  }
+}

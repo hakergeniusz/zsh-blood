@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-52-err-return-in-else-branch-in-nested-functi",
+  "script": "C03traps-52-err-return-in-else-branch-in-nested-functi.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 52,
+    "status_line": 795,
+    "code_start_line": 783
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ERR_RETURN in \"else\" branch in nested function",
+    "stdout": [
+      "Good"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Good\n",
+    "stderr": "",
+    "stdout_b64": "R29vZAo=",
+    "stderr_b64": ""
+  }
+}

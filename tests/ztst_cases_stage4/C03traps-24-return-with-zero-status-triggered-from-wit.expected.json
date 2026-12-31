@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-24-return-with-zero-status-triggered-from-wit",
+  "script": "C03traps-24-return-with-zero-status-triggered-from-wit.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 24,
+    "status_line": 360,
+    "code_start_line": 357
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Return with zero status triggered from within trap '...' ZERR.",
+    "stdout": [
+      "trap",
+      "Working 0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "trap\nWorking 0\n",
+    "stderr": "",
+    "stdout_b64": "dHJhcApXb3JraW5nIDAK",
+    "stderr_b64": ""
+  }
+}

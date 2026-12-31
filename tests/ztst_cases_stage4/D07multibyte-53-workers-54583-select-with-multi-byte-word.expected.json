@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-53-workers-54583-select-with-multi-byte-word",
+  "script": "D07multibyte-53-workers-54583-select-with-multi-byte-word.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 53,
+    "status_line": 656,
+    "code_start_line": 650
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "workers/54583: select with multi-byte word",
+    "stdout": [
+      "⚃"
+    ],
+    "stderr": [
+      "1) ⚃  ",
+      "> > "
+    ],
+    "stdin": [
+      "1"
+    ],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "⚃\n",
+    "stderr": "1) ⚃  \n> > \n",
+    "stdout_b64": "4pqDCg==",
+    "stderr_b64": "MSkg4pqDICAKPiA+IAo="
+  }
+}

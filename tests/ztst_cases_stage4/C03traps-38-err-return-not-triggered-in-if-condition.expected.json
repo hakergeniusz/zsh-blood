@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-38-err-return-not-triggered-in-if-condition",
+  "script": "C03traps-38-err-return-not-triggered-in-if-condition.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 38,
+    "status_line": 598,
+    "code_start_line": 587
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ERR_RETURN not triggered in if condition",
+    "stdout": [
+      "Oh, yes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Oh, yes\n",
+    "stderr": "",
+    "stdout_b64": "T2gsIHllcwo=",
+    "stderr_b64": ""
+  }
+}

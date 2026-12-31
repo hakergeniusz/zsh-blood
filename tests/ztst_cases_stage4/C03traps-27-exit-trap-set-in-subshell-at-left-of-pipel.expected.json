@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-27-exit-trap-set-in-subshell-at-left-of-pipel",
+  "script": "C03traps-27-exit-trap-set-in-subshell-at-left-of-pipel.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 27,
+    "status_line": 444,
+    "code_start_line": 443
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "EXIT trap set in subshell at left of pipeline",
+    "stdout": [
+      "This subshell is also exiting"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "This subshell is also exiting\n",
+    "stderr": "",
+    "stdout_b64": "VGhpcyBzdWJzaGVsbCBpcyBhbHNvIGV4aXRpbmcK",
+    "stderr_b64": ""
+  }
+}

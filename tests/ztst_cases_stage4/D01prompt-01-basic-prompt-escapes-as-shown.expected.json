@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D01prompt-01-basic-prompt-escapes-as-shown",
+  "script": "D01prompt-01-basic-prompt-escapes-as-shown.sh",
+  "source": {
+    "file": "D01prompt.ztst",
+    "block": 1,
+    "status_line": 25,
+    "code_start_line": 11
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "Basic prompt escapes as shown.",
+    "stdout": [
+      "  %):  )",
+      "  %~:  ~mydir",
+      "  %d:  $mydir",
+      "  %1/: ${mydir:t}",
+      "  %h:  0",
+      "  %L:  2",
+      "  %M:  $HOST",
+      "  %m:  ${HOST%%.*}",
+      "  %n:  $USERNAME",
+      "  %N:  (eval)",
+      "  %i:  2",
+      "  a%{...%}b:  ab",
+      "  "
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "  %):  )\n  %~:  ~mydir\n  %d:  /tmp/zb-ztst-run-8tz3jp6i/tmp/zb-ztst-adQzH9/prompt.tmp\n  %1/: prompt.tmp\n  %h:  0\n  %L:  2\n  %M:  acer-archlinux\n  %m:  acer-archlinux\n  %n:  hakergeniusz\n  %N:  (eval)\n  %i:  2\n  a%{...%}b:  ab\n  \n",
+    "stderr": "",
+    "stdout_b64": "ICAlKTogICkKICAlfjogIH5teWRpcgogICVkOiAgL3RtcC96Yi16dHN0LXJ1bi04dHozanA2aS90bXAvemItenRzdC1hZFF6SDkvcHJvbXB0LnRtcAogICUxLzogcHJvbXB0LnRtcAogICVoOiAgMAogICVMOiAgMgogICVNOiAgYWNlci1hcmNobGludXgKICAlbTogIGFjZXItYXJjaGxpbnV4CiAgJW46ICBoYWtlcmdlbml1c3oKICAlTjogIChldmFsKQogICVpOiAgMgogIGEley4uLiV9YjogIGFiCiAgCg==",
+    "stderr_b64": ""
+  }
+}

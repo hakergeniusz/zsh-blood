@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-40-cd-with-special-characters",
+  "script": "D07multibyte-40-cd-with-special-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 40,
+    "status_line": 520,
+    "code_start_line": 510
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "cd with special characters",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

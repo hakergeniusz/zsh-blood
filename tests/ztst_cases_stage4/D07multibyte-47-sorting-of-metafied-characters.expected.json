@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-47-sorting-of-metafied-characters",
+  "script": "D07multibyte-47-sorting-of-metafied-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 47,
+    "status_line": 589,
+    "code_start_line": 583
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Sorting of metafied characters",
+    "stdout": [
+      "Ą Ġ",
+      "Ą Ġ"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Ą Ġ\nĄ Ġ\n",
+    "stderr": "",
+    "stdout_b64": "xIQgxKAKxIQgxKAK",
+    "stderr_b64": ""
+  }
+}

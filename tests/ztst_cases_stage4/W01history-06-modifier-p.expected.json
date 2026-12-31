@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W01history-06-modifier-p",
+  "script": "W01history-06-modifier-p.sh",
+  "source": {
+    "file": "W01history.ztst",
+    "block": 6,
+    "status_line": 88,
+    "code_start_line": 85
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Modifier :P",
+    "stdout": [
+      "/my/path/for/testing",
+      "/my/path/for/testing"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/my/path/for/testing\n/my/path/for/testing\n",
+    "stderr": "",
+    "stdout_b64": "L215L3BhdGgvZm9yL3Rlc3RpbmcKL215L3BhdGgvZm9yL3Rlc3RpbmcK",
+    "stderr_b64": ""
+  }
+}

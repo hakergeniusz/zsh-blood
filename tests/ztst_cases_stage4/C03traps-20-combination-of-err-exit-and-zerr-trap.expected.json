@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-20-combination-of-err-exit-and-zerr-trap",
+  "script": "C03traps-20-combination-of-err-exit-and-zerr-trap.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 20,
+    "status_line": 329,
+    "code_start_line": 301
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Combination of ERR_EXIT and ZERR trap",
+    "stdout": [
+      "error1",
+      "error2",
+      "error3",
+      "error4"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "error1\nerror2\nerror3\nerror4\n",
+    "stderr": "",
+    "stdout_b64": "ZXJyb3IxCmVycm9yMgplcnJvcjMKZXJyb3I0Cg==",
+    "stderr_b64": ""
+  }
+}

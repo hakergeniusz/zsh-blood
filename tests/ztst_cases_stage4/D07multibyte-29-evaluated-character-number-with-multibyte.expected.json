@@ -1,0 +1,55 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-29-evaluated-character-number-with-multibyte",
+  "script": "D07multibyte-29-evaluated-character-number-with-multibyte.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 29,
+    "status_line": 366,
+    "code_start_line": 361
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "evaluated character number with multibyte characters",
+    "stdout": [
+      "1 128",
+      "1 129",
+      "1 130",
+      "1 131",
+      "1 132",
+      "1 133",
+      "1 134",
+      "1 135",
+      "1 136",
+      "1 137",
+      "1 138",
+      "1 139",
+      "1 140",
+      "1 141",
+      "1 142",
+      "1 143",
+      "1 144",
+      "1 145",
+      "1 146",
+      "1 147",
+      "1 148",
+      "1 149",
+      "1 150"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 128\n1 129\n1 130\n1 131\n1 132\n1 133\n1 134\n1 135\n1 136\n1 137\n1 138\n1 139\n1 140\n1 141\n1 142\n1 143\n1 144\n1 145\n1 146\n1 147\n1 148\n1 149\n1 150\n",
+    "stderr": "",
+    "stdout_b64": "MSAxMjgKMSAxMjkKMSAxMzAKMSAxMzEKMSAxMzIKMSAxMzMKMSAxMzQKMSAxMzUKMSAxMzYKMSAxMzcKMSAxMzgKMSAxMzkKMSAxNDAKMSAxNDEKMSAxNDIKMSAxNDMKMSAxNDQKMSAxNDUKMSAxNDYKMSAxNDcKMSAxNDgKMSAxNDkKMSAxNTAK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-45-q-with-printable-multibyte-characters",
+  "script": "D07multibyte-45-q-with-printable-multibyte-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 45,
+    "status_line": 565,
+    "code_start_line": 562
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "${(q+)...} with printable multibyte characters",
+    "stdout": [
+      "ホ",
+      "'She said \"ホ\".  I said \"You can'\\''t '\\''ホ'\\'' me!'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ホ\n'She said \"ホ\".  I said \"You can'\\''t '\\''ホ'\\'' me!'\n",
+    "stderr": "",
+    "stdout_b64": "44ObCidTaGUgc2FpZCAi44ObIi4gIEkgc2FpZCAiWW91IGNhbidcJyd0ICdcJyfjg5snXCcnIG1lIScK",
+    "stderr_b64": ""
+  }
+}

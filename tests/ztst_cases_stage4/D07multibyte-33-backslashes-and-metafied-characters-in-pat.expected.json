@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-33-backslashes-and-metafied-characters-in-pat",
+  "script": "D07multibyte-33-backslashes-and-metafied-characters-in-pat.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 33,
+    "status_line": 439,
+    "code_start_line": 435
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Backslashes and metafied characters in patterns",
+    "stdout": [
+      "Matched against glob/()Ą/*",
+      "Matched against glob/()Ā/*"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Matched against glob/()Ą/*\nMatched against glob/()Ā/*\n",
+    "stderr": "",
+    "stdout_b64": "TWF0Y2hlZCBhZ2FpbnN0IGdsb2IvKCnEhC8qCk1hdGNoZWQgYWdhaW5zdCBnbG9iLygpxIAvKgo=",
+    "stderr_b64": ""
+  }
+}

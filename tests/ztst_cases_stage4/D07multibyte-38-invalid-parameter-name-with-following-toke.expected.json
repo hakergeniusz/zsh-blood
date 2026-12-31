@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-38-invalid-parameter-name-with-following-toke",
+  "script": "D07multibyte-38-invalid-parameter-name-with-following-toke.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 38,
+    "status_line": 498,
+    "code_start_line": 491
+  },
+  "ztst": {
+    "status": "127",
+    "flags": "",
+    "description": "Invalid parameter name with following tokenized input",
+    "stdout": [],
+    "stderr": [
+      "./test_bad_param:1: command not found: $\\M-i#"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 127,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "./test_bad_param:1: command not found: $\\M-i#\n",
+    "stdout_b64": "",
+    "stderr_b64": "Li90ZXN0X2JhZF9wYXJhbToxOiBjb21tYW5kIG5vdCBmb3VuZDogJFxNLWkjCg=="
+  }
+}

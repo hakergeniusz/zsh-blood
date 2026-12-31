@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E02xtrace-04-trace-for-conditions",
+  "script": "E02xtrace-04-trace-for-conditions.sh",
+  "source": {
+    "file": "E02xtrace.ztst",
+    "block": 4,
+    "status_line": 127,
+    "code_start_line": 122
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Trace for conditions",
+    "stdout": [],
+    "stderr": [
+      "+(eval):2> [[ 'f o' == f\\ x* || 'b r' != z\\ o && 'squashy sound' < 'squishy sound' ]]",
+      "+(eval):3> [[ 'f o' = f\\ x* || 'b r' != z\\ o && 'squashy sound' < 'squishy sound' ]]",
+      "+(eval):4> [[ -e nonexistentfile || -z '' && -t 3 ]]",
+      "+(eval):5> set +x"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "+(eval):2> [[ 'f o' == f\\ x* || 'b r' != z\\ o && 'squashy sound' < 'squishy sound' ]]\n+(eval):3> [[ 'f o' = f\\ x* || 'b r' != z\\ o && 'squashy sound' < 'squishy sound' ]]\n+(eval):4> [[ -e nonexistentfile || -z '' && -t 3 ]]\n+(eval):5> set +x\n",
+    "stdout_b64": "",
+    "stderr_b64": "KyhldmFsKToyPiBbWyAnZiBvJyA9PSBmXCB4KiB8fCAnYiByJyAhPSB6XCBvICYmICdzcXVhc2h5IHNvdW5kJyA8ICdzcXVpc2h5IHNvdW5kJyBdXQorKGV2YWwpOjM+IFtbICdmIG8nID0gZlwgeCogfHwgJ2IgcicgIT0gelwgbyAmJiAnc3F1YXNoeSBzb3VuZCcgPCAnc3F1aXNoeSBzb3VuZCcgXV0KKyhldmFsKTo0PiBbWyAtZSBub25leGlzdGVudGZpbGUgfHwgLXogJycgJiYgLXQgMyBdXQorKGV2YWwpOjU+IHNldCAreAo="
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-23-delimiters-in-modifiers",
+  "script": "D07multibyte-23-delimiters-in-modifiers.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 23,
+    "status_line": 322,
+    "code_start_line": 320
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Delimiters in modifiers",
+    "stdout": [
+      "picostickn"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "picostickn\n",
+    "stderr": "",
+    "stdout_b64": "cGljb3N0aWNrbgo=",
+    "stderr_b64": ""
+  }
+}

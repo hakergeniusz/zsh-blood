@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-39-tab-expansion-with-extra-wide-characters",
+  "script": "D07multibyte-39-tab-expansion-with-extra-wide-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 39,
+    "status_line": 503,
+    "code_start_line": 501
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Tab expansion with extra-wide characters",
+    "stdout": [
+      "one     ＺＳＨ  three",
+      "four    five    six"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one     ＺＳＨ  three\nfour    five    six\n",
+    "stderr": "",
+    "stdout_b64": "b25lICAgICDvvLrvvLPvvKggIHRocmVlCmZvdXIgICAgZml2ZSAgICBzaXgK",
+    "stderr_b64": ""
+  }
+}

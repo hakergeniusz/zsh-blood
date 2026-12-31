@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-31-backslash-quoting-of-unprintable-invalid-c",
+  "script": "D07multibyte-31-backslash-quoting-of-unprintable-invalid-c.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 31,
+    "status_line": 405,
+    "code_start_line": 403
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Backslash-quoting of unprintable/invalid characters uses $'...'",
+    "stdout": [
+      "X$'\\300'Y$'\\a'Z$'\\177'T"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X$'\\300'Y$'\\a'Z$'\\177'T\n",
+    "stderr": "",
+    "stdout_b64": "WCQnXDMwMCdZJCdcYSdaJCdcMTc3J1QK",
+    "stderr_b64": ""
+  }
+}

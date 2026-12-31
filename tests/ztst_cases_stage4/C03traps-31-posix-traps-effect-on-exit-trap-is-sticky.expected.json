@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-31-posix-traps-effect-on-exit-trap-is-sticky",
+  "script": "C03traps-31-posix-traps-effect-on-exit-trap-is-sticky.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 31,
+    "status_line": 488,
+    "code_start_line": 477
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "POSIX_TRAPS effect on EXIT trap is sticky",
+    "stdout": [
+      "start program",
+      "start function",
+      "noposixtraps          off",
+      "end function",
+      "program continuing",
+      "end of program",
+      "EXIT TRAP TRIGGERED"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "start program\nstart function\nnoposixtraps          off\nend function\nprogram continuing\nend of program\nEXIT TRAP TRIGGERED\n",
+    "stderr": "",
+    "stdout_b64": "c3RhcnQgcHJvZ3JhbQpzdGFydCBmdW5jdGlvbgpub3Bvc2l4dHJhcHMgICAgICAgICAgb2ZmCmVuZCBmdW5jdGlvbgpwcm9ncmFtIGNvbnRpbnVpbmcKZW5kIG9mIHByb2dyYW0KRVhJVCBUUkFQIFRSSUdHRVJFRAo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-30-numeric-glob-sort-option-in-utf-8-locale",
+  "script": "D07multibyte-30-numeric-glob-sort-option-in-utf-8-locale.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 30,
+    "status_line": 394,
+    "code_start_line": 391
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "NUMERIC_GLOB_SORT option in UTF-8 locale",
+    "stdout": [
+      "ngs1txt",
+      "ngs2txt",
+      "ngs10txt",
+      "ngs20txt",
+      "ngs100txt",
+      "ngs200txt"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ngs1txt\nngs2txt\nngs10txt\nngs20txt\nngs100txt\nngs200txt\n",
+    "stderr": "",
+    "stdout_b64": "bmdzMXR4dApuZ3MydHh0Cm5nczEwdHh0Cm5nczIwdHh0Cm5nczEwMHR4dApuZ3MyMDB0eHQK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-34-metafied-characters-in-prompt-expansion",
+  "script": "D07multibyte-34-metafied-characters-in-prompt-expansion.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 34,
+    "status_line": 446,
+    "code_start_line": 443
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Metafied characters in prompt expansion",
+    "stdout": [
+      "梶浦由記",
+      "Пётр Ильич Чайковский"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "梶浦由記\nПётр Ильич Чайковский\n",
+    "stderr": "",
+    "stdout_b64": "5qK25rWm55Sx6KiYCtCf0ZHRgtGAINCY0LvRjNC40Ycg0KfQsNC50LrQvtCy0YHQutC40LkK",
+    "stderr_b64": ""
+  }
+}

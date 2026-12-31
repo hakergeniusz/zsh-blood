@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-45-err-return-with-suppressed-inside-complex",
+  "script": "C03traps-45-err-return-with-suppressed-inside-complex.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 45,
+    "status_line": 688,
+    "code_start_line": 678
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ERR_RETURN with \"!\" suppressed inside complex structure",
+    "stdout": [
+      "before",
+      "after"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "before\nafter\n",
+    "stderr": "",
+    "stdout_b64": "YmVmb3JlCmFmdGVyCg==",
+    "stderr_b64": ""
+  }
+}

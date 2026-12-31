@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-05-subscript-searching-with-initial-offset",
+  "script": "D07multibyte-05-subscript-searching-with-initial-offset.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 5,
+    "status_line": 94,
+    "code_start_line": 89
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Subscript searching with initial offset",
+    "stdout": [
+      "énébreux",
+      "énébreux",
+      "ébreux",
+      "ébreux",
+      ""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "énébreux\nénébreux\nébreux\nébreux\n\n",
+    "stderr": "",
+    "stdout_b64": "w6luw6licmV1eArDqW7DqWJyZXV4CsOpYnJldXgKw6licmV1eAoK",
+    "stderr_b64": ""
+  }
+}

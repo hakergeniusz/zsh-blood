@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-68-explicit-exit-in-exit-trap-overrides-statu",
+  "script": "C03traps-68-explicit-exit-in-exit-trap-overrides-statu.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 68,
+    "status_line": 951,
+    "code_start_line": 950
+  },
+  "ztst": {
+    "status": "13",
+    "flags": "",
+    "description": "Explicit exit in exit trap overrides status",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 13,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

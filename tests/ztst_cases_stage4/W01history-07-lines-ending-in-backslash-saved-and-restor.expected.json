@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W01history-07-lines-ending-in-backslash-saved-and-restor",
+  "script": "W01history-07-lines-ending-in-backslash-saved-and-restor.sh",
+  "source": {
+    "file": "W01history.ztst",
+    "block": 7,
+    "status_line": 105,
+    "code_start_line": 92
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Lines ending in backslash saved and restored to history",
+    "stdout": [
+      "    1  one\\",
+      "    2  two\\\\",
+      "    3  three\\\\\\",
+      "    4  four\\\\\\\\",
+      "    5  five\\\\\\\\\\",
+      "    6  while false\\ndo\\ntrue\\\\n && break\\ndone",
+      "    7  echo one\\\\ntwo"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "    1  one\\\n    2  two\\\\\n    3  three\\\\\\\n    4  four\\\\\\\\\n    5  five\\\\\\\\\\\n    6  while false\\ndo\\ntrue\\\\n && break\\ndone\n    7  echo one\\\\ntwo\n",
+    "stderr": "",
+    "stdout_b64": "ICAgIDEgIG9uZVwKICAgIDIgIHR3b1xcCiAgICAzICB0aHJlZVxcXAogICAgNCAgZm91clxcXFwKICAgIDUgIGZpdmVcXFxcXAogICAgNiAgd2hpbGUgZmFsc2VcbmRvXG50cnVlXFxuICYmIGJyZWFrXG5kb25lCiAgICA3ICBlY2hvIG9uZVxcbnR3bwo=",
+    "stderr_b64": ""
+  }
+}

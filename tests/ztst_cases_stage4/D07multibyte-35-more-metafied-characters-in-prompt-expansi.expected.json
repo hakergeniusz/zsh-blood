@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-35-more-metafied-characters-in-prompt-expansi",
+  "script": "D07multibyte-35-more-metafied-characters-in-prompt-expansi.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 35,
+    "status_line": 460,
+    "code_start_line": 450
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "More metafied characters in prompt expansion",
+    "stdout": [
+      "Ą Ą Ą",
+      "1 1 1",
+      "Ą Пётр Ильич Чайковский 梶浦由記",
+      "Ą Пётр Ильич Чайковский 梶浦由記",
+      "Ą Пётр Ильич Чайковский 梶浦由記"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Ą Ą Ą\n1 1 1\nĄ Пётр Ильич Чайковский 梶浦由記\nĄ Пётр Ильич Чайковский 梶浦由記\nĄ Пётр Ильич Чайковский 梶浦由記\n",
+    "stderr": "",
+    "stdout_b64": "xIQgxIQgxIQKMSAxIDEKxIQg0J/RkdGC0YAg0JjQu9GM0LjRhyDQp9Cw0LnQutC+0LLRgdC60LjQuSDmorbmtabnlLHoqJgKxIQg0J/RkdGC0YAg0JjQu9GM0LjRhyDQp9Cw0LnQutC+0LLRgdC60LjQuSDmorbmtabnlLHoqJgKxIQg0J/RkdGC0YAg0JjQu9GM0LjRhyDQp9Cw0LnQutC+0LLRgdC60LjQuSDmorbmtabnlLHoqJgK",
+    "stderr_b64": ""
+  }
+}

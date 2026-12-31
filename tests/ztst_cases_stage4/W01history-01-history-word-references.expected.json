@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W01history-01-history-word-references",
+  "script": "W01history-01-history-word-references.sh",
+  "source": {
+    "file": "W01history.ztst",
+    "block": 1,
+    "status_line": 15,
+    "code_start_line": 9
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "History word references",
+    "stdout": [
+      "one two three four five six seven eight nine ten",
+      "ten ten nine one print",
+      "one two three four five six seven eight nine ten",
+      "print one two three four five six seven eight nine ten one two"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one two three four five six seven eight nine ten\nten ten nine one print\none two three four five six seven eight nine ten\nprint one two three four five six seven eight nine ten one two\n",
+    "stderr": "",
+    "stdout_b64": "b25lIHR3byB0aHJlZSBmb3VyIGZpdmUgc2l4IHNldmVuIGVpZ2h0IG5pbmUgdGVuCnRlbiB0ZW4gbmluZSBvbmUgcHJpbnQKb25lIHR3byB0aHJlZSBmb3VyIGZpdmUgc2l4IHNldmVuIGVpZ2h0IG5pbmUgdGVuCnByaW50IG9uZSB0d28gdGhyZWUgZm91ciBmaXZlIHNpeCBzZXZlbiBlaWdodCBuaW5lIHRlbiBvbmUgdHdvCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E02xtrace-06-a-function-that-redefines-itself-preserves",
+  "script": "E02xtrace-06-a-function-that-redefines-itself-preserves.sh",
+  "source": {
+    "file": "E02xtrace.ztst",
+    "block": 6,
+    "status_line": 166,
+    "code_start_line": 150
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "a function that redefines itself preserves tracing",
+    "stdout": [
+      "f () {",
+      "\t# traced",
+      "\techo inner",
+      "}",
+      "foo-bar () {",
+      "\t# traced",
+      "\techo inner",
+      "}",
+      "$'\\M-c\\M-\\C-C\\M-\\C-L' () {",
+      "\t# traced",
+      "\techo inner",
+      "}",
+      "$'ba\\C-@z' () {",
+      "\t# traced",
+      "\techo inner",
+      "}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "f () {\n\t# traced\n\techo inner\n}\nfoo-bar () {\n\t# traced\n\techo inner\n}\n$'\\M-c\\M-\\C-C\\M-\\C-L' () {\n\t# traced\n\techo inner\n}\n$'ba\\C-@z' () {\n\t# traced\n\techo inner\n}\n",
+    "stderr": "",
+    "stdout_b64": "ZiAoKSB7CgkjIHRyYWNlZAoJZWNobyBpbm5lcgp9CmZvby1iYXIgKCkgewoJIyB0cmFjZWQKCWVjaG8gaW5uZXIKfQokJ1xNLWNcTS1cQy1DXE0tXEMtTCcgKCkgewoJIyB0cmFjZWQKCWVjaG8gaW5uZXIKfQokJ2JhXEMtQHonICgpIHsKCSMgdHJhY2VkCgllY2hvIGlubmVyCn0K",
+    "stderr_b64": ""
+  }
+}

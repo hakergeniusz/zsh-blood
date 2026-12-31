@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-47-err-return-with-in-function-regression-tes",
+  "script": "C03traps-47-err-return-with-in-function-regression-tes.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 47,
+    "status_line": 714,
+    "code_start_line": 705
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "ERR_RETURN with \"&&\" in function (regression test)",
+    "stdout": [
+      "before-out",
+      "before-in"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "before-out\nbefore-in\n",
+    "stderr": "",
+    "stdout_b64": "YmVmb3JlLW91dApiZWZvcmUtaW4K",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-03-reverse-indexing-with-multibyte-characters",
+  "script": "D07multibyte-03-reverse-indexing-with-multibyte-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 3,
+    "status_line": 82,
+    "code_start_line": 81
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Reverse indexing with multibyte characters",
+    "stdout": [
+      "2 4 éné"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "2 4 éné\n",
+    "stderr": "",
+    "stdout_b64": "MiA0IMOpbsOpCg==",
+    "stderr_b64": ""
+  }
+}

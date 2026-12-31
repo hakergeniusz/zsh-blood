@@ -1,0 +1,52 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-19-isw-functions-on-non-ascii-wide-characters",
+  "script": "D07multibyte-19-isw-functions-on-non-ascii-wide-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 19,
+    "status_line": 250,
+    "code_start_line": 236
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "isw* functions on non-ASCII wide characters",
+    "stdout": [
+      "1: upper",
+      "3: space",
+      "8: space",
+      "11: space",
+      "13: space",
+      "19: punct",
+      "20: space",
+      "24: space",
+      "26: space",
+      "32: space",
+      "35: space",
+      "40: space",
+      "44: space",
+      "49: punct",
+      "50: space",
+      "54: space",
+      "59: space",
+      "62: space",
+      "64: space",
+      "70: punct"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1: upper\n3: space\n8: space\n11: space\n13: space\n19: punct\n20: space\n24: space\n26: space\n32: space\n35: space\n40: space\n44: space\n49: punct\n50: space\n54: space\n59: space\n62: space\n64: space\n70: punct\n",
+    "stderr": "",
+    "stdout_b64": "MTogdXBwZXIKMzogc3BhY2UKODogc3BhY2UKMTE6IHNwYWNlCjEzOiBzcGFjZQoxOTogcHVuY3QKMjA6IHNwYWNlCjI0OiBzcGFjZQoyNjogc3BhY2UKMzI6IHNwYWNlCjM1OiBzcGFjZQo0MDogc3BhY2UKNDQ6IHNwYWNlCjQ5OiBwdW5jdAo1MDogc3BhY2UKNTQ6IHNwYWNlCjU5OiBzcGFjZQo2Mjogc3BhY2UKNjQ6IHNwYWNlCjcwOiBwdW5jdAo=",
+    "stderr_b64": ""
+  }
+}

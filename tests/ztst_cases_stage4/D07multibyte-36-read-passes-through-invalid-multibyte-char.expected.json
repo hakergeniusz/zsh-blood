@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-36-read-passes-through-invalid-multibyte-char",
+  "script": "D07multibyte-36-read-passes-through-invalid-multibyte-char.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 36,
+    "status_line": 470,
+    "code_start_line": 467
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "read passes through invalid multibyte characters",
+    "stdout": [
+      "0xC5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0xC5\n",
+    "stderr": "",
+    "stdout_b64": "MHhDNQo=",
+    "stderr_b64": ""
+  }
+}

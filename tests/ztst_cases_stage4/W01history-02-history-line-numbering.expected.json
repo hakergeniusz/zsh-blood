@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W01history-02-history-line-numbering",
+  "script": "W01history-02-history-line-numbering.sh",
+  "source": {
+    "file": "W01history.ztst",
+    "block": 2,
+    "status_line": 29,
+    "code_start_line": 21
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "History line numbering",
+    "stdout": [
+      "line one of an arbitrary series",
+      "issue two for some mystery sequence",
+      "mystery sequence",
+      "one",
+      "two",
+      "mystery sequence"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line one of an arbitrary series\nissue two for some mystery sequence\nmystery sequence\none\ntwo\nmystery sequence\n",
+    "stderr": "",
+    "stdout_b64": "bGluZSBvbmUgb2YgYW4gYXJiaXRyYXJ5IHNlcmllcwppc3N1ZSB0d28gZm9yIHNvbWUgbXlzdGVyeSBzZXF1ZW5jZQpteXN0ZXJ5IHNlcXVlbmNlCm9uZQp0d28KbXlzdGVyeSBzZXF1ZW5jZQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-18-autoloaded-trapexit-exit-status-128-indica",
+  "script": "C03traps-18-autoloaded-trapexit-exit-status-128-indica.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 18,
+    "status_line": 260,
+    "code_start_line": 244
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "autoloaded TRAPEXIT (exit status > 128 indicates an old bug is back)",
+    "stdout": [
+      "Exiting, attempt 1",
+      "Running exit trap",
+      "Some function",
+      "Exiting, attempt 2",
+      "Running exit trap"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Exiting, attempt 1\nRunning exit trap\nSome function\nExiting, attempt 2\nRunning exit trap\n",
+    "stderr": "",
+    "stdout_b64": "RXhpdGluZywgYXR0ZW1wdCAxClJ1bm5pbmcgZXhpdCB0cmFwClNvbWUgZnVuY3Rpb24KRXhpdGluZywgYXR0ZW1wdCAyClJ1bm5pbmcgZXhpdCB0cmFwCg==",
+    "stderr_b64": ""
+  }
+}

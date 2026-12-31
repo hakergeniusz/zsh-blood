@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-49-print-and-printf-into-a-variable-with-mult",
+  "script": "D07multibyte-49-print-and-printf-into-a-variable-with-mult.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 49,
+    "status_line": 602,
+    "code_start_line": 597
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "print and printf into a variable with multibyte text",
+    "stdout": [
+      "ÖÓŐ",
+      "ÖÓŐ"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ÖÓŐ\nÖÓŐ\n",
+    "stderr": "",
+    "stdout_b64": "w5bDk8WQCsOWw5PFkAo=",
+    "stderr_b64": ""
+  }
+}

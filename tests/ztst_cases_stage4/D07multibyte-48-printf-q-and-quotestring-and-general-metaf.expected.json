@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-48-printf-q-and-quotestring-and-general-metaf",
+  "script": "D07multibyte-48-printf-q-and-quotestring-and-general-metaf.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 48,
+    "status_line": 594,
+    "code_start_line": 593
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "printf %q and quotestring and general metafy / token madness",
+    "stdout": [
+      "你你"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "你你\n",
+    "stderr": "",
+    "stdout_b64": "5L2g5L2gCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-15-read-with-multibyte-delimiter",
+  "script": "D07multibyte-15-read-with-multibyte-delimiter.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 15,
+    "status_line": 210,
+    "code_start_line": 206
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "read with multibyte delimiter",
+    "stdout": [
+      "first",
+      "second"
+    ],
+    "stderr": [],
+    "stdin": [
+      "first£second£"
+    ],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "first\nsecond\n",
+    "stderr": "",
+    "stdout_b64": "Zmlyc3QKc2Vjb25kCg==",
+    "stderr_b64": ""
+  }
+}

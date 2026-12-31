@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "E02xtrace-02-tracing-function",
+  "script": "E02xtrace-02-tracing-function.sh",
+  "source": {
+    "file": "E02xtrace.ztst",
+    "block": 2,
+    "status_line": 101,
+    "code_start_line": 99
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "tracing function",
+    "stdout": [
+      "Tracing: function"
+    ],
+    "stderr": [
+      "+xtf:1> local regression_test_dummy_variable",
+      "+xtf:2> print 'Tracing: function'"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Tracing: function\n",
+    "stderr": "+xtf:1> local regression_test_dummy_variable\n+xtf:2> print 'Tracing: function'\n",
+    "stdout_b64": "VHJhY2luZzogZnVuY3Rpb24K",
+    "stderr_b64": "K3h0ZjoxPiBsb2NhbCByZWdyZXNzaW9uX3Rlc3RfZHVtbXlfdmFyaWFibGUKK3h0ZjoyPiBwcmludCAnVHJhY2luZzogZnVuY3Rpb24nCg=="
+  }
+}

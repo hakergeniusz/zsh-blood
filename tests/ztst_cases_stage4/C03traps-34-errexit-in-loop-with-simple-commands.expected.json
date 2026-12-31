@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-34-errexit-in-loop-with-simple-commands",
+  "script": "C03traps-34-errexit-in-loop-with-simple-commands.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 34,
+    "status_line": 541,
+    "code_start_line": 532
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "ERREXIT in loop with simple commands",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

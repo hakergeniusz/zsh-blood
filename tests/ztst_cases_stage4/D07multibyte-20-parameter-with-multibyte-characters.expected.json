@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-20-parameter-with-multibyte-characters",
+  "script": "D07multibyte-20-parameter-with-multibyte-characters.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 20,
+    "status_line": 281,
+    "code_start_line": 272
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Parameter #, ##, %, %% with multibyte characters",
+    "stdout": [
+      "ν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος",
+      " ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος",
+      "Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγο",
+      "Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ ",
+      "Ἐν ἀρχῇ ἦν ὁ , καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος",
+      "Ἐν ἀρχῇ ἦν ὁ ",
+      "Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ  ἦν ὁ λόγος",
+      "Ἐν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ "
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος\n ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος\nἘν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγο\nἘν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ \nἘν ἀρχῇ ἦν ὁ , καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ θεὸς ἦν ὁ λόγος\nἘν ἀρχῇ ἦν ὁ \nἘν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ  ἦν ὁ λόγος\nἘν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν, καὶ \n",
+    "stderr": "",
+    "stdout_b64": "zr0g4byAz4HPh+G/hyDhvKbOvSDhvYEgzrvhvbnOs86/z4IsIM66zrHhvbYg4b2BIM674b25zrPOv8+CIOG8ps69IM+Az4HhvbjPgiDPhOG9uM69IM64zrXhvbnOvSwgzrrOseG9tiDOuM614b24z4Ig4bymzr0g4b2BIM674b25zrPOv8+CCiDhvIDPgc+H4b+HIOG8ps69IOG9gSDOu+G9uc6zzr/PgiwgzrrOseG9tiDhvYEgzrvhvbnOs86/z4Ig4bymzr0gz4DPgeG9uM+CIM+E4b24zr0gzrjOteG9uc69LCDOus6x4b22IM64zrXhvbjPgiDhvKbOvSDhvYEgzrvhvbnOs86/z4IK4byYzr0g4byAz4HPh+G/hyDhvKbOvSDhvYEgzrvhvbnOs86/z4IsIM66zrHhvbYg4b2BIM674b25zrPOv8+CIOG8ps69IM+Az4HhvbjPgiDPhOG9uM69IM64zrXhvbnOvSwgzrrOseG9tiDOuM614b24z4Ig4bymzr0g4b2BIM674b25zrPOvwrhvJjOvSDhvIDPgc+H4b+HIOG8ps69IOG9gSDOu+G9uc6zzr/PgiwgzrrOseG9tiDhvYEgzrvhvbnOs86/z4Ig4bymzr0gz4DPgeG9uM+CIM+E4b24zr0gzrjOteG9uc69LCDOus6x4b22IM64zrXhvbjPgiDhvKbOvSDhvYEgCuG8mM69IOG8gM+Bz4fhv4cg4bymzr0g4b2BICwgzrrOseG9tiDhvYEgzrvhvbnOs86/z4Ig4bymzr0gz4DPgeG9uM+CIM+E4b24zr0gzrjOteG9uc69LCDOus6x4b22IM64zrXhvbjPgiDhvKbOvSDhvYEgzrvhvbnOs86/z4IK4byYzr0g4byAz4HPh+G/hyDhvKbOvSDhvYEgCuG8mM69IOG8gM+Bz4fhv4cg4bymzr0g4b2BIM674b25zrPOv8+CLCDOus6x4b22IOG9gSDOu+G9uc6zzr/PgiDhvKbOvSDPgM+B4b24z4Igz4ThvbjOvSDOuM614b25zr0sIM66zrHhvbYgIOG8ps69IOG9gSDOu+G9uc6zzr/PggrhvJjOvSDhvIDPgc+H4b+HIOG8ps69IOG9gSDOu+G9uc6zzr/PgiwgzrrOseG9tiDhvYEgzrvhvbnOs86/z4Ig4bymzr0gz4DPgeG9uM+CIM+E4b24zr0gzrjOteG9uc69LCDOus6x4b22IAo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-67-no-early-exit-from-nested-function-in-exit",
+  "script": "C03traps-67-no-early-exit-from-nested-function-in-exit.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 67,
+    "status_line": 946,
+    "code_start_line": 929
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "No early exit from nested function in EXIT trap.",
+    "stdout": [
+      "a",
+      "b"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a\nb\n",
+    "stderr": "",
+    "stdout_b64": "YQpiCg==",
+    "stderr_b64": ""
+  }
+}

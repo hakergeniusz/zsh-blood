@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-21-flags-b-e-n-and-s-in-and",
+  "script": "D07multibyte-21-flags-b-e-n-and-s-in-and.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 21,
+    "status_line": 298,
+    "code_start_line": 291
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Flags B, E, N and S in ${...#...} and ${...%...}",
+    "stdout": [
+      "1 5 4",
+      "1 6 5",
+      "4 7 3",
+      "2 7 5",
+      "2 4 2",
+      "4 6 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 5 4\n1 6 5\n4 7 3\n2 7 5\n2 4 2\n4 6 2\n",
+    "stderr": "",
+    "stdout_b64": "MSA1IDQKMSA2IDUKNCA3IDMKMiA3IDUKMiA0IDIKNCA2IDIK",
+    "stderr_b64": ""
+  }
+}

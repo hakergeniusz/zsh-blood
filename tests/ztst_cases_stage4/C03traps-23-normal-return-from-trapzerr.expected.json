@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C03traps-23-normal-return-from-trapzerr",
+  "script": "C03traps-23-normal-return-from-trapzerr.sh",
+  "source": {
+    "file": "C03traps.ztst",
+    "block": 23,
+    "status_line": 352,
+    "code_start_line": 349
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Normal return from TRAPZERR.",
+    "stdout": [
+      "trap",
+      "OK this time",
+      "Working 0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "trap\nOK this time\nWorking 0\n",
+    "stderr": "",
+    "stdout_b64": "dHJhcApPSyB0aGlzIHRpbWUKV29ya2luZyAwCg==",
+    "stderr_b64": ""
+  }
+}

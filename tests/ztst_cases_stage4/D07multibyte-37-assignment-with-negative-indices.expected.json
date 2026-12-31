@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D07multibyte-37-assignment-with-negative-indices",
+  "script": "D07multibyte-37-assignment-with-negative-indices.sh",
+  "source": {
+    "file": "D07multibyte.ztst",
+    "block": 37,
+    "status_line": 485,
+    "code_start_line": 473
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "assignment with negative indices",
+    "stdout": [
+      "abc",
+      "abま",
+      "abcd",
+      "abnot_cま"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "abc\nabま\nabcd\nabnot_cま\n",
+    "stderr": "",
+    "stdout_b64": "YWJjCmFi44G+CmFiY2QKYWJub3RfY+OBvgo=",
+    "stderr_b64": ""
+  }
+}

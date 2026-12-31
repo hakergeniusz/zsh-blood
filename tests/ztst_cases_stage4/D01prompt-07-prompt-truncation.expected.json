@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D01prompt-07-prompt-truncation",
+  "script": "D01prompt-07-prompt-truncation.sh",
+  "source": {
+    "file": "D01prompt.ztst",
+    "block": 7,
+    "status_line": 75,
+    "code_start_line": 73
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "prompt truncation",
+    "stdout": [
+      "start ...d at 10 Not truncated ...",
+      "start truncat... Not truncated ..."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "start ...d at 10 Not truncated ...\nstart truncat... Not truncated ...\n",
+    "stderr": "",
+    "stdout_b64": "c3RhcnQgLi4uZCBhdCAxMCBOb3QgdHJ1bmNhdGVkIC4uLgpzdGFydCB0cnVuY2F0Li4uIE5vdCB0cnVuY2F0ZWQgLi4uCg==",
+    "stderr_b64": ""
+  }
+}
