@@ -43,12 +43,21 @@ test "reserved words are arguments after the command word" {
     }
     assert ok
 
-    let more = parse("echo then fi do done esac }")?
+    let more = parse("echo then fi do done esac")?
     let ok_more = match more.commands[0] {
-        .Simple(s) => s.args.len() == 7,
+        .Simple(s) => s.args.len() == 6,
         _ => false,
     }
     assert ok_more
+
+    // A bare `}` is a group terminator even without a separator; `echo }` is
+    // a parse error in zsh 5.9.3 (and closes the group in `() { print $# }`).
+    let grouped = parse("() { print $# } arg")?
+    let ok_group = match grouped.commands[0] {
+        .AnonCall { args, .. } => args.len() == 1,
+        _ => false,
+    }
+    assert ok_group
 }
 
 test "stray done in command position is still a parse error" {
