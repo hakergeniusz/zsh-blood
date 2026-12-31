@@ -65,3 +65,9 @@ extracted from the upstream zsh test suite and validated against real zsh
 - `spikes/` - verified Blood process/redirection experiments
 
 See `PLAN.md` for the full staged parity roadmap.
+
+## Launch video
+
+`launch/zsh-blood-launch.mp4` - a 9-second 1080p60 Bloodshot film with kinetic
+type, particles, glow, grain, and a synthesized soundtrack. The Bloodshot
+project source, font notices, and render scripts are in `launch/`.
