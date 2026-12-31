@@ -1,0 +1,53 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-34-module-features-for-math-functions",
+  "script": "V01zmodload-34-module-features-for-math-functions.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 34,
+    "status_line": 329,
+    "code_start_line": 319
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Module Features for math functions",
+    "stdout": [
+      "+b:syserror",
+      "+b:sysread",
+      "+b:syswrite",
+      "+b:sysopen",
+      "+b:sysseek",
+      "+b:zsystem",
+      "-f:systell",
+      "+p:errnos",
+      "+p:sysparams",
+      "+b:syserror",
+      "+b:sysread",
+      "+b:syswrite",
+      "+b:sysopen",
+      "+b:sysseek",
+      "+b:zsystem",
+      "+f:systell",
+      "+p:errnos",
+      "+p:sysparams"
+    ],
+    "stderr": [
+      "(eval):6: unknown function: systell",
+      "(eval):9: file descriptor out of range"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "+b:syserror\n+b:sysread\n+b:syswrite\n+b:sysopen\n+b:sysseek\n+b:zsystem\n-f:systell\n+p:errnos\n+p:sysparams\n+b:syserror\n+b:sysread\n+b:syswrite\n+b:sysopen\n+b:sysseek\n+b:zsystem\n+f:systell\n+p:errnos\n+p:sysparams\n",
+    "stderr": "(eval):6: unknown function: systell\n(eval):9: file descriptor out of range\n",
+    "stdout_b64": "K2I6c3lzZXJyb3IKK2I6c3lzcmVhZAorYjpzeXN3cml0ZQorYjpzeXNvcGVuCitiOnN5c3NlZWsKK2I6enN5c3RlbQotZjpzeXN0ZWxsCitwOmVycm5vcworcDpzeXNwYXJhbXMKK2I6c3lzZXJyb3IKK2I6c3lzcmVhZAorYjpzeXN3cml0ZQorYjpzeXNvcGVuCitiOnN5c3NlZWsKK2I6enN5c3RlbQorZjpzeXN0ZWxsCitwOmVycm5vcworcDpzeXNwYXJhbXMK",
+    "stderr_b64": "KGV2YWwpOjY6IHVua25vd24gZnVuY3Rpb246IHN5c3RlbGwKKGV2YWwpOjk6IGZpbGUgZGVzY3JpcHRvciBvdXQgb2YgcmFuZ2UK"
+  }
+}

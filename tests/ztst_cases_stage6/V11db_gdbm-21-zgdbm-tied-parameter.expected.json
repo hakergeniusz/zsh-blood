@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V11db_gdbm-21-zgdbm-tied-parameter",
+  "script": "V11db_gdbm-21-zgdbm-tied-parameter.sh",
+  "source": {
+    "file": "V11db_gdbm.ztst",
+    "block": 21,
+    "status_line": 230,
+    "code_start_line": 221
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "zgdbm_tied parameter",
+    "stdout": [
+      "0",
+      "dbase 1",
+      "dbase dbase2 2",
+      "dbase2 1",
+      "0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0\ndbase 1\ndbase dbase2 2\ndbase2 1\n0\n",
+    "stderr": "",
+    "stdout_b64": "MApkYmFzZSAxCmRiYXNlIGRiYXNlMiAyCmRiYXNlMiAxCjAK",
+    "stderr_b64": ""
+  }
+}

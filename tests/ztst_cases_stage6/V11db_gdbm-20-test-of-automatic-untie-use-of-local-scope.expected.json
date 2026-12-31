@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V11db_gdbm-20-test-of-automatic-untie-use-of-local-scope",
+  "script": "V11db_gdbm-20-test-of-automatic-untie-use-of-local-scope.sh",
+  "source": {
+    "file": "V11db_gdbm.ztst",
+    "block": 20,
+    "status_line": 216,
+    "code_start_line": 204
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Test of automatic untie (use of local scope) and of scoping",
+    "stdout": [
+      "association-local-special",
+      "fromarray",
+      "Can connect, so untie happened: b"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "association-local-special\nfromarray\nCan connect, so untie happened: b\n",
+    "stderr": "",
+    "stdout_b64": "YXNzb2NpYXRpb24tbG9jYWwtc3BlY2lhbApmcm9tYXJyYXkKQ2FuIGNvbm5lY3QsIHNvIHVudGllIGhhcHBlbmVkOiBiCg==",
+    "stderr_b64": ""
+  }
+}

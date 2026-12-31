@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V05styles-03-listing-styles-in-default-format",
+  "script": "V05styles-03-listing-styles-in-default-format.sh",
+  "source": {
+    "file": "V05styles.ztst",
+    "block": 3,
+    "status_line": 27,
+    "code_start_line": 26
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "listing styles in default format",
+    "stdout": [
+      "array-style",
+      "        :ztst:context:sub1 array value elements 'with spaces'",
+      "boolean-style",
+      "        :ztst:context:sub1 true",
+      "        :ztst:context* false",
+      "scalar-style",
+      "        :ztst:context:sub1 scalar-value",
+      "        :ztst:context:* second-scalar-value",
+      "        :ztst:context* other-scalar-value"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "array-style\n        :ztst:context:sub1 array value elements 'with spaces'\nboolean-style\n        :ztst:context:sub1 true\n        :ztst:context* false\nscalar-style\n        :ztst:context:sub1 scalar-value\n        :ztst:context:* second-scalar-value\n        :ztst:context* other-scalar-value\n",
+    "stderr": "",
+    "stdout_b64": "YXJyYXktc3R5bGUKICAgICAgICA6enRzdDpjb250ZXh0OnN1YjEgYXJyYXkgdmFsdWUgZWxlbWVudHMgJ3dpdGggc3BhY2VzJwpib29sZWFuLXN0eWxlCiAgICAgICAgOnp0c3Q6Y29udGV4dDpzdWIxIHRydWUKICAgICAgICA6enRzdDpjb250ZXh0KiBmYWxzZQpzY2FsYXItc3R5bGUKICAgICAgICA6enRzdDpjb250ZXh0OnN1YjEgc2NhbGFyLXZhbHVlCiAgICAgICAgOnp0c3Q6Y29udGV4dDoqIHNlY29uZC1zY2FsYXItdmFsdWUKICAgICAgICA6enRzdDpjb250ZXh0KiBvdGhlci1zY2FsYXItdmFsdWUK",
+    "stderr_b64": ""
+  }
+}

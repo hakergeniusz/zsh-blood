@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V07pcre-10-regression-for-segmentation-fault-workers",
+  "script": "V07pcre-10-regression-for-segmentation-fault-workers.sh",
+  "source": {
+    "file": "V07pcre.ztst",
+    "block": 10,
+    "status_line": 168,
+    "code_start_line": 165
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "regression for segmentation fault, workers/38307",
+    "stdout": [
+      "test"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "test\n",
+    "stderr": "",
+    "stdout_b64": "dGVzdAo=",
+    "stderr_b64": ""
+  }
+}

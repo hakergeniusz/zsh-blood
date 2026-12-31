@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V02zregexparse-41-abcdef-a-a-b-b-c-c-d",
+  "script": "V02zregexparse-41-abcdef-a-a-b-b-c-c-d.sh",
+  "source": {
+    "file": "V02zregexparse.ztst",
+    "block": 41,
+    "status_line": 211,
+    "code_start_line": 209
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "abcdef /a/ '{A}' /b/ '{B}' /c/ '{C}' // '{D}'",
+    "stdout": [
+      "A",
+      "B",
+      "C",
+      "2 3 3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "A\nB\nC\n2 3 3\n",
+    "stderr": "",
+    "stdout_b64": "QQpCCkMKMiAzIDMK",
+    "stderr_b64": ""
+  }
+}

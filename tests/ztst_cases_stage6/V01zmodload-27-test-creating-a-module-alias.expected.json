@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-27-test-creating-a-module-alias",
+  "script": "V01zmodload-27-test-creating-a-module-alias.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 27,
+    "status_line": 243,
+    "code_start_line": 241
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Test creating a module alias",
+    "stdout": [
+      "example -> zsh/example"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "example -> zsh/example\n",
+    "stderr": "",
+    "stdout_b64": "ZXhhbXBsZSAtPiB6c2gvZXhhbXBsZQo=",
+    "stderr_b64": ""
+  }
+}

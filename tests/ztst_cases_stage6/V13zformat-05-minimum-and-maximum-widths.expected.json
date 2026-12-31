@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V13zformat-05-minimum-and-maximum-widths",
+  "script": "V13zformat-05-minimum-and-maximum-widths.sh",
+  "source": {
+    "file": "V13zformat.ztst",
+    "block": 5,
+    "status_line": 79,
+    "code_start_line": 71
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "minimum and maximum widths",
+    "stdout": [
+      "Abcd aBCD",
+      "ABcd abCD",
+      "ABCd abcD",
+      "ABCD abcd"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Abcd aBCD\nABcd abCD\nABCd abcD\nABCD abcd\n",
+    "stderr": "",
+    "stdout_b64": "QWJjZCBhQkNECkFCY2QgYWJDRApBQkNkIGFiY0QKQUJDRCBhYmNkCg==",
+    "stderr_b64": ""
+  }
+}

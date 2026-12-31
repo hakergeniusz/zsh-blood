@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V10private-08-tied-params-may-not-be-private-part-1",
+  "script": "V10private-08-tied-params-may-not-be-private-part-1.sh",
+  "source": {
+    "file": "V10private.ztst",
+    "block": 8,
+    "status_line": 94,
+    "code_start_line": 91
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "tied params may not be private, part 1",
+    "stdout": [],
+    "stderr": [
+      "(anon):private:1: can't change scope of existing param: path"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(anon):private:1: can't change scope of existing param: path\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGFub24pOnByaXZhdGU6MTogY2FuJ3QgY2hhbmdlIHNjb3BlIG9mIGV4aXN0aW5nIHBhcmFtOiBwYXRoCg=="
+  }
+}

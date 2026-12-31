@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V06parameter-03-functions-source",
+  "script": "V06parameter-03-functions-source.sh",
+  "source": {
+    "file": "V06parameter.ztst",
+    "block": 3,
+    "status_line": 84,
+    "code_start_line": 76
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "$functions_source",
+    "stdout": [
+      "$mydir/myfunc",
+      "I have been autoloaded",
+      "$mydir/myfunc"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/tmp/zb-ztst-run-6qt20cf8/tmp/zb-ztst-tUsrhH/myfunc\nI have been autoloaded\n/tmp/zb-ztst-run-6qt20cf8/tmp/zb-ztst-tUsrhH/myfunc\n",
+    "stderr": "",
+    "stdout_b64": "L3RtcC96Yi16dHN0LXJ1bi02cXQyMGNmOC90bXAvemItenRzdC10VXNyaEgvbXlmdW5jCkkgaGF2ZSBiZWVuIGF1dG9sb2FkZWQKL3RtcC96Yi16dHN0LXJ1bi02cXQyMGNmOC90bXAvemItenRzdC10VXNyaEgvbXlmdW5jCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V06parameter-01-function-tracing",
+  "script": "V06parameter-01-function-tracing.sh",
+  "source": {
+    "file": "V06parameter.ztst",
+    "block": 1,
+    "status_line": 36,
+    "code_start_line": 10
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "Function tracing",
+    "stdout": [
+      "Started functrace.zsh",
+      "3 + +",
+      "Inside function fn",
+      "2 + ./functrace.zsh:10 + ./functrace.zsh:5",
+      "Inside autofn",
+      "2 + ./functrace.zsh:20 + $mydir/autofn:0",
+      "Inside autofn",
+      "2 + ./functrace.zsh:21 + $mydir/autofn:0",
+      "In sourced file",
+      "2 + ./functrace.zsh:22 + ./sourcedfile:0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Started functrace.zsh\n3 + +\nInside function fn\n2 + ./functrace.zsh:10 + ./functrace.zsh:5\nInside autofn\n2 + ./functrace.zsh:20 + /tmp/zb-ztst-run-ij293hi_/tmp/zb-ztst-YkuzwL/autofn:0\nInside autofn\n2 + ./functrace.zsh:21 + /tmp/zb-ztst-run-ij293hi_/tmp/zb-ztst-YkuzwL/autofn:0\nIn sourced file\n2 + ./functrace.zsh:22 + ./sourcedfile:0\n",
+    "stderr": "",
+    "stdout_b64": "U3RhcnRlZCBmdW5jdHJhY2UuenNoCjMgKyArCkluc2lkZSBmdW5jdGlvbiBmbgoyICsgLi9mdW5jdHJhY2UuenNoOjEwICsgLi9mdW5jdHJhY2UuenNoOjUKSW5zaWRlIGF1dG9mbgoyICsgLi9mdW5jdHJhY2UuenNoOjIwICsgL3RtcC96Yi16dHN0LXJ1bi1pajI5M2hpXy90bXAvemItenRzdC1Za3V6d0wvYXV0b2ZuOjAKSW5zaWRlIGF1dG9mbgoyICsgLi9mdW5jdHJhY2UuenNoOjIxICsgL3RtcC96Yi16dHN0LXJ1bi1pajI5M2hpXy90bXAvemItenRzdC1Za3V6d0wvYXV0b2ZuOjAKSW4gc291cmNlZCBmaWxlCjIgKyAuL2Z1bmN0cmFjZS56c2g6MjIgKyAuL3NvdXJjZWRmaWxlOjAK",
+    "stderr_b64": ""
+  }
+}

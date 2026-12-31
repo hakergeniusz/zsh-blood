@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V10private-11-private-hides-value-from-surrounding-scope",
+  "script": "V10private-11-private-hides-value-from-surrounding-scope.sh",
+  "source": {
+    "file": "V10private.ztst",
+    "block": 11,
+    "status_line": 124,
+    "code_start_line": 110
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "private hides value from surrounding scope in nested scope",
+    "stdout": [
+      "typeset -a hash_test=( top level )",
+      "hash_test=( [in]=function )",
+      "typeset -g -a hash_test=( top level )",
+      "array-local top level",
+      "top level"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -a hash_test=( top level )\nhash_test=( [in]=function )\ntypeset -g -a hash_test=( top level )\narray-local top level\ntop level\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtYSBoYXNoX3Rlc3Q9KCB0b3AgbGV2ZWwgKQpoYXNoX3Rlc3Q9KCBbaW5dPWZ1bmN0aW9uICkKdHlwZXNldCAtZyAtYSBoYXNoX3Rlc3Q9KCB0b3AgbGV2ZWwgKQphcnJheS1sb2NhbCB0b3AgbGV2ZWwKdG9wIGxldmVsCg==",
+    "stderr_b64": ""
+  }
+}

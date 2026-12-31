@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V12zparseopts-11-handling",
+  "script": "V12zparseopts-11-handling.sh",
+  "source": {
+    "file": "V12zparseopts.ztst",
+    "block": 11,
+    "status_line": 128,
+    "code_start_line": 114
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "-/-- handling",
+    "stdout": [
+      "(-D   ) ret: 0, optv: -a, argv: -b - - -b",
+      "(-D -E) ret: 0, optv: -a, argv: - -b - - -b",
+      "(-D   ) ret: 0, optv: -a, argv: -b -- -- -b",
+      "(-D -E) ret: 0, optv: -a, argv: -- -b -- -- -b",
+      "(-D   ) ret: 0, optv: -a, argv: 1 -b - - -b",
+      "(-D -E) ret: 0, optv: -a -b -, argv: 1 - -b"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "(-D   ) ret: 0, optv: -a, argv: -b - - -b\n(-D -E) ret: 0, optv: -a, argv: - -b - - -b\n(-D   ) ret: 0, optv: -a, argv: -b -- -- -b\n(-D -E) ret: 0, optv: -a, argv: -- -b -- -- -b\n(-D   ) ret: 0, optv: -a, argv: 1 -b - - -b\n(-D -E) ret: 0, optv: -a -b -, argv: 1 - -b\n",
+    "stderr": "",
+    "stdout_b64": "KC1EICAgKSByZXQ6IDAsIG9wdHY6IC1hLCBhcmd2OiAtYiAtIC0gLWIKKC1EIC1FKSByZXQ6IDAsIG9wdHY6IC1hLCBhcmd2OiAtIC1iIC0gLSAtYgooLUQgICApIHJldDogMCwgb3B0djogLWEsIGFyZ3Y6IC1iIC0tIC0tIC1iCigtRCAtRSkgcmV0OiAwLCBvcHR2OiAtYSwgYXJndjogLS0gLWIgLS0gLS0gLWIKKC1EICAgKSByZXQ6IDAsIG9wdHY6IC1hLCBhcmd2OiAxIC1iIC0gLSAtYgooLUQgLUUpIHJldDogMCwgb3B0djogLWEgLWIgLSwgYXJndjogMSAtIC1iCg==",
+    "stderr_b64": ""
+  }
+}

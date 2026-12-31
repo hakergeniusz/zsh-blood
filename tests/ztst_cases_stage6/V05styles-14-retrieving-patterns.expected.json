@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V05styles-14-retrieving-patterns",
+  "script": "V05styles-14-retrieving-patterns.sh",
+  "source": {
+    "file": "V05styles.ztst",
+    "block": 14,
+    "status_line": 99,
+    "code_start_line": 98
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "retrieving patterns",
+    "stdout": [
+      ":ztst:*",
+      ":ztst:context*",
+      ":ztst:context:*",
+      ":ztst:context:sub1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": ":ztst:*\n:ztst:context*\n:ztst:context:*\n:ztst:context:sub1\n",
+    "stderr": "",
+    "stdout_b64": "Onp0c3Q6Kgo6enRzdDpjb250ZXh0Kgo6enRzdDpjb250ZXh0OioKOnp0c3Q6Y29udGV4dDpzdWIxCg==",
+    "stderr_b64": ""
+  }
+}

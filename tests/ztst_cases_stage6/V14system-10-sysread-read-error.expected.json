@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V14system-10-sysread-read-error",
+  "script": "V14system-10-sysread-read-error.sh",
+  "source": {
+    "file": "V14system.ztst",
+    "block": 10,
+    "status_line": 182,
+    "code_start_line": 177
+  },
+  "ztst": {
+    "status": "2",
+    "flags": "f",
+    "description": "sysread read error",
+    "stdout": [
+      "-1 xx"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 2,
+    "timed_out": false,
+    "stdout": "-1 xsay nothingx\n",
+    "stderr": "",
+    "stdout_b64": "LTEgeHNheSBub3RoaW5neAo=",
+    "stderr_b64": ""
+  }
+}

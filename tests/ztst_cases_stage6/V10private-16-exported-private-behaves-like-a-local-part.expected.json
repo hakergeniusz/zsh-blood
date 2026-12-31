@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V10private-16-exported-private-behaves-like-a-local-part",
+  "script": "V10private-16-exported-private-behaves-like-a-local-part.sh",
+  "source": {
+    "file": "V10private.ztst",
+    "block": 16,
+    "status_line": 193,
+    "code_start_line": 178
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "exported private behaves like a local, part 3 (export does not change scope)",
+    "stdout": [
+      "X whaat",
+      "0",
+      "X whaat",
+      "0",
+      "X whaat",
+      "Y whaat"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X whaat\n0\nX whaat\n0\nX whaat\nY whaat\n",
+    "stderr": "",
+    "stdout_b64": "WCB3aGFhdAowClggd2hhYXQKMApYIHdoYWF0Clkgd2hhYXQK",
+    "stderr_b64": ""
+  }
+}

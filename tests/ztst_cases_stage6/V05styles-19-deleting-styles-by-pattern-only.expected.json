@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V05styles-19-deleting-styles-by-pattern-only",
+  "script": "V05styles-19-deleting-styles-by-pattern-only.sh",
+  "source": {
+    "file": "V05styles.ztst",
+    "block": 19,
+    "status_line": 125,
+    "code_start_line": 123
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "deleting styles by pattern only",
+    "stdout": [
+      "boolean-style",
+      "        :ztst:context* false",
+      "eval-style",
+      "(eval)  :ztst:* 'reply=($something)'",
+      "scalar-style",
+      "        :ztst:context:* second-scalar-value",
+      "        :ztst:context* other-scalar-value"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "boolean-style\n        :ztst:context* false\neval-style\n(eval)  :ztst:* 'reply=($something)'\nscalar-style\n        :ztst:context:* second-scalar-value\n        :ztst:context* other-scalar-value\n",
+    "stderr": "",
+    "stdout_b64": "Ym9vbGVhbi1zdHlsZQogICAgICAgIDp6dHN0OmNvbnRleHQqIGZhbHNlCmV2YWwtc3R5bGUKKGV2YWwpICA6enRzdDoqICdyZXBseT0oJHNvbWV0aGluZyknCnNjYWxhci1zdHlsZQogICAgICAgIDp6dHN0OmNvbnRleHQ6KiBzZWNvbmQtc2NhbGFyLXZhbHVlCiAgICAgICAgOnp0c3Q6Y29udGV4dCogb3RoZXItc2NhbGFyLXZhbHVlCg==",
+    "stderr_b64": ""
+  }
+}

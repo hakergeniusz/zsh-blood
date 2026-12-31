@@ -1,0 +1,48 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V11db_gdbm-16-append-with-also-with-existing-data-also-k",
+  "script": "V11db_gdbm-16-append-with-also-with-existing-data-also-k.sh",
+  "source": {
+    "file": "V11db_gdbm.ztst",
+    "block": 16,
+    "status_line": 166,
+    "code_start_line": 144
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Append with +=( ), also with existing data, also (kv) scan",
+    "stdout": [
+      "b",
+      "b",
+      "a",
+      "b",
+      "b",
+      "d",
+      "a",
+      "b",
+      "c",
+      "d",
+      "b",
+      "d",
+      "a",
+      "b",
+      "c",
+      "d"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "b\nb\na\nb\nb\nd\na\nb\nc\nd\nb\nd\na\nb\nc\nd\n",
+    "stderr": "",
+    "stdout_b64": "YgpiCmEKYgpiCmQKYQpiCmMKZApiCmQKYQpiCmMKZAo=",
+    "stderr_b64": ""
+  }
+}

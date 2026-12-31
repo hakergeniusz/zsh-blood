@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V04features-10-testing-features-via-array-parameter",
+  "script": "V04features-10-testing-features-via-array-parameter.sh",
+  "source": {
+    "file": "V04features.ztst",
+    "block": 10,
+    "status_line": 66,
+    "code_start_line": 58
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Testing features via array parameter",
+    "stdout": [
+      "b:strftime is disabled",
+      "p:EPOCHSECONDS is enabled"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "b:strftime is disabled\np:EPOCHSECONDS is enabled\n",
+    "stderr": "",
+    "stdout_b64": "YjpzdHJmdGltZSBpcyBkaXNhYmxlZApwOkVQT0NIU0VDT05EUyBpcyBlbmFibGVkCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V10private-19-privates-are-not-visible-in-anonymous-func",
+  "script": "V10private-19-privates-are-not-visible-in-anonymous-func.sh",
+  "source": {
+    "file": "V10private.ztst",
+    "block": 19,
+    "status_line": 246,
+    "code_start_line": 230
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "privates are not visible in anonymous functions, part 3",
+    "stdout": [
+      "X top level",
+      "array_test not set"
+    ],
+    "stderr": [
+      "(anon):4: array_test: can't change parameter attribute"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "X top level\narray_test not set\n",
+    "stderr": "(anon):4: array_test: can't change parameter attribute\n",
+    "stdout_b64": "WCB0b3AgbGV2ZWwKYXJyYXlfdGVzdCBub3Qgc2V0Cg==",
+    "stderr_b64": "KGFub24pOjQ6IGFycmF5X3Rlc3Q6IGNhbid0IGNoYW5nZSBwYXJhbWV0ZXIgYXR0cmlidXRlCg=="
+  }
+}

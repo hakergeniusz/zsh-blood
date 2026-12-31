@@ -1,0 +1,43 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V06parameter-02-eval-tracing",
+  "script": "V06parameter-02-eval-tracing.sh",
+  "source": {
+    "file": "V06parameter.ztst",
+    "block": 2,
+    "status_line": 63,
+    "code_start_line": 48
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Eval tracing",
+    "stdout": [
+      "./rocky3.zsh:5 ./rocky3.zsh:5",
+      "./rocky3.zsh:10 ./rocky3.zsh:10",
+      "./rocky3.zsh:6 fn:1",
+      "./rocky3.zsh:7 fn:2",
+      "./rocky3.zsh:7 (eval):1",
+      "./rocky3.zsh:8 fn:3",
+      "./rocky3.zsh:11 ./rocky3.zsh:11",
+      "./rocky3.zsh:12 ./rocky3.zsh:12",
+      "./rocky3.zsh:12 (eval):1",
+      "./rocky3.zsh:13 (eval):2",
+      "./rocky3.zsh:14 ./rocky3.zsh:14"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "./rocky3.zsh:5 ./rocky3.zsh:5\n./rocky3.zsh:10 ./rocky3.zsh:10\n./rocky3.zsh:6 fn:1\n./rocky3.zsh:7 fn:2\n./rocky3.zsh:7 (eval):1\n./rocky3.zsh:8 fn:3\n./rocky3.zsh:11 ./rocky3.zsh:11\n./rocky3.zsh:12 ./rocky3.zsh:12\n./rocky3.zsh:12 (eval):1\n./rocky3.zsh:13 (eval):2\n./rocky3.zsh:14 ./rocky3.zsh:14\n",
+    "stderr": "",
+    "stdout_b64": "Li9yb2NreTMuenNoOjUgLi9yb2NreTMuenNoOjUKLi9yb2NreTMuenNoOjEwIC4vcm9ja3kzLnpzaDoxMAouL3JvY2t5My56c2g6NiBmbjoxCi4vcm9ja3kzLnpzaDo3IGZuOjIKLi9yb2NreTMuenNoOjcgKGV2YWwpOjEKLi9yb2NreTMuenNoOjggZm46MwouL3JvY2t5My56c2g6MTEgLi9yb2NreTMuenNoOjExCi4vcm9ja3kzLnpzaDoxMiAuL3JvY2t5My56c2g6MTIKLi9yb2NreTMuenNoOjEyIChldmFsKToxCi4vcm9ja3kzLnpzaDoxMyAoZXZhbCk6MgouL3JvY2t5My56c2g6MTQgLi9yb2NreTMuenNoOjE0Cg==",
+    "stderr_b64": ""
+  }
+}

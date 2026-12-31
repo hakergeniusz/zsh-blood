@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-26-autoload-a-module-via-a-math-function",
+  "script": "V01zmodload-26-autoload-a-module-via-a-math-function.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 26,
+    "status_line": 237,
+    "code_start_line": 230
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "d",
+    "description": "Autoload a module via a math function",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Thank you for using the example module.  Have a nice day.\nThe example module has now been set up.\n",
+    "stderr": "",
+    "stdout_b64": "VGhhbmsgeW91IGZvciB1c2luZyB0aGUgZXhhbXBsZSBtb2R1bGUuICBIYXZlIGEgbmljZSBkYXkuClRoZSBleGFtcGxlIG1vZHVsZSBoYXMgbm93IGJlZW4gc2V0IHVwLgo=",
+    "stderr_b64": ""
+  }
+}

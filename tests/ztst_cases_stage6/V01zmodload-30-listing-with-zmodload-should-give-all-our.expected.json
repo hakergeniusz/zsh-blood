@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-30-listing-with-zmodload-should-give-all-our",
+  "script": "V01zmodload-30-listing-with-zmodload-should-give-all-our.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 30,
+    "status_line": 262,
+    "code_start_line": 259
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Listing with zmodload should give all our modules.",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

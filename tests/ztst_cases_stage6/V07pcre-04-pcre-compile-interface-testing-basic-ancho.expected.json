@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V07pcre-04-pcre-compile-interface-testing-basic-ancho",
+  "script": "V07pcre-04-pcre-compile-interface-testing-basic-ancho.sh",
+  "source": {
+    "file": "V07pcre.ztst",
+    "block": 4,
+    "status_line": 97,
+    "code_start_line": 68
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "pcre_compile interface testing: basic, anchored & case-insensitive",
+    "stdout": [
+      "0 o→b →b",
+      "1",
+      "1",
+      "0 o→† →†",
+      "0 o→b →b",
+      "1",
+      "0 o→b →b",
+      "0 o→b →b",
+      "0 xo→t →t",
+      "1",
+      "0 xo→t →t",
+      "0 Xo→t →t"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0 o→b →b\n1\n1\n0 o→† →†\n0 o→b →b\n1\n0 o→b →b\n0 o→b →b\n0 xo→t →t\n1\n0 xo→t →t\n0 Xo→t →t\n",
+    "stderr": "",
+    "stdout_b64": "MCBv4oaSYiDihpJiCjEKMQowIG/ihpLigKAg4oaS4oCgCjAgb+KGkmIg4oaSYgoxCjAgb+KGkmIg4oaSYgowIG/ihpJiIOKGkmIKMCB4b+KGknQg4oaSdAoxCjAgeG/ihpJ0IOKGknQKMCBYb+KGknQg4oaSdAo=",
+    "stderr_b64": ""
+  }
+}

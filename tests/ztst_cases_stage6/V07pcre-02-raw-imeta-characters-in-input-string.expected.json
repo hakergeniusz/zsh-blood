@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V07pcre-02-raw-imeta-characters-in-input-string",
+  "script": "V07pcre-02-raw-imeta-characters-in-input-string.sh",
+  "source": {
+    "file": "V07pcre.ztst",
+    "block": 2,
+    "status_line": 32,
+    "code_start_line": 26
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Raw IMETA characters in input string",
+    "stdout": [
+      "OK",
+      "OK",
+      "OK"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "OK\nOK\nOK\n",
+    "stderr": "",
+    "stdout_b64": "T0sKT0sKT0sK",
+    "stderr_b64": ""
+  }
+}

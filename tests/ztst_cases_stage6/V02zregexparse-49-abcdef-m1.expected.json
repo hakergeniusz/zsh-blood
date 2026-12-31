@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V02zregexparse-49-abcdef-m1",
+  "script": "V02zregexparse-49-abcdef-m1.sh",
+  "source": {
+    "file": "V02zregexparse.ztst",
+    "block": 49,
+    "status_line": 287,
+    "code_start_line": 285
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "abcdef ( /?/ {M1} ) #",
+    "stdout": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "0 6 6"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a\nb\nc\nd\ne\nf\n0 6 6\n",
+    "stderr": "",
+    "stdout_b64": "YQpiCmMKZAplCmYKMCA2IDYK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V11db_gdbm-19-type-of-tied-parameter-with-local-paramete",
+  "script": "V11db_gdbm-19-type-of-tied-parameter-with-local-paramete.sh",
+  "source": {
+    "file": "V11db_gdbm.ztst",
+    "block": 19,
+    "status_line": 201,
+    "code_start_line": 197
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Type of tied parameter, with local parameter already existing",
+    "stdout": [
+      "association-local-special"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "association-local-special\n",
+    "stderr": "",
+    "stdout_b64": "YXNzb2NpYXRpb24tbG9jYWwtc3BlY2lhbAo=",
+    "stderr_b64": ""
+  }
+}

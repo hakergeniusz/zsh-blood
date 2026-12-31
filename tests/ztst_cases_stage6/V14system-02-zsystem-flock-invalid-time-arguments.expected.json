@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V14system-02-zsystem-flock-invalid-time-arguments",
+  "script": "V14system-02-zsystem-flock-invalid-time-arguments.sh",
+  "source": {
+    "file": "V14system.ztst",
+    "block": 2,
+    "status_line": 30,
+    "code_start_line": 23
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "zsystem flock invalid time arguments",
+    "stdout": [],
+    "stderr": [
+      "(eval):zsystem:2: flock: invalid timeout value: '1073741824'",
+      "(eval):zsystem:3: flock: invalid timeout value: '1e100'",
+      "(eval):zsystem:4: flock: invalid interval value: '-1'",
+      "(eval):zsystem:5: flock: invalid interval value: '0'",
+      "(eval):zsystem:6: flock: invalid interval value: '1e100'"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):zsystem:2: flock: invalid timeout value: '1073741824'\n(eval):zsystem:3: flock: invalid timeout value: '1e100'\n(eval):zsystem:4: flock: invalid interval value: '-1'\n(eval):zsystem:5: flock: invalid interval value: '0'\n(eval):zsystem:6: flock: invalid interval value: '1e100'\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnpzeXN0ZW06MjogZmxvY2s6IGludmFsaWQgdGltZW91dCB2YWx1ZTogJzEwNzM3NDE4MjQnCihldmFsKTp6c3lzdGVtOjM6IGZsb2NrOiBpbnZhbGlkIHRpbWVvdXQgdmFsdWU6ICcxZTEwMCcKKGV2YWwpOnpzeXN0ZW06NDogZmxvY2s6IGludmFsaWQgaW50ZXJ2YWwgdmFsdWU6ICctMScKKGV2YWwpOnpzeXN0ZW06NTogZmxvY2s6IGludmFsaWQgaW50ZXJ2YWwgdmFsdWU6ICcwJwooZXZhbCk6enN5c3RlbTo2OiBmbG9jazogaW52YWxpZCBpbnRlcnZhbCB2YWx1ZTogJzFlMTAwJwo="
+  }
+}

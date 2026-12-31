@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V09datetime-08-optional-nanoseconds",
+  "script": "V09datetime-08-optional-nanoseconds.sh",
+  "source": {
+    "file": "V09datetime.ztst",
+    "block": 8,
+    "status_line": 94,
+    "code_start_line": 90
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "optional nanoseconds",
+    "stdout": [
+      "2002-02-02 02:02:02.000",
+      "2002-02-02 02:02:02.000",
+      "2002-02-02 02:02:02.000",
+      "2002-02-02 02:02:02.222"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "2002-02-02 02:02:02.000\n2002-02-02 02:02:02.000\n2002-02-02 02:02:02.000\n2002-02-02 02:02:02.222\n",
+    "stderr": "",
+    "stdout_b64": "MjAwMi0wMi0wMiAwMjowMjowMi4wMDAKMjAwMi0wMi0wMiAwMjowMjowMi4wMDAKMjAwMi0wMi0wMiAwMjowMjowMi4wMDAKMjAwMi0wMi0wMiAwMjowMjowMi4yMjIK",
+    "stderr_b64": ""
+  }
+}

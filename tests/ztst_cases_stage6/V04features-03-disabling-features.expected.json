@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V04features-03-disabling-features",
+  "script": "V04features-03-disabling-features.sh",
+  "source": {
+    "file": "V04features.ztst",
+    "block": 3,
+    "status_line": 34,
+    "code_start_line": 32
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Disabling features",
+    "stdout": [
+      "-b:strftime",
+      "+p:EPOCHSECONDS",
+      "-p:EPOCHREALTIME",
+      "-p:epochtime"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "-b:strftime\n+p:EPOCHSECONDS\n-p:EPOCHREALTIME\n-p:epochtime\n",
+    "stderr": "",
+    "stdout_b64": "LWI6c3RyZnRpbWUKK3A6RVBPQ0hTRUNPTkRTCi1wOkVQT0NIUkVBTFRJTUUKLXA6ZXBvY2h0aW1lCg==",
+    "stderr_b64": ""
+  }
+}

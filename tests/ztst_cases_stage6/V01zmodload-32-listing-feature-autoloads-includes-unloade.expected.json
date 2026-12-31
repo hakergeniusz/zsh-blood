@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-32-listing-feature-autoloads-includes-unloade",
+  "script": "V01zmodload-32-listing-feature-autoloads-includes-unloade.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 32,
+    "status_line": 274,
+    "code_start_line": 272
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Listing feature autoloads includes unloaded modules",
+    "stdout": [
+      "zmodload -Fa zsh/zftp b:zftp"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "zmodload -Fa zsh/zftp b:zftp\n",
+    "stderr": "",
+    "stdout_b64": "em1vZGxvYWQgLUZhIHpzaC96ZnRwIGI6emZ0cAo=",
+    "stderr_b64": ""
+  }
+}

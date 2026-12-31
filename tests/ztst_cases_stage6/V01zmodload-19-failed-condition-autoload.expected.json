@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-19-failed-condition-autoload",
+  "script": "V01zmodload-19-failed-condition-autoload.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 19,
+    "status_line": 154,
+    "code_start_line": 150
+  },
+  "ztst": {
+    "status": "2",
+    "flags": "",
+    "description": "Failed condition autoload",
+    "stdout": [],
+    "stderr": [
+      "(eval):3: module `zsh/parameter' has no such feature: `c:fail': autoload cancelled",
+      "(eval):3: unknown condition: -fail"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 2,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):3: module `zsh/parameter' has no such feature: `c:fail': autoload cancelled\n(eval):3: unknown condition: -fail\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjM6IG1vZHVsZSBgenNoL3BhcmFtZXRlcicgaGFzIG5vIHN1Y2ggZmVhdHVyZTogYGM6ZmFpbCc6IGF1dG9sb2FkIGNhbmNlbGxlZAooZXZhbCk6MzogdW5rbm93biBjb25kaXRpb246IC1mYWlsCg=="
+  }
+}

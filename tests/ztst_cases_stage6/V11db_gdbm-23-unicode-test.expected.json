@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V11db_gdbm-23-unicode-test",
+  "script": "V11db_gdbm-23-unicode-test.sh",
+  "source": {
+    "file": "V11db_gdbm.ztst",
+    "block": 23,
+    "status_line": 247,
+    "code_start_line": 240
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Unicode test",
+    "stdout": [
+      "漢字",
+      "漢字"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "漢字\n漢字\n",
+    "stderr": "",
+    "stdout_b64": "5ryi5a2XCua8ouWtlwo=",
+    "stderr_b64": ""
+  }
+}

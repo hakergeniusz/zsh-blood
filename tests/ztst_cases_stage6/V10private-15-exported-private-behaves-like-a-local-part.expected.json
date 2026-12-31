@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V10private-15-exported-private-behaves-like-a-local-part",
+  "script": "V10private-15-exported-private-behaves-like-a-local-part.sh",
+  "source": {
+    "file": "V10private.ztst",
+    "block": 15,
+    "status_line": 172,
+    "code_start_line": 162
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "exported private behaves like a local, part 2 (arrays do not export)",
+    "stdout": [
+      "Y whaat",
+      "X",
+      "X"
+    ],
+    "stderr": [
+      "inner:typeset:1: no such variable: array_test"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Y whaat\nX\nX\n",
+    "stderr": "inner:typeset:1: no such variable: array_test\n",
+    "stdout_b64": "WSB3aGFhdApYClgK",
+    "stderr_b64": "aW5uZXI6dHlwZXNldDoxOiBubyBzdWNoIHZhcmlhYmxlOiBhcnJheV90ZXN0Cg=="
+  }
+}

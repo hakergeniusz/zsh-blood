@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V05styles-02-defining-styles",
+  "script": "V05styles-02-defining-styles.sh",
+  "source": {
+    "file": "V05styles.ztst",
+    "block": 2,
+    "status_line": 23,
+    "code_start_line": 17
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "defining styles",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

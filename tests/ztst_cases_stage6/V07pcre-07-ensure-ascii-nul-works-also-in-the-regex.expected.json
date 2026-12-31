@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V07pcre-07-ensure-ascii-nul-works-also-in-the-regex",
+  "script": "V07pcre-07-ensure-ascii-nul-works-also-in-the-regex.sh",
+  "source": {
+    "file": "V07pcre.ztst",
+    "block": 7,
+    "status_line": 128,
+    "code_start_line": 127
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ensure ASCII NUL works also in the regex",
+    "stdout": [
+      "4; 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "4; 2\n",
+    "stderr": "",
+    "stdout_b64": "NDsgMgo=",
+    "stderr_b64": ""
+  }
+}

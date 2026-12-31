@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V11db_gdbm-06-store-remove-key-from-database-the-same-va",
+  "script": "V11db_gdbm-06-store-remove-key-from-database-the-same-va.sh",
+  "source": {
+    "file": "V11db_gdbm.ztst",
+    "block": 6,
+    "status_line": 57,
+    "code_start_line": 45
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "store & remove key from database (the same variables)",
+    "stdout": [
+      "testdata",
+      ""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "testdata\n\n",
+    "stderr": "",
+    "stdout_b64": "dGVzdGRhdGEKCg==",
+    "stderr_b64": ""
+  }
+}

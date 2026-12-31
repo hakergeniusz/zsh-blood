@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-12-fail-to-remove-unautoloaded-parameter",
+  "script": "V01zmodload-12-fail-to-remove-unautoloaded-parameter.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 12,
+    "status_line": 106,
+    "code_start_line": 105
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Fail to remove unautoloaded parameter",
+    "stdout": [],
+    "stderr": [
+      "(eval):zmodload:1: bogus: no such parameter"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):zmodload:1: bogus: no such parameter\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnptb2Rsb2FkOjE6IGJvZ3VzOiBubyBzdWNoIHBhcmFtZXRlcgo="
+  }
+}

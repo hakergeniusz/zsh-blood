@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V05styles-05-boolean-test-b-t-true",
+  "script": "V05styles-05-boolean-test-b-t-true.sh",
+  "source": {
+    "file": "V05styles.ztst",
+    "block": 5,
+    "status_line": 49,
+    "code_start_line": 47
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "boolean test -b/-t + true",
+    "stdout": [
+      "yes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "yes\n",
+    "stderr": "",
+    "stdout_b64": "eWVzCg==",
+    "stderr_b64": ""
+  }
+}

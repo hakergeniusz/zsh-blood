@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-28-unload-autoload-the-module-via-its-alias",
+  "script": "V01zmodload-28-unload-autoload-the-module-via-its-alias.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 28,
+    "status_line": 253,
+    "code_start_line": 246
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "d",
+    "description": "Unload/autoload the module via its alias",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Thank you for using the example module.  Have a nice day.\nThe example module has now been set up.\nOptions: \nArguments:\nName: example\n\nInteger Parameter: 42\nString Parameter: example\nArray Parameter: example array\n",
+    "stderr": "",
+    "stdout_b64": "VGhhbmsgeW91IGZvciB1c2luZyB0aGUgZXhhbXBsZSBtb2R1bGUuICBIYXZlIGEgbmljZSBkYXkuClRoZSBleGFtcGxlIG1vZHVsZSBoYXMgbm93IGJlZW4gc2V0IHVwLgpPcHRpb25zOiAKQXJndW1lbnRzOgpOYW1lOiBleGFtcGxlCgpJbnRlZ2VyIFBhcmFtZXRlcjogNDIKU3RyaW5nIFBhcmFtZXRlcjogZXhhbXBsZQpBcnJheSBQYXJhbWV0ZXI6IGV4YW1wbGUgYXJyYXkK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-31-unload-the-modules-loaded-by-this-test-sui",
+  "script": "V01zmodload-31-unload-the-modules-loaded-by-this-test-sui.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 31,
+    "status_line": 270,
+    "code_start_line": 267
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "d",
+    "description": "Unload the modules loaded by this test suite",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Thank you for using the example module.  Have a nice day.\n",
+    "stderr": "",
+    "stdout_b64": "VGhhbmsgeW91IGZvciB1c2luZyB0aGUgZXhhbXBsZSBtb2R1bGUuICBIYXZlIGEgbmljZSBkYXkuCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V04features-21-enabling-and-disabling-of-builtins-as-feat",
+  "script": "V04features-21-enabling-and-disabling-of-builtins-as-feat.sh",
+  "source": {
+    "file": "V04features.ztst",
+    "block": 21,
+    "status_line": 149,
+    "code_start_line": 144
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Enabling and disabling of builtins as features",
+    "stdout": [
+      "strftime is undefined",
+      "strftime is defined",
+      "strftime is undefined"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "strftime is undefined\nstrftime is defined\nstrftime is undefined\n",
+    "stderr": "",
+    "stdout_b64": "c3RyZnRpbWUgaXMgdW5kZWZpbmVkCnN0cmZ0aW1lIGlzIGRlZmluZWQKc3RyZnRpbWUgaXMgdW5kZWZpbmVkCg==",
+    "stderr_b64": ""
+  }
+}

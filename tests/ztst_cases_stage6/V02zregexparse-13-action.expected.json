@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V02zregexparse-13-action",
+  "script": "V02zregexparse-13-action.sh",
+  "source": {
+    "file": "V02zregexparse.ztst",
+    "block": 13,
+    "status_line": 51,
+    "code_start_line": 50
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "action",
+    "stdout": [
+      "AB",
+      "CD",
+      "EF"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "AB\nCD\nEF\n",
+    "stderr": "",
+    "stdout_b64": "QUIKQ0QKRUYK",
+    "stderr_b64": ""
+  }
+}

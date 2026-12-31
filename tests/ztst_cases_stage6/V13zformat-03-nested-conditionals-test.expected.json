@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V13zformat-03-nested-conditionals-test",
+  "script": "V13zformat-03-nested-conditionals-test.sh",
+  "source": {
+    "file": "V13zformat.ztst",
+    "block": 3,
+    "status_line": 58,
+    "code_start_line": 54
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "nested conditionals test",
+    "stdout": [
+      "yes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "yes\n",
+    "stderr": "",
+    "stdout_b64": "eWVzCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V01zmodload-36-can-unset-a-non-readonly-autoloadable-para",
+  "script": "V01zmodload-36-can-unset-a-non-readonly-autoloadable-para.sh",
+  "source": {
+    "file": "V01zmodload.ztst",
+    "block": 36,
+    "status_line": 368,
+    "code_start_line": 362
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "can unset a non-readonly autoloadable parameter after loading the module",
+    "stdout": [
+      "0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0\n",
+    "stderr": "",
+    "stdout_b64": "MAo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V09datetime-16-n-option",
+  "script": "V09datetime-16-n-option.sh",
+  "source": {
+    "file": "V09datetime.ztst",
+    "block": 16,
+    "status_line": 135,
+    "code_start_line": 134
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "-n option",
+    "stdout": [
+      "one line"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "one line\n",
+    "stderr": "",
+    "stdout_b64": "b25lIGxpbmUK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V02zregexparse-22-aaa-aaa",
+  "script": "V02zregexparse-22-aaa-aaa.sh",
+  "source": {
+    "file": "V02zregexparse.ztst",
+    "block": 22,
+    "status_line": 98,
+    "code_start_line": 96
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "aaa /aaa/ #",
+    "stdout": [
+      "0 3 3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0 3 3\n",
+    "stderr": "",
+    "stdout_b64": "MCAzIDMK",
+    "stderr_b64": ""
+  }
+}

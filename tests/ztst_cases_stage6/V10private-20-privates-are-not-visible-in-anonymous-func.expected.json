@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "V10private-20-privates-are-not-visible-in-anonymous-func",
+  "script": "V10private-20-privates-are-not-visible-in-anonymous-func.sh",
+  "source": {
+    "file": "V10private.ztst",
+    "block": 20,
+    "status_line": 265,
+    "code_start_line": 252
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "privates are not visible in anonymous functions, part 4",
+    "stdout": [
+      "X top level",
+      "Y in function Z in function",
+      "even deeper even deeper"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X top level\nY in function Z in function\neven deeper even deeper\n",
+    "stderr": "",
+    "stdout_b64": "WCB0b3AgbGV2ZWwKWSBpbiBmdW5jdGlvbiBaIGluIGZ1bmN0aW9uCmV2ZW4gZGVlcGVyIGV2ZW4gZGVlcGVyCg==",
+    "stderr_b64": ""
+  }
+}
