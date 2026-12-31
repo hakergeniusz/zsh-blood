@@ -201,3 +201,57 @@ test "normalize_status keeps ordinary and low-byte values" {
     assert normalize_status(257) == 1
     assert normalize_status(-1) == 255
 }
+
+// --- Parse-error diagnostics (zsh 5.9.3 compatible) -----------------------
+
+test "quote lexer messages map to zsh unmatched wording" {
+    assert zsh_parse_message("unterminated double quote") == "unmatched \""
+    assert zsh_parse_message("unterminated single quote") == "unmatched '"
+}
+
+test "non-quote parser messages pass through unchanged" {
+    assert zsh_parse_message("expected 'fi'") == "expected 'fi'"
+    assert zsh_parse_message("unexpected token: fi") == "unexpected token: fi"
+    assert zsh_parse_message("") == ""
+}
+
+test "quote mapping is exact and leaves nested or dollar quote messages alone" {
+    // The $(...) and $'...' variants are distinct syntax messages, not the
+    // top-level unterminated-quote lexer errors zsh calls unmatched.
+    assert zsh_parse_message(r"unterminated double quote in $(...)") == r"unterminated double quote in $(...)"
+    assert zsh_parse_message(r"unterminated single quote in $(...)") == r"unterminated single quote in $(...)"
+    assert zsh_parse_message("unterminated dollar-single quote") == "unterminated dollar-single quote"
+}
+
+test "script errors render exact path line and mapped quote" {
+    assert format_parse_error(CliMode.Script, "case.sh", 2, "unterminated double quote") == "case.sh:2: unmatched \""
+    assert format_parse_error(CliMode.Script, "/tmp/sandbox/script/case.sh", 2, "unterminated double quote") == "/tmp/sandbox/script/case.sh:2: unmatched \""
+    assert format_parse_error(CliMode.Script, "rel/dir/q.sh", 1, "unterminated single quote") == "rel/dir/q.sh:1: unmatched '"
+}
+
+test "oracle quote_d1 expected stderr shape" {
+    // Mirrors basic/quote_d1.sh: the oracle copies the script to
+    // <SANDBOX>/script/case.sh and zsh reports line 2 because the final
+    // newline is consumed inside the still-open quote.
+    assert format_parse_error(CliMode.Script, "<SANDBOX>/script/case.sh", 2, "unterminated double quote") == "<SANDBOX>/script/case.sh:2: unmatched \""
+}
+
+test "script errors keep ordinary messages and their line" {
+    assert format_parse_error(CliMode.Script, "s.sh", 3, "expected 'fi'") == "s.sh:3: expected 'fi'"
+}
+
+test "-c errors use literal zsh label and line" {
+    assert format_parse_error(CliMode.Command, "", 1, "unterminated double quote") == "zsh:1: unmatched \""
+    assert format_parse_error(CliMode.Command, "custom-name", 2, "unterminated single quote") == "zsh:2: unmatched '"
+    assert format_parse_error(CliMode.Command, "custom-name", 2, "parse error near fi") == "zsh:2: parse error near fi"
+}
+
+test "stdin errors use zsh label without line number" {
+    assert format_parse_error(CliMode.Stdin, "", 1, "unterminated double quote") == "zsh: unmatched \""
+    assert format_parse_error(CliMode.Stdin, "", 9, "unterminated single quote") == "zsh: unmatched '"
+    assert format_parse_error(CliMode.Stdin, "", 9, "expected 'fi'") == "zsh: expected 'fi'"
+}
+
+test "non-executable modes use conservative zsh-blood fallback" {
+    assert format_parse_error(CliMode.UsageError, "", 1, "bad option") == "zsh-blood: bad option"
+}

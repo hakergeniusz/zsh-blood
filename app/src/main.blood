@@ -237,6 +237,61 @@ pub fn write_stdout(text: str) -> u8 needs { std.sys.Stdio } {
     0
 }
 
+/// Rewrite a syntax/lexer error message into the wording zsh 5.9.3 prints for
+/// the same condition. The lexer names an open quote "unterminated double
+/// quote"/"unterminated single quote"; zsh reports `unmatched "` /
+/// `unmatched '`.
+///
+/// Matching is exact on purpose. Distinct parser messages such as
+/// "unterminated double quote in $(...)" and "unterminated dollar-single
+/// quote" must pass through unchanged, as must every other parser message.
+/// Parser/lexer wording is owned by the syntax package and is not edited.
+pub fn zsh_parse_message(message: str) -> str {
+    if message == "unterminated double quote" {
+        return "unmatched \""
+    }
+    if message == "unterminated single quote" {
+        return "unmatched '"
+    }
+    message.clone()
+}
+
+/// Render one parse-error diagnostic in zsh 5.9.3's shape for the selected
+/// input source.
+///
+/// Observed formats (system zsh 5.9.3, non-interactive):
+///
+/// * script file: `<exact-path-arg>:<line>: <message>`. The path is echoed
+///   verbatim, relative or absolute, exactly as the caller passed it (zsh does
+///   not canonicalize it);
+/// * `-c CMD`: `zsh:<line>: <message>`, always the literal shell name even
+///   when a NAME/`$0` argument follows the command string;
+/// * stdin: `zsh: <message>`, with no line number (zsh omits it for stdin).
+///
+/// `line` is the 1-based `core.ParseError.line`; the syntax package normalizes
+/// missing token lines to 1, so script/`-c` locations always carry a number.
+/// The message wording is normalized by `zsh_parse_message`. Version/help/
+/// usage invocations never reach the parser; their fallback arm only keeps the
+/// function total.
+pub fn format_parse_error(
+    mode: CliMode,
+    script_path: str,
+    line: u64,
+    raw_message: str,
+) -> str {
+    let message = zsh_parse_message(raw_message)
+    if mode == CliMode.Script {
+        return "${script_path}:${line}: ${message}"
+    }
+    if mode == CliMode.Command {
+        return "zsh:${line}: ${message}"
+    }
+    if mode == CliMode.Stdin {
+        return "zsh: ${message}"
+    }
+    "zsh-blood: ${message}"
+}
+
 /// Parse and execute one complete source string with the prepared `$0` and
 /// positional parameters.
 ///
@@ -248,7 +303,13 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
     let script = syntax.parse(src) catch { e => {
-        std.sys.Stdio.eprintln("zsh-blood: ${e.message}")
+        let rendered = format_parse_error(
+            invocation.mode,
+            invocation.script.clone(),
+            e.line,
+            e.message.clone(),
+        )
+        std.sys.Stdio.eprintln(rendered)
         return 1
     } }
 
