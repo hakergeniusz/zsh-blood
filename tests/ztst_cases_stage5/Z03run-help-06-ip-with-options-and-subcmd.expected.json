@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Z03run-help-06-ip-with-options-and-subcmd",
+  "script": "Z03run-help-06-ip-with-options-and-subcmd.sh",
+  "source": {
+    "file": "Z03run-help.ztst",
+    "block": 6,
+    "status_line": 65,
+    "code_start_line": 63
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ip with options and subcmd",
+    "stdout": [
+      "ip is WHENCE:{ip}",
+      "MAN:{'ip-link'}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ip is WHENCE:{ip}\nMAN:{'ip-link'}\n",
+    "stderr": "",
+    "stdout_b64": "aXAgaXMgV0hFTkNFOntpcH0KTUFOOnsnaXAtbGluayd9Cg==",
+    "stderr_b64": ""
+  }
+}

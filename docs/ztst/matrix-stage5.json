@@ -1,0 +1,2890 @@
+{
+  "schema": "zshblood-ztst-matrix-stage5/1",
+  "generated_by": "tools/ztst_matrix_stage5.py",
+  "ztst_dir": "/home/hakergeniusz/Projects/zsh-blood/zsh-source/Test",
+  "oracle": "/usr/bin/zsh",
+  "oracle_version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+  "validation_shell": "/usr/bin/zsh",
+  "validation_mode": "oracle-self-check",
+  "validation": {
+    "schema": "zshblood-ztst-validation-stage5/1",
+    "shell": "/usr/bin/zsh",
+    "shell_version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "mode": "oracle-self-check",
+    "total": 23,
+    "passed": 23,
+    "failed": 0,
+    "missing": 0,
+    "per_file": {
+      "A09": {
+        "total": 2,
+        "pass": 2,
+        "fail": 0,
+        "missing": 0
+      },
+      "Z01": {
+        "total": 3,
+        "pass": 3,
+        "fail": 0,
+        "missing": 0
+      },
+      "Z02": {
+        "total": 6,
+        "pass": 6,
+        "fail": 0,
+        "missing": 0
+      },
+      "Z03": {
+        "total": 12,
+        "pass": 12,
+        "fail": 0,
+        "missing": 0
+      }
+    },
+    "results": [
+      {
+        "case": "A09zwc-01-unmodified-zwc-loads-and-runs",
+        "script": "A09zwc-01-unmodified-zwc-loads-and-runs.sh",
+        "source": "A09zwc.ztst#1",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "A09zwc-02-workers-54571-malformed-zwc-with-implausib",
+        "script": "A09zwc-02-workers-54571-malformed-zwc-with-implausib.sh",
+        "source": "A09zwc.ztst#2",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z01is-at-least-01-is-at-least-smoke-test",
+        "script": "Z01is-at-least-01-is-at-least-smoke-test.sh",
+        "source": "Z01is-at-least.ztst#1",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z01is-at-least-02-regression-test-two-trailing-zeroes-are-fi",
+        "script": "Z01is-at-least-02-regression-test-two-trailing-zeroes-are-fi.sh",
+        "source": "Z01is-at-least.ztst#2",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z01is-at-least-03-regression-test-two-trailing-zeroes-are-fi",
+        "script": "Z01is-at-least-03-regression-test-two-trailing-zeroes-are-fi.sh",
+        "source": "Z01is-at-least.ztst#3",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 1,
+        "actual_exit": 1,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z02zmathfunc-01-basic-functionality-test",
+        "script": "Z02zmathfunc-01-basic-functionality-test.sh",
+        "source": "Z02zmathfunc.ztst#1",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z02zmathfunc-02-regression-test-for-err-exit",
+        "script": "Z02zmathfunc-02-regression-test-for-err-exit.sh",
+        "source": "Z02zmathfunc.ztst#2",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z02zmathfunc-03-min-and-max-with-three-arguments",
+        "script": "Z02zmathfunc-03-min-and-max-with-three-arguments.sh",
+        "source": "Z02zmathfunc.ztst#3",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z02zmathfunc-04-error-test-for-min",
+        "script": "Z02zmathfunc-04-error-test-for-min.sh",
+        "source": "Z02zmathfunc.ztst#4",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 1,
+        "actual_exit": 1,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z02zmathfunc-05-error-test-for-max",
+        "script": "Z02zmathfunc-05-error-test-for-max.sh",
+        "source": "Z02zmathfunc.ztst#5",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 1,
+        "actual_exit": 1,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case",
+        "script": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case.sh",
+        "source": "Z02zmathfunc.ztst#6",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 2,
+        "actual_exit": 2,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-01-btrfs-with-option-flag-no-subcmd",
+        "script": "Z03run-help-01-btrfs-with-option-flag-no-subcmd.sh",
+        "source": "Z03run-help.ztst#1",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-02-btrfs-with-subcmd",
+        "script": "Z03run-help-02-btrfs-with-subcmd.sh",
+        "source": "Z03run-help.ztst#2",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-03-sudo-btrfs-with-subcmd",
+        "script": "Z03run-help-03-sudo-btrfs-with-subcmd.sh",
+        "source": "Z03run-help.ztst#3",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-04-ip-with-subcmd",
+        "script": "Z03run-help-04-ip-with-subcmd.sh",
+        "source": "Z03run-help.ztst#4",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-05-ip-with-subcmd-but-no-subcmd-manuals",
+        "script": "Z03run-help-05-ip-with-subcmd-but-no-subcmd-manuals.sh",
+        "source": "Z03run-help.ztst#5",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-06-ip-with-options-and-subcmd",
+        "script": "Z03run-help-06-ip-with-options-and-subcmd.sh",
+        "source": "Z03run-help.ztst#6",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-07-sudo-ip-with-options-and-subcmd",
+        "script": "Z03run-help-07-sudo-ip-with-options-and-subcmd.sh",
+        "source": "Z03run-help.ztst#7",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-08-svn-with-options",
+        "script": "Z03run-help-08-svn-with-options.sh",
+        "source": "Z03run-help.ztst#8",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-09-svn-with-options-and-subcmd",
+        "script": "Z03run-help-09-svn-with-options-and-subcmd.sh",
+        "source": "Z03run-help.ztst#9",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-10-git-with-option",
+        "script": "Z03run-help-10-git-with-option.sh",
+        "source": "Z03run-help.ztst#10",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-11-git-with-option-file-subcmd",
+        "script": "Z03run-help-11-git-with-option-file-subcmd.sh",
+        "source": "Z03run-help.ztst#11",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      },
+      {
+        "case": "Z03run-help-12-git-with-option-assignment-subcmd",
+        "script": "Z03run-help-12-git-with-option-assignment-subcmd.sh",
+        "source": "Z03run-help.ztst#12",
+        "status": "pass",
+        "fields": [],
+        "expected_exit": 0,
+        "actual_exit": 0,
+        "timed_out": false,
+        "detail": ""
+      }
+    ]
+  },
+  "totals": {
+    "blocks": 37,
+    "extracted": 23,
+    "excluded": 14,
+    "sidecars": 23,
+    "validation_pass": 23,
+    "validation_fail": 0,
+    "setup_overrides": 4,
+    "child_shell": 0,
+    "module_dependent_excluded": 0
+  },
+  "fidelity_totals": {
+    "exact": 21,
+    "f-xfail": 1,
+    "pattern-match": 1,
+    "excluded": 14
+  },
+  "files": [
+    {
+      "file": "A09",
+      "stem": "A09zwc",
+      "area": "zwc",
+      "title": "zwc",
+      "blocks": 2,
+      "extracted": 2,
+      "excluded": 0,
+      "sidecars": 2,
+      "validation_pass": 2,
+      "fidelity": {
+        "exact": 2
+      },
+      "feature_tags": {
+        "external-coreutils": 2,
+        "source": 2,
+        "subshell": 2,
+        "builtin-printf": 1,
+        "conditional-test": 1,
+        "control-if": 1,
+        "param-expansion": 1,
+        "pipe": 1,
+        "quoting-single": 1,
+        "quoting-unicode-escape": 1
+      },
+      "top_tags": [
+        {
+          "tag": "external-coreutils",
+          "count": 2
+        },
+        {
+          "tag": "source",
+          "count": 2
+        },
+        {
+          "tag": "subshell",
+          "count": 2
+        },
+        {
+          "tag": "builtin-printf",
+          "count": 1
+        },
+        {
+          "tag": "conditional-test",
+          "count": 1
+        },
+        {
+          "tag": "control-if",
+          "count": 1
+        },
+        {
+          "tag": "param-expansion",
+          "count": 1
+        },
+        {
+          "tag": "pipe",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "file": "Z01",
+      "stem": "Z01is-at-least",
+      "area": "is-at-least",
+      "title": "is-at-least",
+      "blocks": 3,
+      "extracted": 3,
+      "excluded": 0,
+      "sidecars": 3,
+      "validation_pass": 3,
+      "fidelity": {
+        "exact": 2,
+        "f-xfail": 1
+      },
+      "feature_tags": {
+        "arith": 1,
+        "array": 1,
+        "builtin-echo": 1,
+        "control-for": 1,
+        "group-brace": 1,
+        "param-expansion": 1,
+        "param-special": 1,
+        "pipe": 1,
+        "positional-params": 1,
+        "quoting-double": 1
+      },
+      "top_tags": [
+        {
+          "tag": "arith",
+          "count": 1
+        },
+        {
+          "tag": "array",
+          "count": 1
+        },
+        {
+          "tag": "builtin-echo",
+          "count": 1
+        },
+        {
+          "tag": "control-for",
+          "count": 1
+        },
+        {
+          "tag": "group-brace",
+          "count": 1
+        },
+        {
+          "tag": "param-expansion",
+          "count": 1
+        },
+        {
+          "tag": "param-special",
+          "count": 1
+        },
+        {
+          "tag": "pipe",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "file": "Z02",
+      "stem": "Z02zmathfunc",
+      "area": "zmathfunc",
+      "title": "zmathfunc",
+      "blocks": 6,
+      "extracted": 6,
+      "excluded": 0,
+      "sidecars": 6,
+      "validation_pass": 6,
+      "fidelity": {
+        "exact": 5,
+        "pattern-match": 1
+      },
+      "feature_tags": {
+        "arith": 5,
+        "builtin-echo": 5,
+        "cmd-subst": 5,
+        "function-def": 3,
+        "builtin-set-unset": 1,
+        "quoting-double": 1,
+        "subshell": 1
+      },
+      "top_tags": [
+        {
+          "tag": "arith",
+          "count": 5
+        },
+        {
+          "tag": "builtin-echo",
+          "count": 5
+        },
+        {
+          "tag": "cmd-subst",
+          "count": 5
+        },
+        {
+          "tag": "function-def",
+          "count": 3
+        },
+        {
+          "tag": "builtin-set-unset",
+          "count": 1
+        },
+        {
+          "tag": "quoting-double",
+          "count": 1
+        },
+        {
+          "tag": "subshell",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "file": "Z03",
+      "stem": "Z03run-help",
+      "area": "run-help",
+      "title": "run-help",
+      "blocks": 12,
+      "extracted": 12,
+      "excluded": 0,
+      "sidecars": 12,
+      "validation_pass": 12,
+      "fidelity": {
+        "exact": 12
+      },
+      "feature_tags": {
+        "quoting-single": 9,
+        "param-expansion": 3,
+        "quoting-double": 3,
+        "array": 1,
+        "builtin-exec": 1,
+        "builtin-set-unset": 1,
+        "external-coreutils": 1
+      },
+      "top_tags": [
+        {
+          "tag": "quoting-single",
+          "count": 9
+        },
+        {
+          "tag": "param-expansion",
+          "count": 3
+        },
+        {
+          "tag": "quoting-double",
+          "count": 3
+        },
+        {
+          "tag": "array",
+          "count": 1
+        },
+        {
+          "tag": "builtin-exec",
+          "count": 1
+        },
+        {
+          "tag": "builtin-set-unset",
+          "count": 1
+        },
+        {
+          "tag": "external-coreutils",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "file": "W02",
+      "stem": "W02jobs",
+      "area": "jobs",
+      "title": "jobs",
+      "blocks": 11,
+      "extracted": 0,
+      "excluded": 11,
+      "sidecars": 0,
+      "validation_pass": 0,
+      "fidelity": {
+        "excluded": 11
+      },
+      "feature_tags": {},
+      "top_tags": []
+    },
+    {
+      "file": "W03",
+      "stem": "W03jobparameters",
+      "area": "jobparameters",
+      "title": "jobparameters",
+      "blocks": 3,
+      "extracted": 0,
+      "excluded": 3,
+      "sidecars": 0,
+      "validation_pass": 0,
+      "fidelity": {
+        "excluded": 3
+      },
+      "feature_tags": {},
+      "top_tags": []
+    }
+  ],
+  "feature_rollup": [
+    {
+      "tag": "quoting-single",
+      "count": 10,
+      "blocks": [
+        "A09#2",
+        "Z03#1",
+        "Z03#2",
+        "Z03#4",
+        "Z03#6",
+        "Z03#8",
+        "Z03#9",
+        "Z03#10",
+        "Z03#11",
+        "Z03#12"
+      ]
+    },
+    {
+      "tag": "arith",
+      "count": 6,
+      "blocks": [
+        "Z01#1",
+        "Z02#1",
+        "Z02#2",
+        "Z02#3",
+        "Z02#4",
+        "Z02#5"
+      ]
+    },
+    {
+      "tag": "builtin-echo",
+      "count": 6,
+      "blocks": [
+        "Z01#1",
+        "Z02#1",
+        "Z02#2",
+        "Z02#3",
+        "Z02#4",
+        "Z02#5"
+      ]
+    },
+    {
+      "tag": "cmd-subst",
+      "count": 5,
+      "blocks": [
+        "Z02#1",
+        "Z02#2",
+        "Z02#3",
+        "Z02#4",
+        "Z02#5"
+      ]
+    },
+    {
+      "tag": "param-expansion",
+      "count": 5,
+      "blocks": [
+        "A09#2",
+        "Z01#1",
+        "Z03#3",
+        "Z03#7",
+        "Z03#11"
+      ]
+    },
+    {
+      "tag": "quoting-double",
+      "count": 5,
+      "blocks": [
+        "Z01#1",
+        "Z02#6",
+        "Z03#3",
+        "Z03#7",
+        "Z03#9"
+      ]
+    },
+    {
+      "tag": "external-coreutils",
+      "count": 3,
+      "blocks": [
+        "A09#1",
+        "A09#2",
+        "Z03#6"
+      ]
+    },
+    {
+      "tag": "function-def",
+      "count": 3,
+      "blocks": [
+        "Z02#1",
+        "Z02#4",
+        "Z02#5"
+      ]
+    },
+    {
+      "tag": "subshell",
+      "count": 3,
+      "blocks": [
+        "A09#1",
+        "A09#2",
+        "Z02#2"
+      ]
+    },
+    {
+      "tag": "array",
+      "count": 2,
+      "blocks": [
+        "Z01#1",
+        "Z03#9"
+      ]
+    },
+    {
+      "tag": "builtin-set-unset",
+      "count": 2,
+      "blocks": [
+        "Z02#2",
+        "Z03#5"
+      ]
+    },
+    {
+      "tag": "pipe",
+      "count": 2,
+      "blocks": [
+        "A09#2",
+        "Z01#1"
+      ]
+    },
+    {
+      "tag": "source",
+      "count": 2,
+      "blocks": [
+        "A09#1",
+        "A09#2"
+      ]
+    },
+    {
+      "tag": "builtin-exec",
+      "count": 1,
+      "blocks": [
+        "Z03#10"
+      ]
+    },
+    {
+      "tag": "builtin-printf",
+      "count": 1,
+      "blocks": [
+        "A09#2"
+      ]
+    },
+    {
+      "tag": "conditional-test",
+      "count": 1,
+      "blocks": [
+        "A09#2"
+      ]
+    },
+    {
+      "tag": "control-for",
+      "count": 1,
+      "blocks": [
+        "Z01#1"
+      ]
+    },
+    {
+      "tag": "control-if",
+      "count": 1,
+      "blocks": [
+        "A09#2"
+      ]
+    },
+    {
+      "tag": "group-brace",
+      "count": 1,
+      "blocks": [
+        "Z01#1"
+      ]
+    },
+    {
+      "tag": "param-special",
+      "count": 1,
+      "blocks": [
+        "Z01#1"
+      ]
+    },
+    {
+      "tag": "positional-params",
+      "count": 1,
+      "blocks": [
+        "Z01#1"
+      ]
+    },
+    {
+      "tag": "quoting-unicode-escape",
+      "count": 1,
+      "blocks": [
+        "A09#2"
+      ]
+    }
+  ],
+  "exclusion_candidates": [
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 1,
+      "block_id": "W02#1",
+      "case_id": "W02jobs-01-job-notification-with-no-long-list-jobs",
+      "description": "job notification with no_long_list_jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: %prep loads the zsh/zpty module and every block spawns `zsh -fiV +Z` in a pseudo-terminal via `zpty_start`/`zpty_input`/`zpty_stop` to observe job notifications (`no_long_list_jobs`), which only exist for an interactive TTY shell.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        36,
+        41
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'setopt no_long_list_jobs'",
+        "  zpty_input ': &'",
+        "  zpty_input 'wait'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 2,
+      "block_id": "W02#2",
+      "case_id": "W02jobs-02-job-notification-with-long-list-jobs",
+      "description": "job notification with long_list_jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `long_list_jobs` job notifications, which require a TTY job table.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        45,
+        50
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'setopt long_list_jobs'",
+        "  zpty_input ': &'",
+        "  zpty_input 'wait'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 3,
+      "block_id": "W02#3",
+      "case_id": "W02jobs-03-running-job-with-no-hup-no-check-jobs",
+      "description": "running job with no_hup + no_check_jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal with a background `sleep 3` and checks exit-time SIGHUP job behaviour; requires a TTY and has timing-sensitive background-job termination.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        54,
+        58
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'setopt no_hup no_check_jobs'",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 4,
+      "block_id": "W02#4",
+      "case_id": "W02jobs-04-running-job-with-no-check-jobs",
+      "description": "running job with no_check_jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal with a background `sleep 3` and checks the TTY-only SIGHUP notification when the interactive shell exits.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        61,
+        65
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'setopt no_check_jobs'",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 5,
+      "block_id": "W02#5",
+      "case_id": "W02jobs-05-running-job-with-check-jobs-no-check-runni",
+      "description": "running job with check_jobs + no_check_running_jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and checks `check_jobs`/`no_check_running_jobs` exit warning and SIGHUP notification, which require interactive job control.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        69,
+        73
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'setopt check_jobs no_check_running_jobs'",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 6,
+      "block_id": "W02#6",
+      "case_id": "W02jobs-06-running-job-with-check-jobs-check-running",
+      "description": "running job with check_jobs + check_running_jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and checks the `running jobs` warning printed on interactive exit; tied to TTY job control and background `sleep 3` timing.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        77,
+        81
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'setopt check_jobs check_running_jobs'",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 7,
+      "block_id": "W02#7",
+      "case_id": "W02jobs-07-jobs-misc-with-multiple-running-jobs",
+      "description": "`jobs` (misc.) with multiple running jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal, starts three background `sleep` jobs and compares `jobs` output; job numbers, notification ordering and TTY job table are interactive-only and timing-sensitive.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        110,
+        114
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'sleep 5 & sleep 4 & sleep 3 &'",
+        "  zpty_input 'jobs'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 8,
+      "block_id": "W02#8",
+      "case_id": "W02jobs-08-jobs-l-and-jobs-p-with-running-job",
+      "description": "`jobs -l` and `jobs -p` with running job",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `jobs -l`/`jobs -p` output for a background `sleep 3` job, which requires interactive TTY job control.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        123,
+        128
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_input 'jobs -l'",
+        "  zpty_input 'jobs -p'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 9,
+      "block_id": "W02#9",
+      "case_id": "W02jobs-09-jobs-d-with-running-job",
+      "description": "`jobs -d` with running job",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `jobs -d` output, which includes interactive-only job-table state and TTY notification.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        134,
+        138
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_input 'jobs -d'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 10,
+      "block_id": "W02#10",
+      "case_id": "W02jobs-10-jobs-r-and-jobs-s-with-running-job",
+      "description": "`jobs -r` and `jobs -s` with running job",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `jobs -r`/`jobs -s` output for a background `sleep 3` job, requiring interactive TTY job control.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        144,
+        151
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_input 'jobs -r'",
+        "  zpty_input '(jobs -r)'",
+        "  zpty_input 'print -- -'",
+        "  zpty_input 'jobs -s'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "index": 11,
+      "block_id": "W02#11",
+      "case_id": "W02jobs-11-various-kill-signals-with-multiple-running",
+      "description": "various `kill` signals with multiple running jobs",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal, starts four background `sleep` jobs, sends kill signals by job number with a 0.1s sleep race and compares job notifications; interactive-only and timing-dependent.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        172,
+        186
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input 'sleep 10 & sleep 9 & sleep 8 & sleep 7 &'",
+        "  zpty_line 4",
+        "  zpty_input 'kill %4'",
+        "  # Dunno why we need this when checking input...",
+        "  sleep 0.1",
+        "  zpty_line",
+        "  zpty_input 'kill -HUP %3'",
+        "  zpty_line",
+        "  zpty_input 'kill -INT %2'",
+        "  zpty_line",
+        "  zpty_input 'kill -KILL %1'",
+        "  zpty_line",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W03",
+      "file_stem": "W03jobparameters",
+      "index": 1,
+      "block_id": "W03#1",
+      "case_id": "W03jobparameters-01-jobstate-for-running-job-in-main-shell-and",
+      "description": "$jobstate for running job in main shell and subshell",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and requires the zsh/parameter module (`$jobstates`) plus a background `sleep 3`; job state is only populated under interactive TTY job control.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        39,
+        46
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input \"MODULE_PATH=${(q)MODULE_PATH}\"",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_input 'print $jobstates'",
+        "  zpty_input '(print $jobstates)'",
+        "  zpty_input 'jobs -s'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W03",
+      "file_stem": "W03jobparameters",
+      "index": 2,
+      "block_id": "W03#2",
+      "case_id": "W03jobparameters-02-jobstate-shows-one-job-started-in-main-she",
+      "description": "$jobstate shows one job started in main shell or one started in subshell",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and requires the zsh/parameter module (`$jobstates`) to compare main-shell versus subshell background `sleep` job state; TTY-only and timing-sensitive.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        55,
+        61
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input \"MODULE_PATH=${(q)MODULE_PATH}\"",
+        "  zpty_input 'sleep 3 &'",
+        "  zpty_input '(print main; print $jobstates; sleep 2& print sub; print $jobstates)'",
+        "  zpty_input 'jobs -s'",
+        "  zpty_stop"
+      ]
+    },
+    {
+      "file": "W03",
+      "file_stem": "W03jobparameters",
+      "index": 3,
+      "block_id": "W03#3",
+      "case_id": "W03jobparameters-03-jobstate-shows-no-job-started-in-main-shel",
+      "description": "$jobstate shows no job started in main shell but one started in subshell",
+      "category": "interactive-pty",
+      "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and requires the zsh/parameter module (`$jobstates`) to compare subshell-only background `sleep` job state; TTY-only and timing-sensitive.",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "source_lines": [
+        70,
+        75
+      ],
+      "blocks": [
+        "  zpty_start",
+        "  zpty_input \"MODULE_PATH=${(q)MODULE_PATH}\"",
+        "  zpty_input '(print main; print $jobstates; sleep 2& print sub; print $jobstates)'",
+        "  zpty_input 'jobs -s'",
+        "  zpty_stop"
+      ]
+    }
+  ],
+  "setup_overrides": [
+    {
+      "file_stem": "Z03run-help",
+      "index": 3,
+      "block_id": "Z03#3",
+      "setup": "BUFFER_STACK='btrfs subvolume snapshot –r /btrfs/SV1 /btrfs/SV1-rosnap'"
+    },
+    {
+      "file_stem": "Z03run-help",
+      "index": 5,
+      "block_id": "Z03#5",
+      "setup": "BUFFER_STACK='ip addr add 192.168.50.5 dev eth1'"
+    },
+    {
+      "file_stem": "Z03run-help",
+      "index": 7,
+      "block_id": "Z03#7",
+      "setup": "BUFFER_STACK='ip -s -s link ls up'"
+    },
+    {
+      "file_stem": "Z03run-help",
+      "index": 9,
+      "block_id": "Z03#9",
+      "setup": "BUFFER_STACK='svn -vq'"
+    }
+  ],
+  "file_preludes": [],
+  "blocks": [
+    {
+      "file": "A09",
+      "file_stem": "A09zwc",
+      "file_title": "zwc",
+      "area": "zwc",
+      "index": 1,
+      "case_id": "A09zwc-01-unmodified-zwc-loads-and-runs",
+      "script": "A09zwc-01-unmodified-zwc-loads-and-runs.sh",
+      "sidecar": "A09zwc-01-unmodified-zwc-loads-and-runs.expected.json",
+      "description": "Unmodified .zwc loads and runs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 1,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "subshell",
+        "source",
+        "external-coreutils"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        20,
+        22
+      ]
+    },
+    {
+      "file": "A09",
+      "file_stem": "A09zwc",
+      "file_title": "zwc",
+      "area": "zwc",
+      "index": 2,
+      "case_id": "A09zwc-02-workers-54571-malformed-zwc-with-implausib",
+      "script": "A09zwc-02-workers-54571-malformed-zwc-with-implausib.sh",
+      "sidecar": "A09zwc-02-workers-54571-malformed-zwc-with-implausib.expected.json",
+      "description": "workers/54571: Malformed .zwc with implausible npats does not crash the shell",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 1,
+      "ztst_stderr_lines": 1,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "quoting-unicode-escape",
+        "pipe",
+        "subshell",
+        "control-if",
+        "conditional-test",
+        "param-expansion",
+        "source",
+        "builtin-printf",
+        "external-coreutils"
+      ],
+      "mechanisms": [
+        "locale-bytes"
+      ],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        29,
+        37
+      ]
+    },
+    {
+      "file": "Z01",
+      "file_stem": "Z01is-at-least",
+      "file_title": "is-at-least",
+      "area": "is-at-least",
+      "index": 1,
+      "case_id": "Z01is-at-least-01-is-at-least-smoke-test",
+      "script": "Z01is-at-least-01-is-at-least-smoke-test.sh",
+      "sidecar": "Z01is-at-least-01-is-at-least-smoke-test.expected.json",
+      "description": "is-at-least smoke test",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 0,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "pipe",
+        "group-brace",
+        "control-for",
+        "arith",
+        "array",
+        "param-expansion",
+        "param-special",
+        "builtin-echo",
+        "positional-params"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        6,
+        17
+      ]
+    },
+    {
+      "file": "Z01",
+      "file_stem": "Z01is-at-least",
+      "file_title": "is-at-least",
+      "area": "is-at-least",
+      "index": 2,
+      "case_id": "Z01is-at-least-02-regression-test-two-trailing-zeroes-are-fi",
+      "script": "Z01is-at-least-02-regression-test-two-trailing-zeroes-are-fi.sh",
+      "sidecar": "Z01is-at-least-02-regression-test-two-trailing-zeroes-are-fi.expected.json",
+      "description": "regression test: Two trailing zeroes are filled in",
+      "ztst_status": "1",
+      "ztst_flags": "f",
+      "ztst_stdout_lines": 0,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "f-xfail",
+        "status_ok": false,
+        "stdout": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        19,
+        20
+      ]
+    },
+    {
+      "file": "Z01",
+      "file_stem": "Z01is-at-least",
+      "file_title": "is-at-least",
+      "area": "is-at-least",
+      "index": 3,
+      "case_id": "Z01is-at-least-03-regression-test-two-trailing-zeroes-are-fi",
+      "script": "Z01is-at-least-03-regression-test-two-trailing-zeroes-are-fi.sh",
+      "sidecar": "Z01is-at-least-03-regression-test-two-trailing-zeroes-are-fi.expected.json",
+      "description": "regression test: Two trailing zeroes are filled in",
+      "ztst_status": "1",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 0,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        23,
+        24
+      ]
+    },
+    {
+      "file": "Z02",
+      "file_stem": "Z02zmathfunc",
+      "file_title": "zmathfunc",
+      "area": "zmathfunc",
+      "index": 1,
+      "case_id": "Z02zmathfunc-01-basic-functionality-test",
+      "script": "Z02zmathfunc-01-basic-functionality-test.sh",
+      "sidecar": "Z02zmathfunc-01-basic-functionality-test.expected.json",
+      "description": "basic functionality test",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 3,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "function-def",
+        "arith",
+        "cmd-subst",
+        "builtin-echo"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        6,
+        9
+      ]
+    },
+    {
+      "file": "Z02",
+      "file_stem": "Z02zmathfunc",
+      "file_title": "zmathfunc",
+      "area": "zmathfunc",
+      "index": 2,
+      "case_id": "Z02zmathfunc-02-regression-test-for-err-exit",
+      "script": "Z02zmathfunc-02-regression-test-for-err-exit.sh",
+      "sidecar": "Z02zmathfunc-02-regression-test-for-err-exit.expected.json",
+      "description": "regression test for ERR_EXIT",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 3,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "subshell",
+        "arith",
+        "cmd-subst",
+        "builtin-echo",
+        "builtin-set-unset"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        15,
+        18
+      ]
+    },
+    {
+      "file": "Z02",
+      "file_stem": "Z02zmathfunc",
+      "file_title": "zmathfunc",
+      "area": "zmathfunc",
+      "index": 3,
+      "case_id": "Z02zmathfunc-03-min-and-max-with-three-arguments",
+      "script": "Z02zmathfunc-03-min-and-max-with-three-arguments.sh",
+      "sidecar": "Z02zmathfunc-03-min-and-max-with-three-arguments.expected.json",
+      "description": "min() and max() with three arguments",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 6,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "arith",
+        "cmd-subst",
+        "builtin-echo"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        23,
+        30
+      ]
+    },
+    {
+      "file": "Z02",
+      "file_stem": "Z02zmathfunc",
+      "file_title": "zmathfunc",
+      "area": "zmathfunc",
+      "index": 4,
+      "case_id": "Z02zmathfunc-04-error-test-for-min",
+      "script": "Z02zmathfunc-04-error-test-for-min.sh",
+      "sidecar": "Z02zmathfunc-04-error-test-for-min.expected.json",
+      "description": "error test for min()",
+      "ztst_status": "1",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 0,
+      "ztst_stderr_lines": 1,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "function-def",
+        "arith",
+        "cmd-subst",
+        "builtin-echo"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        38,
+        39
+      ]
+    },
+    {
+      "file": "Z02",
+      "file_stem": "Z02zmathfunc",
+      "file_title": "zmathfunc",
+      "area": "zmathfunc",
+      "index": 5,
+      "case_id": "Z02zmathfunc-05-error-test-for-max",
+      "script": "Z02zmathfunc-05-error-test-for-max.sh",
+      "sidecar": "Z02zmathfunc-05-error-test-for-max.expected.json",
+      "description": "error test for max()",
+      "ztst_status": "1",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 0,
+      "ztst_stderr_lines": 1,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "function-def",
+        "arith",
+        "cmd-subst",
+        "builtin-echo"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        42,
+        43
+      ]
+    },
+    {
+      "file": "Z02",
+      "file_stem": "Z02zmathfunc",
+      "file_title": "zmathfunc",
+      "area": "zmathfunc",
+      "index": 6,
+      "case_id": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case",
+      "script": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case.sh",
+      "sidecar": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case.expected.json",
+      "description": "check errors from an unsupported use-case (workers/48156)",
+      "ztst_status": "2",
+      "ztst_flags": "d",
+      "ztst_stdout_lines": 0,
+      "ztst_stderr_lines": 1,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": true,
+      "features": [
+        "quoting-double"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "pattern-match",
+        "status_ok": true,
+        "stdout": {
+          "mode": "skipped-d-flag",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "pattern",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        46,
+        47
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 1,
+      "case_id": "Z03run-help-01-btrfs-with-option-flag-no-subcmd",
+      "script": "Z03run-help-01-btrfs-with-option-flag-no-subcmd.sh",
+      "sidecar": "Z03run-help-01-btrfs-with-option-flag-no-subcmd.expected.json",
+      "description": "btrfs with option flag, no subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        32,
+        34
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 2,
+      "case_id": "Z03run-help-02-btrfs-with-subcmd",
+      "script": "Z03run-help-02-btrfs-with-subcmd.sh",
+      "sidecar": "Z03run-help-02-btrfs-with-subcmd.expected.json",
+      "description": "btrfs with subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        38,
+        40
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 3,
+      "case_id": "Z03run-help-03-sudo-btrfs-with-subcmd",
+      "script": "Z03run-help-03-sudo-btrfs-with-subcmd.sh",
+      "sidecar": "Z03run-help-03-sudo-btrfs-with-subcmd.expected.json",
+      "description": "sudo btrfs with subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "param-expansion"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": true,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": true
+      },
+      "source_lines": [
+        44,
+        46
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 4,
+      "case_id": "Z03run-help-04-ip-with-subcmd",
+      "script": "Z03run-help-04-ip-with-subcmd.sh",
+      "sidecar": "Z03run-help-04-ip-with-subcmd.expected.json",
+      "description": "ip with subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        50,
+        52
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 5,
+      "case_id": "Z03run-help-05-ip-with-subcmd-but-no-subcmd-manuals",
+      "script": "Z03run-help-05-ip-with-subcmd-but-no-subcmd-manuals.sh",
+      "sidecar": "Z03run-help-05-ip-with-subcmd-but-no-subcmd-manuals.expected.json",
+      "description": "ip with subcmd, but no subcmd manuals",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "builtin-set-unset"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": true,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": true
+      },
+      "source_lines": [
+        56,
+        59
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 6,
+      "case_id": "Z03run-help-06-ip-with-options-and-subcmd",
+      "script": "Z03run-help-06-ip-with-options-and-subcmd.sh",
+      "sidecar": "Z03run-help-06-ip-with-options-and-subcmd.expected.json",
+      "description": "ip with options and subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "external-coreutils"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        63,
+        65
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 7,
+      "case_id": "Z03run-help-07-sudo-ip-with-options-and-subcmd",
+      "script": "Z03run-help-07-sudo-ip-with-options-and-subcmd.sh",
+      "sidecar": "Z03run-help-07-sudo-ip-with-options-and-subcmd.expected.json",
+      "description": "sudo ip with options and subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "param-expansion"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": true,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": true
+      },
+      "source_lines": [
+        69,
+        71
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 8,
+      "case_id": "Z03run-help-08-svn-with-options",
+      "script": "Z03run-help-08-svn-with-options.sh",
+      "sidecar": "Z03run-help-08-svn-with-options.expected.json",
+      "description": "svn with options",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        75,
+        77
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 9,
+      "case_id": "Z03run-help-09-svn-with-options-and-subcmd",
+      "script": "Z03run-help-09-svn-with-options-and-subcmd.sh",
+      "sidecar": "Z03run-help-09-svn-with-options-and-subcmd.expected.json",
+      "description": "svn with options and subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "quoting-single",
+        "array"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": true,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": true
+      },
+      "source_lines": [
+        81,
+        83
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 10,
+      "case_id": "Z03run-help-10-git-with-option",
+      "script": "Z03run-help-10-git-with-option.sh",
+      "sidecar": "Z03run-help-10-git-with-option.expected.json",
+      "description": "git with option",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "builtin-exec"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        87,
+        89
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 11,
+      "case_id": "Z03run-help-11-git-with-option-file-subcmd",
+      "script": "Z03run-help-11-git-with-option-file-subcmd.sh",
+      "sidecar": "Z03run-help-11-git-with-option-file-subcmd.expected.json",
+      "description": "git with option, file & subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "param-expansion"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        93,
+        95
+      ]
+    },
+    {
+      "file": "Z03",
+      "file_stem": "Z03run-help",
+      "file_title": "run-help",
+      "area": "run-help",
+      "index": 12,
+      "case_id": "Z03run-help-12-git-with-option-assignment-subcmd",
+      "script": "Z03run-help-12-git-with-option-assignment-subcmd.sh",
+      "sidecar": "Z03run-help-12-git-with-option-assignment-subcmd.expected.json",
+      "description": "git with option, assignment & subcmd",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": false,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": false,
+      "exclusion": null,
+      "oracle_sidecar": true,
+      "validation_status": "pass",
+      "validation_fields": [],
+      "fidelity": {
+        "label": "exact",
+        "status_ok": true,
+        "stdout": {
+          "mode": "literal",
+          "ok": true,
+          "detail": ""
+        },
+        "stderr": {
+          "mode": "literal-empty",
+          "ok": true,
+          "detail": ""
+        },
+        "setup_override": false
+      },
+      "source_lines": [
+        99,
+        101
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 1,
+      "case_id": "W02jobs-01-job-notification-with-no-long-list-jobs",
+      "script": "W02jobs-01-job-notification-with-no-long-list-jobs.sh",
+      "sidecar": "W02jobs-01-job-notification-with-no-long-list-jobs.expected.json",
+      "description": "job notification with no_long_list_jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "option-set"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: %prep loads the zsh/zpty module and every block spawns `zsh -fiV +Z` in a pseudo-terminal via `zpty_start`/`zpty_input`/`zpty_stop` to observe job notifications (`no_long_list_jobs`), which only exist for an interactive TTY shell."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        36,
+        41
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 2,
+      "case_id": "W02jobs-02-job-notification-with-long-list-jobs",
+      "script": "W02jobs-02-job-notification-with-long-list-jobs.sh",
+      "sidecar": "W02jobs-02-job-notification-with-long-list-jobs.expected.json",
+      "description": "job notification with long_list_jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "option-set"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `long_list_jobs` job notifications, which require a TTY job table."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        45,
+        50
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 3,
+      "case_id": "W02jobs-03-running-job-with-no-hup-no-check-jobs",
+      "script": "W02jobs-03-running-job-with-no-hup-no-check-jobs.sh",
+      "sidecar": "W02jobs-03-running-job-with-no-hup-no-check-jobs.expected.json",
+      "description": "running job with no_hup + no_check_jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 1,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "option-set"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal with a background `sleep 3` and checks exit-time SIGHUP job behaviour; requires a TTY and has timing-sensitive background-job termination."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        54,
+        58
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 4,
+      "case_id": "W02jobs-04-running-job-with-no-check-jobs",
+      "script": "W02jobs-04-running-job-with-no-check-jobs.sh",
+      "sidecar": "W02jobs-04-running-job-with-no-check-jobs.expected.json",
+      "description": "running job with no_check_jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "option-set"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal with a background `sleep 3` and checks the TTY-only SIGHUP notification when the interactive shell exits."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        61,
+        65
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 5,
+      "case_id": "W02jobs-05-running-job-with-check-jobs-no-check-runni",
+      "script": "W02jobs-05-running-job-with-check-jobs-no-check-runni.sh",
+      "sidecar": "W02jobs-05-running-job-with-check-jobs-no-check-runni.expected.json",
+      "description": "running job with check_jobs + no_check_running_jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 2,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "option-set"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and checks `check_jobs`/`no_check_running_jobs` exit warning and SIGHUP notification, which require interactive job control."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        69,
+        73
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 6,
+      "case_id": "W02jobs-06-running-job-with-check-jobs-check-running",
+      "script": "W02jobs-06-running-job-with-check-jobs-check-running.sh",
+      "sidecar": "W02jobs-06-running-job-with-check-jobs-check-running.expected.json",
+      "description": "running job with check_jobs + check_running_jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 3,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "option-set"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and checks the `running jobs` warning printed on interactive exit; tied to TTY job control and background `sleep 3` timing."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        77,
+        81
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 7,
+      "case_id": "W02jobs-07-jobs-misc-with-multiple-running-jobs",
+      "script": "W02jobs-07-jobs-misc-with-multiple-running-jobs.sh",
+      "sidecar": "W02jobs-07-jobs-misc-with-multiple-running-jobs.expected.json",
+      "description": "`jobs` (misc.) with multiple running jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 7,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal, starts three background `sleep` jobs and compares `jobs` output; job numbers, notification ordering and TTY job table are interactive-only and timing-sensitive."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        110,
+        114
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 8,
+      "case_id": "W02jobs-08-jobs-l-and-jobs-p-with-running-job",
+      "script": "W02jobs-08-jobs-l-and-jobs-p-with-running-job.sh",
+      "sidecar": "W02jobs-08-jobs-l-and-jobs-p-with-running-job.expected.json",
+      "description": "`jobs -l` and `jobs -p` with running job",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 4,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `jobs -l`/`jobs -p` output for a background `sleep 3` job, which requires interactive TTY job control."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        123,
+        128
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 9,
+      "case_id": "W02jobs-09-jobs-d-with-running-job",
+      "script": "W02jobs-09-jobs-d-with-running-job.sh",
+      "sidecar": "W02jobs-09-jobs-d-with-running-job.expected.json",
+      "description": "`jobs -d` with running job",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 4,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `jobs -d` output, which includes interactive-only job-table state and TTY notification."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        134,
+        138
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 10,
+      "case_id": "W02jobs-10-jobs-r-and-jobs-s-with-running-job",
+      "script": "W02jobs-10-jobs-r-and-jobs-s-with-running-job.sh",
+      "sidecar": "W02jobs-10-jobs-r-and-jobs-s-with-running-job.expected.json",
+      "description": "`jobs -r` and `jobs -s` with running job",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 5,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single",
+        "builtin-print"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and compares `jobs -r`/`jobs -s` output for a background `sleep 3` job, requiring interactive TTY job control."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        144,
+        151
+      ]
+    },
+    {
+      "file": "W02",
+      "file_stem": "W02jobs",
+      "file_title": "jobs",
+      "area": "jobs",
+      "index": 11,
+      "case_id": "W02jobs-11-various-kill-signals-with-multiple-running",
+      "script": "W02jobs-11-various-kill-signals-with-multiple-running.sh",
+      "sidecar": "W02jobs-11-various-kill-signals-with-multiple-running.expected.json",
+      "description": "various `kill` signals with multiple running jobs",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 8,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-single"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal, starts four background `sleep` jobs, sends kill signals by job number with a 0.1s sleep race and compares job notifications; interactive-only and timing-dependent."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        172,
+        186
+      ]
+    },
+    {
+      "file": "W03",
+      "file_stem": "W03jobparameters",
+      "file_title": "jobparameters",
+      "area": "jobparameters",
+      "index": 1,
+      "case_id": "W03jobparameters-01-jobstate-for-running-job-in-main-shell-and",
+      "script": "W03jobparameters-01-jobstate-for-running-job-in-main-shell-and.sh",
+      "sidecar": "W03jobparameters-01-jobstate-for-running-job-in-main-shell-and.expected.json",
+      "description": "$jobstate for running job in main shell and subshell",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 4,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "quoting-single",
+        "param-expansion",
+        "builtin-print"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and requires the zsh/parameter module (`$jobstates`) plus a background `sleep 3`; job state is only populated under interactive TTY job control."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        39,
+        46
+      ]
+    },
+    {
+      "file": "W03",
+      "file_stem": "W03jobparameters",
+      "file_title": "jobparameters",
+      "area": "jobparameters",
+      "index": 2,
+      "case_id": "W03jobparameters-02-jobstate-shows-one-job-started-in-main-she",
+      "script": "W03jobparameters-02-jobstate-shows-one-job-started-in-main-she.sh",
+      "sidecar": "W03jobparameters-02-jobstate-shows-one-job-started-in-main-she.expected.json",
+      "description": "$jobstate shows one job started in main shell or one started in subshell",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 6,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "quoting-single",
+        "param-expansion",
+        "builtin-print"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and requires the zsh/parameter module (`$jobstates`) to compare main-shell versus subshell background `sleep` job state; TTY-only and timing-sensitive."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        55,
+        61
+      ]
+    },
+    {
+      "file": "W03",
+      "file_stem": "W03jobparameters",
+      "file_title": "jobparameters",
+      "area": "jobparameters",
+      "index": 3,
+      "case_id": "W03jobparameters-03-jobstate-shows-no-job-started-in-main-shel",
+      "script": "W03jobparameters-03-jobstate-shows-no-job-started-in-main-shel.sh",
+      "sidecar": "W03jobparameters-03-jobstate-shows-no-job-started-in-main-shel.expected.json",
+      "description": "$jobstate shows no job started in main shell but one started in subshell",
+      "ztst_status": "0",
+      "ztst_flags": "",
+      "ztst_stdout_lines": 3,
+      "ztst_stderr_lines": 0,
+      "ztst_stdin_lines": 0,
+      "stdout_pattern": true,
+      "stderr_pattern": false,
+      "features": [
+        "quoting-double",
+        "quoting-single",
+        "param-expansion",
+        "builtin-print"
+      ],
+      "mechanisms": [],
+      "interactive": false,
+      "module_dependent": false,
+      "child_shell": false,
+      "setup_override": false,
+      "excluded": true,
+      "exclusion": {
+        "category": "interactive-pty",
+        "reason": "Interactive job-control test: uses zsh/zpty to spawn an interactive `zsh -fiV +Z` in a pseudo-terminal and requires the zsh/parameter module (`$jobstates`) to compare subshell-only background `sleep` job state; TTY-only and timing-sensitive."
+      },
+      "oracle_sidecar": false,
+      "validation_status": "excluded",
+      "validation_fields": [],
+      "fidelity": null,
+      "source_lines": [
+        70,
+        75
+      ]
+    }
+  ],
+  "parse_warnings": []
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A09zwc-01-unmodified-zwc-loads-and-runs",
+  "script": "A09zwc-01-unmodified-zwc-loads-and-runs.sh",
+  "source": {
+    "file": "A09zwc.ztst",
+    "block": 1,
+    "status_line": 22,
+    "code_start_line": 20
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Unmodified .zwc loads and runs",
+    "stdout": [
+      "victim ran"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "victim ran\n",
+    "stderr": "",
+    "stdout_b64": "dmljdGltIHJhbgo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A09zwc-02-workers-54571-malformed-zwc-with-implausib",
+  "script": "A09zwc-02-workers-54571-malformed-zwc-with-implausib.sh",
+  "source": {
+    "file": "A09zwc.ztst",
+    "block": 2,
+    "status_line": 37,
+    "code_start_line": 29
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "workers/54571: Malformed .zwc with implausible npats does not crash the shell",
+    "stdout": [
+      "victim ran"
+    ],
+    "stderr": [
+      "(eval):8: zwc.tmp/victim.zwc: invalid description: victim"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "victim ran\n",
+    "stderr": "(eval):8: zwc.tmp/victim.zwc: invalid description: victim\n",
+    "stdout_b64": "dmljdGltIHJhbgo=",
+    "stderr_b64": "KGV2YWwpOjg6IHp3Yy50bXAvdmljdGltLnp3YzogaW52YWxpZCBkZXNjcmlwdGlvbjogdmljdGltCg=="
+  }
+}

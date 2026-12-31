@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Z02zmathfunc-01-basic-functionality-test",
+  "script": "Z02zmathfunc-01-basic-functionality-test.sh",
+  "source": {
+    "file": "Z02zmathfunc.ztst",
+    "block": 1,
+    "status_line": 9,
+    "code_start_line": 6
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "basic functionality test",
+    "stdout": [
+      "42 43 85",
+      "42 42 42",
+      "0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "42 43 85\n42 42 42\n0\n",
+    "stderr": "",
+    "stdout_b64": "NDIgNDMgODUKNDIgNDIgNDIKMAo=",
+    "stderr_b64": ""
+  }
+}

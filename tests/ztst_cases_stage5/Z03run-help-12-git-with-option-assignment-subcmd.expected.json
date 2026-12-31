@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Z03run-help-12-git-with-option-assignment-subcmd",
+  "script": "Z03run-help-12-git-with-option-assignment-subcmd.sh",
+  "source": {
+    "file": "Z03run-help.ztst",
+    "block": 12,
+    "status_line": 101,
+    "code_start_line": 99
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "git with option, assignment & subcmd",
+    "stdout": [
+      "git is WHENCE:{git}",
+      "GIT:{'help' 'clone'}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "git is WHENCE:{git}\nGIT:{'help' 'clone'}\n",
+    "stderr": "",
+    "stdout_b64": "Z2l0IGlzIFdIRU5DRTp7Z2l0fQpHSVQ6eydoZWxwJyAnY2xvbmUnfQo=",
+    "stderr_b64": ""
+  }
+}

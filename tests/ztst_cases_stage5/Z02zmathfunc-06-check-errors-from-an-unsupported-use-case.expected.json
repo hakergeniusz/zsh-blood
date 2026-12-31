@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case",
+  "script": "Z02zmathfunc-06-check-errors-from-an-unsupported-use-case.sh",
+  "source": {
+    "file": "Z02zmathfunc.ztst",
+    "block": 6,
+    "status_line": 47,
+    "code_start_line": 46
+  },
+  "ztst": {
+    "status": "2",
+    "flags": "d",
+    "description": "check errors from an unsupported use-case (workers/48156)",
+    "stdout": [],
+    "stderr": [
+      "?*"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": true
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 2,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "zsh_math_func_min:6: bad math expression: operator expected at `bar'\n",
+    "stdout_b64": "",
+    "stderr_b64": "enNoX21hdGhfZnVuY19taW46NjogYmFkIG1hdGggZXhwcmVzc2lvbjogb3BlcmF0b3IgZXhwZWN0ZWQgYXQgYGJhcicK"
+  }
+}

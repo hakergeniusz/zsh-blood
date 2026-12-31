@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Z03run-help-04-ip-with-subcmd",
+  "script": "Z03run-help-04-ip-with-subcmd.sh",
+  "source": {
+    "file": "Z03run-help.ztst",
+    "block": 4,
+    "status_line": 52,
+    "code_start_line": 50
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ip with subcmd",
+    "stdout": [
+      "ip is WHENCE:{ip}",
+      "MAN:{'ip-address'}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ip is WHENCE:{ip}\nMAN:{'ip-address'}\n",
+    "stderr": "",
+    "stdout_b64": "aXAgaXMgV0hFTkNFOntpcH0KTUFOOnsnaXAtYWRkcmVzcyd9Cg==",
+    "stderr_b64": ""
+  }
+}

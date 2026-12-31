@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Z03run-help-08-svn-with-options",
+  "script": "Z03run-help-08-svn-with-options.sh",
+  "source": {
+    "file": "Z03run-help.ztst",
+    "block": 8,
+    "status_line": 77,
+    "code_start_line": 75
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "svn with options",
+    "stdout": [
+      "svn is WHENCE:{svn}",
+      "SVN:{'help'}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "svn is WHENCE:{svn}\nSVN:{'help'}\n",
+    "stderr": "",
+    "stdout_b64": "c3ZuIGlzIFdIRU5DRTp7c3ZufQpTVk46eydoZWxwJ30K",
+    "stderr_b64": ""
+  }
+}
