@@ -2489,6 +2489,10 @@ fn ifs_contains(ifs: str, b: u8) -> bool {
     }
 }
 
+fn ifs_is_ws(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
 fn split_ifs_basic(env: core.Env, value: str) -> Vec<str> {
     let ifs = match env.get_scalar("IFS") {
         .Some(v) => v,
@@ -2497,37 +2501,41 @@ fn split_ifs_basic(env: core.Env, value: str) -> Vec<str> {
     if ifs.len() == 0 { return [value.clone()] }
     let out: Vec<str> = []
     let buf = std.bytes.Bytes.new()
+    let n = value.len()
     let i: u64 = 0
-    let in_word = false
-    let pending_nonws = false
-    loop {
-        if i >= value.len() { break }
-        let b = value.byte(i)
-        if ifs_contains(ifs.clone(), b) {
-            let ws = b == 32 || b == 9 || b == 10
-            if ws {
-                if in_word {
-                    out.push(bytes_to_str(buf))
-                    buf.clear()
-                    in_word = false
-                }
-            } else {
-                out.push(bytes_to_str(buf))
-                buf.clear()
-                in_word = false
-                pending_nonws = true
-            }
-        } else {
-            in_word = true
-            buf.push_byte(b)
-            pending_nonws = false
-        }
+    // Skip leading IFS whitespace.
+    while i < n && ifs_contains(ifs.clone(), value.byte(i)) && ifs_is_ws(value.byte(i)) {
         i += 1
     }
-    if in_word {
+    let ended_nonws = false
+    while i < n {
+        let b = value.byte(i)
+        if ifs_contains(ifs.clone(), b) && ifs_is_ws(b) {
+            out.push(bytes_to_str(buf.clone()))
+            buf.clear()
+            while i < n && ifs_contains(ifs.clone(), value.byte(i)) && ifs_is_ws(value.byte(i)) {
+                i += 1
+            }
+            ended_nonws = false
+            continue
+        }
+        if ifs_contains(ifs.clone(), b) {
+            out.push(bytes_to_str(buf.clone()))
+            buf.clear()
+            i += 1
+            ended_nonws = true
+            // Skip IFS whitespace immediately following a non-whitespace delimiter.
+            while i < n && ifs_contains(ifs.clone(), value.byte(i)) && ifs_is_ws(value.byte(i)) {
+                i += 1
+            }
+            continue
+        }
+        buf.push_byte(b)
+        ended_nonws = false
+        i += 1
+    }
+    if buf.len() > 0 || ended_nonws {
         out.push(bytes_to_str(buf))
-    } else if pending_nonws {
-        out.push("".clone())
     }
     out
 }
@@ -2781,6 +2789,7 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                             let keep_split_empty = !pr.quoted && sh_word_split_enabled(env) &&
                                 !body.starts_with("(") && !body.starts_with("=") && !body.starts_with("^")
                             let pv: Vec<str> = Vec.new<str>()
+                            let shws = sh_word_split_enabled(env)
                             for item in pr.values {
                                 if pr.quoted || item.len() > 0 || keep_split_empty { pv.push(item.clone()) }
                             }

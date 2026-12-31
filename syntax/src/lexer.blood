@@ -16,6 +16,7 @@ struct Lexer {
     heredocs: Vec<HeredocPending>
     rc_quotes: bool
     in_arith: bool
+    shglob: bool
 }
 
 fn Lexer.new(move src: str) -> Lexer {
@@ -23,8 +24,12 @@ fn Lexer.new(move src: str) -> Lexer {
 }
 
 fn Lexer.new_opts(move src: str, rc_quotes: bool) -> Lexer {
+    Lenew_opts2(move src, rc_quotes, false)
+}
+
+fn Lenew_opts2(move src: str, rc_quotes: bool, shglob: bool) -> Lexer {
     let len = src.len()
-    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false }
+    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false, shglob: shglob }
 }
 
 fn Lexer.at_end(l: Lexer) -> bool {
@@ -823,12 +828,21 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
     let _ = l.bump()
     if l.at_end() { return out }
     let n = l.peek()
-    if n == 35 && (is_name_start(l.peek_at(1)) || (l.peek_at(1) >= 48 && l.peek_at(1) <= 57)) {
-        // zsh `$#name` is the length of `name` (same as `${#name}`).
+    let nx = l.peek_at(1)
+    let nx_special = nx == 63 || nx == 35 || nx == 64 || nx == 42 || nx == 33 || nx == 36 || nx == 45
+    if n == 35 && (is_name_start(nx) || (nx >= 48 && nx <= 57) || nx_special) {
+        // zsh `$#name` is the length of `name` (same as `${#name}`),
+        // and `$#@`/`$#*` etc are lengths of the special parameter.
         out.push("{")
         out.push("#")
         let _ = l.bump()
-        while !l.at_end() && is_name_cont(l.peek()) {
+        if is_name_start(l.peek()) || (l.peek() >= 48 && l.peek() <= 57) {
+            while !l.at_end() && is_name_cont(l.peek()) {
+                let chunk = l.char_chunk()
+                out.push(chunk)
+                let _ = l.bump()
+            }
+        } else if !l.at_end() {
             let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
@@ -870,15 +884,21 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
 fn compact_paren_end(l: Lexer) -> Option<u64> {
     let j = l.i + 1
     let depth: u64 = 1
+    let quote: u8 = 0
     while j < l.len {
         let b = l.src.byte(j)
+        if b == 92 && j + 1 < l.len { j += 2; continue }
+        if quote != 0 {
+            if b == quote { quote = 0 }
+            j += 1
+            continue
+        }
+        if b == 39 || b == 34 { quote = b; j += 1; continue }
         if b == 40 {
             depth = depth + 1
         } else if b == 41 {
             depth = depth - 1
             if depth == 0 { return .Some(j) }
-        } else if is_space(b) || is_newline(b) {
-            return .None
         }
         j = j + 1
     }
@@ -899,6 +919,26 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
         }
         let b = l.peek()
         if is_word_break(b) {
+            // zsh numeric glob range such as `<->` attached to a word.
+            if b == 60 && out.len() > 0 {
+                let j = l.i + 1
+                let ok = true
+                let found = false
+                while j < l.len {
+                    let cj = l.src.byte(j)
+                    if cj == 62 { found = true; break }
+                    if !((cj >= 48 && cj <= 57) || cj == 45) { ok = false; break }
+                    j += 1
+                }
+                if ok && found {
+                    let chunk = l.src[l.i..j + 1]
+                    out.push(chunk)
+                    while l.i <= j { let _ = l.bump() }
+                    saw_any = true
+                    all_digits = false
+                    continue
+                }
+            }
             // =(...) is output process substitution
             if b == 40 && out == "=" {
                 saw_any = true
@@ -920,26 +960,26 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
             // An assignment name immediately followed by `(` begins an array
             // literal (`a=(...)`, `a+=(...)`); leave the paren to the parser.
             if b == 40 && out.len() > 0 && out.byte(out.len() - 1) == 61 {
-                break
+                // Only break when the prefix looks like a bare NAME= / NAME+=;
+                // mid-word forms such as `x,=(...)` stay a single word.
+                let eqp = out.len() - 1
+                let pfx = if eqp > 0 && out.byte(eqp - 1) == 43 { out[0..eqp - 1].clone() } else { out[0..eqp].clone() }
+                let ok_name = pfx.len() > 0 && !pfx.contains(",") && !pfx.contains("=")
+                if ok_name { break }
             }
             // zsh glob qualifiers such as *(N) are attached to the word.
             // Empty () is left as operators so function definitions parse.
-            if b == 40 && l.peek_at(1) != 41 {
-                // Array assignments `name=( ... )` / `name+=( ... )` keep the
-                // `(` as an operator even without spaces inside the parens.
-                let ends_assign = out.len() > 0 && out.byte(out.len() - 1) == 61
-                if !ends_assign {
-                    let maybe_end = compact_paren_end(l)
-                    if maybe_end is .Some(end) {
-                        let chunk = l.src[l.i..end + 1]
-                        out.push(chunk)
-                        while l.i <= end {
-                            let _ = l.bump()
-                        }
-                        saw_any = true
-                        all_digits = false
-                        continue
+            if b == 40 && l.peek_at(1) != 41 && !l.shglob {
+                let maybe_end = compact_paren_end(l)
+                if maybe_end is .Some(end) {
+                    let chunk = l.src[l.i..end + 1]
+                    out.push(chunk)
+                    while l.i <= end {
+                        let _ = l.bump()
                     }
+                    saw_any = true
+                    all_digits = false
+                    continue
                 }
             }
             break
@@ -1275,10 +1315,17 @@ fn is_assignment_word(s: str) -> bool {
             // array subscript assignment like a[0]=x or a[\]]=x
             let j = i + 1
             let depth: u64 = 1
+            let quote: u8 = 0
             loop {
                 if j >= n { return false }
                 let cj = s.byte(j)
                 if cj == 92 && j + 1 < n { j = j + 2; continue }
+                if quote != 0 {
+                    if cj == quote { quote = 0 }
+                    j += 1
+                    continue
+                }
+                if cj == 39 || cj == 34 { quote = cj; j += 1; continue }
                 if cj == 91 { depth += 1 }
                 else if cj == 93 {
                     depth -= 1
@@ -1350,7 +1397,11 @@ pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
 
 /// Lex `src` with a parse-time option snapshot (currently RC_QUOTES).
 pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.ParseError } {
-    let l = Lexer.new_opts(src.clone(), rc_quotes)
+    lex_opts_full(src, rc_quotes, false)?
+}
+
+pub fn lex_opts_full(src: str, rc_quotes: bool, shglob: bool) -> Vec<core.Token> fails { core.ParseError } {
+    let l = Lenew_opts2(src.clone(), rc_quotes, shglob)
     let out: Vec<core.Token> = []
     let arith_depth: u64 = 0
     let cond_depth: u64 = 0

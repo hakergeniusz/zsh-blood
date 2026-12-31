@@ -28,6 +28,105 @@ pub fn is_builtin(name: str) -> bool {
         name == "sysopen" || name == "sysseek" || name == "zsystem"
 }
 
+fn zshb_dis_get(mut env: core.Env) -> Vec<str> {
+    match env.vars.lookup("__zshb_disabled_patterns".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+}
+
+fn zshb_dis_rank(t: str) -> u64 {
+    if t == "(" { return 1 }
+    if t == "*" { return 2 }
+    if t == "[" { return 3 }
+    if t == "^" { return 4 }
+    if t == "@(" { return 5 }
+    50
+}
+
+fn zshb_dis_sort(vals: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let n = vals.len()
+    let i: u64 = 0
+    while i < n {
+        let cur = vals.get_cloned(i) ?? ""
+        let res: Vec<str> = Vec.new<str>()
+        let placed = false
+        let k: u64 = 0
+        while k < out.len() {
+            let old = out.get_cloned(k) ?? ""
+            let rc = zshb_dis_rank(cur.clone())
+            let ro = zshb_dis_rank(old.clone())
+            if !placed && (rc < ro || (rc == ro && cur < old)) {
+                res.push(cur.clone())
+                placed = true
+            }
+            res.push(old.clone())
+            k += 1
+        }
+        if !placed { res.push(cur.clone()) }
+        out = res
+        i += 1
+    }
+    out
+}
+
+fn zshb_builtin_disable(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Process } {
+    let has_p = false
+    let pats: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" { break }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let mut_j: u64 = 1
+            while mut_j < a.len() {
+                if a.byte(mut_j) == 112 { has_p = true }
+                mut_j += 1
+            }
+            i += 1
+            continue
+        }
+        if has_p { pats.push(a.clone()) }
+        i += 1
+    }
+    if !has_p { return er(0) }
+    let cur = zshb_dis_get(mut env)
+    if pats.len() == 0 {
+        let sorted = zshb_dis_sort(cur)
+        let nd: u64 = 0
+        while nd < sorted.len() {
+            if nd > 0 { out.push(" ") }
+            out.push("'")
+            let t = sorted.get_cloned(nd) ?? ""
+            for bb in std.bytes.of_str(t) { out.push_byte(bb) }
+            out.push("'")
+            nd += 1
+        }
+        if sorted.len() > 0 { out.push("\n") }
+        return er(0)
+    }
+    for p in pats {
+        let present = false
+        let k: u64 = 0
+        while k < cur.len() {
+            if cur[k] == p { present = true; break }
+            k += 1
+        }
+        if name == "disable" {
+            if !present { cur.push(p.clone()) }
+        } else {
+            let kept: Vec<str> = Vec.new<str>()
+            for x in cur.clone() { if x != p { kept.push(x.clone()) } }
+            cur = kept
+        }
+    }
+    env.vars.insert("__zshb_disabled_patterns".clone(), core.Variable.Array {
+        values: cur, exported: false, readonly: false,
+    })
+    er(0)
+}
+
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if name == ":" || name == "true" || name == "times" { return er(0) }
     if name == "zmodload" {
@@ -84,6 +183,8 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return mod_builtin_sysread(mut env, args, stage_in, mut out, mut err)
     }
     if name == "disable" || name == "enable" {
+        let dp = zshb_builtin_disable(mut env, name.clone(), args.clone(), mut out, mut err)
+        if dp.status != 0 { return dp }
         let enabling = name == "enable"
         let reserved_mode = false
         let patterns: Vec<str> = Vec.new<str>()
@@ -592,7 +693,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     }
     if name == "eval" {
         let src = std.text.join(args, " ")
-        let script = syntax.parse_with_rcquotes(src, env.option_enabled("RC_QUOTES")) catch { e => {
+        let script = syntax.parse_with_options(src, env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB")) catch { e => {
             err.push("(eval):${e.line}: ")
             err.push(e.message)
             err.push("\n")
@@ -746,10 +847,13 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             end = end - 1
         }
         let toks = args.slice(0, end)
-        let diag = eval_cond_diag(env, toks)
+        let diag = eval_cond_diag(env, toks.clone())
         if diag.err.len() > 0 {
             err.push(zshb_cond_prefix(env, "[[", diag.err.clone()))
             return er(diag.status)
+        }
+        if diag.status == 0 {
+            zshb_cond_apply_captures(mut env, toks)
         }
         return er(diag.status)
     }
@@ -1385,22 +1489,6 @@ fn exec_builtin_read(
             }
             return er(0)
         }
-    }
-    if has_e && !has_p {
-        let mut_input = if stage_in.len() > 0 {
-            zshb_bytes_to_internal(stage_in.view_of())
-        } else {
-            zshb_read_buffer(mut env)
-        }
-        if mut_input.len() == 0 { return er(1) }
-        let nl = mut_input.find("\n") catch { _ => mut_input.len() }
-        let line = mut_input[0..nl].clone()
-        let rest = if nl < mut_input.len() { mut_input[nl + 1..mut_input.len()].clone() } else { "".clone() }
-        if stage_in.len() == 0 { zshb_read_store(mut env, rest) }
-        out.push(line.clone())
-        out.push("\n")
-        for vn in mut_vars { env_set_scalar(mut env, vn, "".clone(), false) }
-        return er(0)
     }
     let read_args = args.clone()
     let result = if stage_in.len() > 0 {

@@ -1542,6 +1542,57 @@ fn bm_render_one(env: core.Env, name: str) -> str {
 
 /// Render all readonly variables in zsh `readonly -p` / `typeset -r` format.
 pub fn readonly_render(env: core.Env) -> str {
+    let posix = env.option_enabled("POSIX_BUILTINS")
+    if posix {
+        let names: Vec<str> = Vec.new<str>()
+        for key in env.vars.keys() {
+            if key.starts_with("__zshb_attr_") {
+                let nm = key[12..key.len()].clone()
+                if zshb_attr_raw(env, nm.clone()).contains("r") {
+                    let seen = false
+                    for x in names.clone() { if x == nm { seen = true; break } }
+                    if !seen && !nm.starts_with("__") && nm != "?" && nm != "#" && nm != "$" && nm != "*" && nm != "@" && nm != "!" && nm != "-" { names.push(nm.clone()) }
+                }
+                continue
+            }
+            if key.starts_with("__") { continue }
+            let is_ro = match env.vars.lookup(key.clone()) {
+                .Some(core.Variable.Scalar { readonly, .. }) => readonly,
+                .Some(core.Variable.Array { readonly, .. }) => readonly,
+                .Some(core.Variable.Assoc { readonly, .. }) => readonly,
+                _ => false,
+            }
+            if is_ro && !names.contains(key.clone()) { names.push(key.clone()) }
+        }
+        names.sort()
+        let out = ""
+        for name in names {
+            match env.vars.lookup(name.clone()) {
+                .None => { out.push("readonly "); out.push(name.clone()); out.push("\n") },
+                .Some(core.Variable.Scalar { value, .. }) => {
+                    out.push("readonly ")
+                    out.push(name.clone())
+                    out.push("=")
+                    if bm_is_safe_word(value.clone()) { out.push(value.clone()) } else { out.push(bm_quote_always(value.clone())) }
+                    out.push("\n")
+                },
+                .Some(core.Variable.Array { values, .. }) => {
+                    out.push("readonly ")
+                    out.push(name.clone())
+                    out.push("=(")
+                    let i: u64 = 0
+                    while i < values.len() {
+                        out.push(" ")
+                        out.push(values[i].clone())
+                        i += 1
+                    }
+                    out.push(" )\n")
+                },
+                _ => {},
+            }
+        }
+        return out
+    }
     let out = ""
     for name in env.vars.keys() {
         out.push(bm_render_one(env, name))

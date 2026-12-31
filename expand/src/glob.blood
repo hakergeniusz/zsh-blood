@@ -928,3 +928,492 @@ pub fn glob_match_ext_posix(pattern: str, name: str, extended: bool, posix_ident
     }
     pattern_match_capture(pattern, name, posix_ident).matched
 }
+
+pub fn glob_match_flags(pattern: str, name: str, extended: bool, ksh: bool, sh: bool) -> bool {
+    let r = pat_match_opts(
+        pattern,
+        name,
+        extended,
+        ksh,
+        sh,
+        " \t\n".clone(),
+        "".clone(),
+        false,
+    ) catch { _ => false }
+    r
+}
+
+// ---------------------------------------------------------------------------
+// Full pathname generation used by the shell (extendedglob, **, exclusions)
+// ---------------------------------------------------------------------------
+
+pub struct GlobCtx {
+    pub extended: bool
+    pub ksh: bool
+    pub sh: bool
+    pub dotglob: bool
+    pub sort_results: bool
+    pub ifs: str
+    pub wordchars: str
+    pub posix_ident: bool
+}
+
+fn gp_join(base: str, name: str) -> str {
+    if base.len() == 0 { return name.clone() }
+    if base.byte(base.len() - 1) == 47 { return "${base}${name}" }
+    "${base}/${name}"
+}
+
+fn gp_link_target(full: str, tgt: str) -> str {
+    if tgt.starts_with("/") { return tgt.clone() }
+    let slash = full.rfind("/") catch { _ => return tgt.clone() }
+    if slash == 0 { return "/${tgt}" }
+    "${full[0..slash]}/${tgt}"
+}
+
+fn gp_is_dir_follow(path: str) -> bool needs { std.sys.Fs } {
+    let cur = path.clone()
+    let steps: u64 = 0
+    while steps < 16 {
+        try {
+            let lst = std.sys.Fs.lstat(cur.clone())?
+            if lst.kind is .Dir { return true }
+            if lst.kind is .Symlink {
+                let tgt = std.sys.Fs.read_link(cur.clone()) catch { _ => return false }
+                if tgt.len() == 0 { return false }
+                cur = gp_link_target(cur.clone(), tgt)
+                steps += 1
+                continue
+            }
+            return false
+        } catch { _ => return false }
+    }
+    false
+}
+
+fn gp_exists(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _st = std.sys.Fs.lstat(path)?
+        return true
+    } catch { _ => false }
+    false
+}
+
+fn gp_numrange_magic(s: str, i: u64) -> bool {
+    let n = s.len()
+    let j = i + 1
+    while j < n && s.byte(j) != 62 { j += 1 }
+    if j >= n { return false }
+    let spec = s[i + 1..j].clone()
+    let dash = spec.find("-") catch { _ => return false }
+    let lo = spec[0..dash].clone()
+    let hi = spec[dash + 1..spec.len()].clone()
+    let lo_ok = lo.len() == 0 || all_digits(lo.clone())
+    let hi_ok = hi.len() == 0 || all_digits(hi.clone())
+    lo_ok && hi_ok
+}
+
+fn gp_has_magic(comp: str, ctx: GlobCtx) -> bool {
+    let n = comp.len()
+    let i: u64 = 0
+    while i < n {
+        let c = comp.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if c == 42 || c == 63 { return true }
+        if c == 91 {
+            let mut_j = i + 1
+            let found = false
+            while mut_j < n {
+                if comp.byte(mut_j) == 92 && mut_j + 1 < n { mut_j += 2; continue }
+                if comp.byte(mut_j) == 93 { found = true; break }
+                mut_j += 1
+            }
+            if found { return true }
+        }
+        if c == 60 && gp_numrange_magic(comp, i) { return true }
+        if c == 40 { return true }
+        if ctx.extended && (c == 35 || c == 94) { return true }
+        if ctx.ksh && (c == 64 || c == 43 || c == 33) && i + 1 < n && comp.byte(i + 1) == 40 {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+fn gp_split_components(pat: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let n = pat.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    let depth: i64 = 0
+    let in_br = false
+    while i < n {
+        let c = pat.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if in_br {
+            if c == 93 { in_br = false }
+            i += 1
+            continue
+        }
+        if c == 91 { in_br = true; i += 1; continue }
+        if c == 40 { depth += 1; i += 1; continue }
+        if c == 41 { if depth > 0 { depth -= 1 }; i += 1; continue }
+        if c == 47 && depth == 0 {
+            if i > start { out.push(pat[start..i].clone()) }
+            i += 1
+            start = i
+            continue
+        }
+        i += 1
+    }
+    if start < n { out.push(pat[start..n].clone()) }
+    out
+}
+
+fn gp_comp_is_recursive(comp: str) -> bool {
+    comp == "**" || comp == "***"
+}
+
+fn gp_list_entries(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    let lp = if dir.len() == 0 { ".".clone() } else { dir.clone() }
+    std.sys.Fs.list(lp) catch { _ => Vec.new<std.sys.DirEntry>() }
+}
+
+fn gp_pat_matches(comp: str, name: str, ctx: GlobCtx) -> bool {
+    pat_match_opts(
+        comp.clone(),
+        name.clone(),
+        ctx.extended,
+        ctx.ksh,
+        ctx.sh,
+        ctx.ifs.clone(),
+        ctx.wordchars.clone(),
+        ctx.posix_ident,
+    ) catch { _ => false }
+}
+
+fn gp_entry_allowed_dot(name: str, comp: str, dotglob: bool) -> bool {
+    if dotglob { return true }
+    if name.len() == 0 || name.byte(0) != 46 { return true }
+    glob_explicit_dot(comp)
+}
+
+fn gp_walk(ctx: GlobCtx, comps: Vec<str>, idx: u64, current: Vec<str>, dirs_only: bool) -> Vec<str>
+    needs { std.sys.Fs }
+{
+    let out: Vec<str> = Vec.new<str>()
+    if current.len() == 0 { return out }
+    if idx >= comps.len() {
+        let k: u64 = 0
+        while k < current.len() {
+            let p = current.get_cloned(k) ?? ""
+            if dirs_only {
+                if !gp_is_dir_follow(p.clone()) { k += 1; continue }
+            }
+            out.push(p)
+            k += 1
+        }
+        return out
+    }
+    let comp = comps.get_cloned(idx) ?? ""
+    let last = idx + 1 == comps.len()
+    let follow_star = comp == "***"
+
+    if gp_comp_is_recursive(comp.clone()) {
+        if last && dirs_only {
+            // **/ at the end: the base directories themselves plus all descendants.
+            let k: u64 = 0
+            while k < current.len() {
+                let p = current.get_cloned(k) ?? ""
+                if gp_is_dir_follow(p.clone()) || p.len() == 0 {
+                    out.push(p.clone())
+                }
+                let queue: Vec<str> = Vec.new<str>()
+                queue.push(p.clone())
+                let qi: u64 = 0
+                while qi < queue.len() {
+                    let d = queue.get_cloned(qi) ?? ""
+                    qi += 1
+                    let entries = gp_list_entries(d.clone())
+                    let ei: u64 = 0
+                    while ei < entries.len() {
+                        let e = entries[ei]
+                        ei += 1
+                        if e.name == "." || e.name == ".." { continue }
+                        if !ctx.dotglob && e.name.starts_with(".") { continue }
+                        let cand = gp_join(d.clone(), e.name.clone())
+                        let isdir = e.kind == std.sys.FileKind.Dir ||
+                            (follow_star && gp_is_dir_follow(cand.clone()))
+                        if isdir {
+                            out.push(cand.clone())
+                            queue.push(cand)
+                        }
+                    }
+                }
+                k += 1
+            }
+            return out
+        }
+        if last {
+            // ** with no trailing slash or following component matches the
+            // immediate entries like a plain wildcard.
+            let k: u64 = 0
+            while k < current.len() {
+                let p = current.get_cloned(k) ?? ""
+                let entries = gp_list_entries(p.clone())
+                let ei: u64 = 0
+                while ei < entries.len() {
+                    let e = entries[ei]
+                    ei += 1
+                    if e.name == "." || e.name == ".." { continue }
+                    if !ctx.dotglob && e.name.starts_with(".") { continue }
+                    out.push(gp_join(p.clone(), e.name.clone()))
+                }
+                k += 1
+            }
+            return out
+        }
+        // Recursive directory search, breadth-first so traversal order is
+        // shallower paths first (needed by the Y glob qualifier).
+        let k: u64 = 0
+        while k < current.len() {
+            let p = current.get_cloned(k) ?? ""
+            let queue: Vec<str> = Vec.new<str>()
+            queue.push(p.clone())
+            let qi: u64 = 0
+            while qi < queue.len() {
+                let d = queue.get_cloned(qi) ?? ""
+                qi += 1
+                let sub = gp_walk(ctx, comps.clone(), idx + 1, [d.clone()], dirs_only)
+                for s in sub { out.push(s.clone()) }
+                let entries = gp_list_entries(d.clone())
+                let ei: u64 = 0
+                while ei < entries.len() {
+                    let e = entries[ei]
+                    ei += 1
+                    if e.name == "." || e.name == ".." { continue }
+                    if !ctx.dotglob && e.name.starts_with(".") { continue }
+                    let cand = gp_join(d.clone(), e.name.clone())
+                    let isdir = e.kind == std.sys.FileKind.Dir ||
+                        (follow_star && gp_is_dir_follow(cand.clone()))
+                    if isdir { queue.push(cand) }
+                }
+            }
+            k += 1
+        }
+        return out
+    }
+
+    if !gp_has_magic(comp.clone(), ctx) {
+        let name = gl_unescape(comp.clone())
+        let k: u64 = 0
+        while k < current.len() {
+            let p = current.get_cloned(k) ?? ""
+            let cand = gp_join(p.clone(), name.clone())
+            if last {
+                if dirs_only {
+                    if gp_is_dir_follow(cand.clone()) { out.push(cand) }
+                } else if gp_exists(cand.clone()) {
+                    out.push(cand)
+                }
+            } else if gp_is_dir_follow(cand.clone()) {
+                out.push(cand)
+            }
+            k += 1
+        }
+        if last { return out }
+        return gp_walk(ctx, comps, idx + 1, out, dirs_only)
+    }
+
+    let next: Vec<str> = Vec.new<str>()
+    let k: u64 = 0
+    while k < current.len() {
+        let p = current.get_cloned(k) ?? ""
+        let entries = gp_list_entries(p.clone())
+        let ei: u64 = 0
+        while ei < entries.len() {
+            let e = entries[ei]
+            ei += 1
+            if e.name == "." || e.name == ".." { continue }
+            if !gp_entry_allowed_dot(e.name.clone(), comp.clone(), ctx.dotglob) { continue }
+            if !gp_pat_matches(comp.clone(), e.name.clone(), ctx) { continue }
+            let cand = gp_join(p.clone(), e.name.clone())
+            if !last {
+                if gp_is_dir_follow(cand.clone()) { next.push(cand) }
+            } else if dirs_only {
+                if gp_is_dir_follow(cand.clone()) { next.push(cand) }
+            } else {
+                next.push(cand)
+            }
+        }
+        k += 1
+    }
+    if next.len() == 0 { return out }
+    if last { return next }
+    gp_walk(ctx, comps, idx + 1, next, dirs_only)
+}
+
+fn gp_expand_base(pat: str, ctx: GlobCtx) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new<str>()
+    if pat.len() == 0 { return out }
+    if pat == "/" { out.push("/".clone()); return out }
+    let n = pat.len()
+    let mut_end = n
+    let dirs_only = false
+    if n > 1 && pat.byte(n - 1) == 47 {
+        dirs_only = true
+        while mut_end > 1 && pat.byte(mut_end - 1) == 47 { mut_end -= 1 }
+    }
+    let work = pat[0..mut_end].clone()
+    let abs = work.len() > 0 && work.byte(0) == 47
+    let body = if abs {
+        let mut_i: u64 = 0
+        while mut_i < work.len() && work.byte(mut_i) == 47 { mut_i += 1 }
+        work[mut_i..work.len()].clone()
+    } else { work.clone() }
+    if body.len() == 0 {
+        out.push("/".clone())
+        return out
+    }
+    let comps = gp_split_components(body.clone())
+    if comps.len() == 0 { return out }
+    let current: Vec<str> = Vec.new<str>()
+    if abs { current.push("/".clone()) } else { current.push("".clone()) }
+    let res = gp_walk(ctx, comps, 0, current, dirs_only)
+    if dirs_only {
+        let k: u64 = 0
+        while k < res.len() {
+            let mut_p = res.get_cloned(k) ?? ""
+            if !mut_p.ends_with("/") { mut_p.push("/") }
+            out.push(mut_p)
+            k += 1
+        }
+    } else {
+        let k: u64 = 0
+        while k < res.len() {
+            out.push(res.get_cloned(k) ?? "")
+            k += 1
+        }
+    }
+    out
+}
+
+fn gp_find_top_tilde(pat: str, start: u64) -> Option<u64> {
+    let n = pat.len()
+    let i: u64 = start
+    let depth: i64 = 0
+    let in_br = false
+    while i < n {
+        let c = pat.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if in_br {
+            if c == 93 { in_br = false }
+            i += 1
+            continue
+        }
+        if c == 91 { in_br = true; i += 1; continue }
+        if c == 40 { depth += 1; i += 1; continue }
+        if c == 41 { if depth > 0 { depth -= 1 }; i += 1; continue }
+        if c == 126 && depth == 0 && i > 0 {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+fn gp_split_alt(pat: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let n = pat.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    let depth: i64 = 0
+    let in_br = false
+    while i < n {
+        let c = pat.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if in_br {
+            if c == 93 { in_br = false }
+            i += 1
+            continue
+        }
+        if c == 91 { in_br = true; i += 1; continue }
+        if c == 40 { depth += 1; i += 1; continue }
+        if c == 41 { if depth > 0 { depth -= 1 }; i += 1; continue }
+        if c == 124 && depth == 0 {
+            out.push(pat[start..i].clone())
+            i += 1
+            start = i
+            continue
+        }
+        i += 1
+    }
+    out.push(pat[start..n].clone())
+    out
+}
+
+fn gp_glob_single(pat: str, ctx: GlobCtx) -> Vec<str> needs { std.sys.Fs } {
+    let base = pat.clone()
+    let excls: Vec<str> = Vec.new<str>()
+    if ctx.extended {
+        loop {
+            match gp_find_top_tilde(base.clone(), 0) {
+                .Some(tp) => {
+                    // preserve literal trailing tildes
+                    if tp + 1 >= base.len() {
+                        break
+                    }
+                    let ex = base[tp + 1..base.len()].clone()
+                    excls.push(ex)
+                    base = base[0..tp].clone()
+                },
+                .None => break,
+            }
+        }
+    }
+    let found = gp_expand_base(base.clone(), ctx)
+    let kept: Vec<str> = Vec.new<str>()
+    let k: u64 = 0
+    while k < found.len() {
+        let m = found.get_cloned(k) ?? ""
+        k += 1
+        let bad = false
+        let xi: u64 = 0
+        while xi < excls.len() {
+            let ex = excls.get_cloned(xi) ?? ""
+            xi += 1
+            let hit = pat_match_opts(
+                ex,
+                m.clone(),
+                ctx.extended,
+                ctx.ksh,
+                ctx.sh,
+                ctx.ifs.clone(),
+                ctx.wordchars.clone(),
+                ctx.posix_ident,
+            ) catch { _ => false }
+            if hit { bad = true; break }
+        }
+        if !bad { kept.push(m) }
+    }
+    if ctx.sort_results {
+        kept.sort()
+    }
+    kept
+}
+
+/// Public pathname expansion used by the execution layer.  The pattern is
+/// already stripped of glob qualifiers by the caller.
+pub fn glob_paths(pattern: str, ctx: GlobCtx) -> Vec<str> needs { std.sys.Fs } fails { core.ParseError } {
+    let alts = gp_split_alt(pattern.clone())
+    let out: Vec<str> = Vec.new<str>()
+    for a in alts {
+        let got = gp_glob_single(a, ctx)
+        for g in got { out.push(g.clone()) }
+    }
+    if alts.len() > 1 && ctx.sort_results {
+        out.sort()
+    }
+    out
+}

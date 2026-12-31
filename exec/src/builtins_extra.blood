@@ -49,6 +49,7 @@ priv struct PConf {
     tab_width: u64
     columns: i64
     columns_mode: i32
+    columns_across: bool
     has_var: bool
     var_name: str
     prompt: bool
@@ -364,6 +365,7 @@ fn default_print_conf() -> PConf {
         tab_width: 8,
         columns: 0,
         columns_mode: 0,
+        columns_across: false,
         has_var: false,
         var_name: "",
         prompt: false,
@@ -478,6 +480,9 @@ fn parse_print(args: Vec<str>) -> PrintParse {
                 } else if ch == 114 {
                     conf.escapes = false
                     conf.reuse = false
+                    j += 1
+                } else if ch == 97 {
+                    conf.columns_across = true
                     j += 1
                 } else if ch == 108 {
                     conf.join_lines = true
@@ -2240,6 +2245,52 @@ fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintP
     let out = std.bytes.Bytes.new()
     let n = rest.len()
     let startpos: u64 = 0
+    if conf.columns_mode == 2 && conf.columns > 0 && n > 0 {
+        let cols = conf.columns.to_u64()
+        let across = conf.columns_across
+        let rows = (n + cols - 1) / cols
+        let datas: Vec<Vec<u8>> = Vec.new<Vec<u8>>()
+        let widths: Vec<u64> = Vec.new<u64>()
+        let cw: u64 = 0
+        while cw < cols { widths.push(0); cw += 1 }
+        let idx: u64 = 0
+        while idx < n {
+            let raw = rest[idx].clone()
+            let mut_val = raw
+            if conf.prompt { mut_val = prompt_expand(env, mut_val) }
+            let r = render_escaped(mut_val, conf.escapes, conf.echo_octal)
+            let mut_data = r.data
+            if conf.replace_dirs { mut_data = replace_dir_prefix_bytes(mut_data, home.clone()) }
+            let rawb = mut_data
+            datas.push(rawb.clone())
+            let col = if across { idx % cols } else { idx / rows }
+            let len = rawb.len()
+            if col < cols && len > widths[col] { widths[col] = len }
+            idx += 1
+        }
+        let r: u64 = 0
+        while r < rows {
+            let c: u64 = 0
+            while c < cols {
+                let di = if across { r * cols + c } else { c * rows + r }
+                if di >= n { break }
+                let data = datas[di]
+                for bb in data.clone() { out.push_byte(bb) }
+                let next_di = if across { r * cols + c + 1 } else { (c + 1) * rows + r }
+                if c + 1 < cols && next_di < n {
+                    let mut_pad = widths[c] + 2
+                    let dl = data.len()
+                    let padn = if mut_pad > dl { mut_pad - dl } else { 0 }
+                    let pi: u64 = 0
+                    while pi < padn { out.push_byte(32); pi += 1 }
+                }
+                c += 1
+            }
+            if conf.newline || r + 1 < rows { out.push_byte(if conf.null_sep { 0 } else { 10 }) }
+            r += 1
+        }
+        return finalize(move out, conf.fd)
+    }
     if n == 0 {
         if conf.newline {
             out.push_byte(if conf.null_sep { 0 } else { 10 })
@@ -3452,6 +3503,73 @@ fn zshb_tied_render_sep(sep: str) -> str {
     render_scalar_value(sep)
 }
 
+fn decl_name_in(names: Vec<str>, name: str) -> bool {
+    let i: u64 = 0
+    while i < names.len() {
+        if (names.get_cloned(i) ?? "") == name { return true }
+        i += 1
+    }
+    false
+}
+
+/// Every real parameter name, including ones that only carry attributes
+/// (unset declarations under TYPESET_TO_UNSET), sorted like zsh's table.
+fn decl_current_tombstones(env: core.Env) -> str {
+    let d = match env.vars.lookup("__zshb_depth") {
+        .Some(core.Variable.Scalar { value, .. }) => parse_decimal(value),
+        _ => 0,
+    }
+    if d == 0 { return "".clone() }
+    let marker = "__zshb_unsetlocals_${d - 1}"
+    match env.vars.lookup(marker) {
+        .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+        _ => "".clone(),
+    }
+}
+
+fn decl_all_param_names(env: core.Env) -> Vec<str> {
+    let names: Vec<str> = Vec.new<str>()
+    let all = env.variable_names()
+    let tomb = decl_current_tombstones(env)
+    for nm in all.clone() {
+        if nm.starts_with("__") { continue }
+        let dead = false
+        if tomb.len() > 0 {
+            for t in tomb.split(" ") { if t == nm { dead = true; break } }
+        }
+        if dead { continue }
+        if !decl_name_in(names.clone(), nm.clone()) { names.push(nm.clone()) }
+    }
+    for key in all {
+        if key.starts_with("__zshb_attr_") {
+            let nm = substr(key, 12, key.len())
+            let dead = false
+            if tomb.len() > 0 {
+                for t in tomb.split(" ") { if t == nm { dead = true; break } }
+            }
+            if dead { continue }
+            if nm.len() > 0 && !nm.starts_with("__") && !decl_name_in(names.clone(), nm.clone()) {
+                names.push(nm)
+            }
+        }
+    }
+    names.sort()
+    names
+}
+
+fn render_typeset_bare_line(env: core.Env, name: str) -> str {
+    let base = render_typeset_plus_line(env, name.clone())
+    let attrs = zshb_attr_raw(env, name.clone())
+    if faux_attr_has(attrs.clone(), "a") || faux_attr_has(attrs.clone(), "A") ||
+       faux_attr_has(attrs.clone(), "H") {
+        return "${base}\n"
+    }
+    match env.vars.lookup(name) {
+        .Some(core.Variable.Scalar { value, .. }) => "${base}=${value}\n",
+        _ => "${base}\n",
+    }
+}
+
 pub fn render_typeset_line_p1(env: core.Env, name: str, p1: bool) -> str {
     let attrs = zshb_attr_raw(env, name.clone())
     let mut_local = faux_attr_has(attrs.clone(), "l")
@@ -3591,6 +3709,7 @@ pub fn render_typeset_plus_line(env: core.Env, name: str) -> str {
     if faux_attr_has(attrs.clone(), "U") { words.push("unique") }
     if faux_attr_has(attrs.clone(), "t") { words.push("tagged") }
     if is_ro { words.push("readonly") }
+    if faux_attr_has(attrs.clone(), "h") { words.push("hidden") }
     if is_exp && local_attr { words.push("exported") }
     if tied || faux_attr_has(attrs.clone(), "T") { words.push("tied") }
     if tied {
@@ -4026,6 +4145,54 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
         return DeclareResult { status: 0, message: "", out: "" }
     }
     // Plain `typeset` with no operands lists variables with types and values.
+    if plus_g && want_m {
+        let pats: Vec<str> = Vec.new<str>()
+        let pk = oi
+        while pk < args.len() { pats.push(args[pk].clone()); pk += 1 }
+        if pats.len() == 0 { pats.push("*".clone()) }
+        for nm in decl_all_param_names(env) {
+            let cur_attrs = zshb_attr_raw(env, nm.clone())
+            let cur_depth_top = match env.vars.lookup("__zshb_depth") {
+                .Some(core.Variable.Scalar { value, .. }) => parse_decimal(value),
+                _ => 0,
+            }
+            let already_local_here = faux_attr_has(cur_attrs.clone(), "l") &&
+                zshb_meta_i64(env, nm.clone(), "ldepth", 0) >= cur_depth_top
+            if already_local_here { continue }
+            let hit = false
+            for pat in pats.clone() {
+                if expand.glob_match(pat.clone(), nm.clone()) { hit = true; break }
+            }
+            if !hit { continue }
+            let d = match env.vars.lookup("__zshb_depth") {
+                .Some(core.Variable.Scalar { value, .. }) => parse_decimal(value),
+                _ => 0,
+            }
+            if d > 0 {
+                let marker = "__zshb_locals_${d - 1}"
+                let list = match env.vars.lookup(marker.clone()) {
+                    .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+                    _ => "".clone(),
+                }
+                let present = false
+                for tok in list.split(" ") { if tok == nm { present = true; break } }
+                if !present {
+                    let mut_list = list
+                    if mut_list.len() > 0 { mut_list.push(" ") }
+                    mut_list.push(nm.clone())
+                    env.vars.insert(marker, core.Variable.Scalar {
+                        value: mut_list, exported: false, readonly: false,
+                    })
+                }
+            }
+            let mut_new = cur_attrs
+            if !zshb_str_has_byte(mut_new.clone(), 108) { mut_new.push_byte(108) }
+            if want_hide && !zshb_str_has_byte(mut_new.clone(), 104) { mut_new.push_byte(104) }
+            zshb_attr_set(mut env, nm.clone(), mut_new)
+            if d > 0 { zshb_meta_set(mut env, nm, "ldepth", "${d}") }
+        }
+        return DeclareResult { status: 0, message: "", out: "" }
+    }
     let plain_list = (cmd is .Typeset) && args.len() == 0 && lits.len() == 0
     if plain_list {
         let out0 = ""
@@ -4051,8 +4218,7 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
         let listing_cmd_filter = cmd is .Export || cmd is .Readonly
         let posix_fmt = env.option_enabled("POSIX_BUILTINS") && listing_cmd_filter
         if oi >= args.len() {
-            for nm in env.variable_names() {
-                if nm.starts_with("__zshb") || nm.starts_with("__") { continue }
+            for nm in decl_all_param_names(env) {
                 if zshb_meta_get(env, nm.clone(), "hidden").len() > 0 { continue }
                 names.push(nm.clone())
             }
@@ -4061,7 +4227,7 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             let pats: Vec<str> = Vec.new<str>()
             let k = oi
             while k < args.len() { pats.push(args[k].clone()); k += 1 }
-            let all_names = env.variable_names()
+            let all_names = decl_all_param_names(env)
             for pat in pats.clone() {
                 if zshb_decl_has_explicit_attr(env, pat.clone()) {
                     let dup0 = false
@@ -4664,7 +4830,8 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
         let old_attrs_keep = zshb_apply_width_flags(old_attrs_keep0, want_left, want_right, want_zero)
         // Preserve existing variable unchanged when no assignment and no type change
         let no_val = !is_assign && !is_append
-        if no_val && preserve_ok && !want_assoc && !want_array && !want_int && !want_e && !want_f {
+        if no_val && preserve_ok && !want_assoc && !want_array && !want_int && !want_e && !want_f &&
+           !(env.option_enabled("TYPESET_TO_UNSET") && local_here) {
             let attrs_new = if zshb_tie_is_special_name(name.clone()) { zshb_attrs_without(old_attrs_keep.clone(), 108) } else { old_attrs_keep }
             match env.vars.lookup(name.clone()) {
                 .Some(core.Variable.Array { values, .. }) => {
@@ -4919,8 +5086,53 @@ pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
         let name = targets[ti].clone()
         ti += 1
         if functions {
-            zshb_note_function_removed(mut env, name.clone())
-            let _ = env.functions.remove(name)
+            if pattern_mode {
+                let fnames: Vec<str> = Vec.new<str>()
+                for k in env.functions.keys_view() { fnames.push(k.clone()) }
+                for fnm in fnames {
+                    if expand.glob_match(name.clone(), fnm.clone()) {
+                        zshb_note_function_removed(mut env, fnm.clone())
+                        let _ = env.functions.remove(fnm)
+                    }
+                }
+            } else {
+                zshb_note_function_removed(mut env, name.clone())
+                let _ = env.functions.remove(name)
+            }
+            continue
+        }
+        if pattern_mode {
+            for nm in decl_all_param_names(env) {
+                if !expand.glob_match(name.clone(), nm.clone()) { continue }
+                let ex = inspect_var(env, nm.clone())
+                if ex.exists && ex.readonly { status = 1; continue }
+                let was_local = faux_attr_has(zshb_attr_raw(env, nm.clone()), "l")
+                if was_local {
+                    let d = match env.vars.lookup("__zshb_depth") {
+                        .Some(core.Variable.Scalar { value, .. }) => parse_decimal(value),
+                        _ => 0,
+                    }
+                    if d > 0 {
+                        let marker = "__zshb_unsetlocals_${d - 1}"
+                        let list = match env.vars.lookup(marker.clone()) {
+                            .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+                            _ => "".clone(),
+                        }
+                        let present = false
+                        for t in list.split(" ") { if t == nm { present = true; break } }
+                        if !present {
+                            let mut_list = list
+                            if mut_list.len() > 0 { mut_list.push(" ") }
+                            mut_list.push(nm.clone())
+                            env.vars.insert(marker, core.Variable.Scalar {
+                                value: mut_list, exported: false, readonly: false,
+                            })
+                        }
+                    }
+                }
+                let _ = env.vars.remove(nm.clone())
+                zshb_attr_clear(mut env, nm)
+            }
             continue
         }
         let ex = inspect_var(env, name.clone())
@@ -5295,6 +5507,31 @@ pub fn pwd_string(env: core.Env) -> str {
     }
 }
 
+fn cd_record_cwd(mut env: core.Env, path: str) needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        env.vars.insert("__zshb_cwd_dev".clone(), core.Variable.Scalar { value: "${st.dev}", exported: false, readonly: false })
+        env.vars.insert("__zshb_cwd_ino".clone(), core.Variable.Scalar { value: "${st.inode}", exported: false, readonly: false })
+    } catch { _ => {} }
+}
+
+fn cd_find_moved_dir(env: core.Env, oldpwd: str, rdev: str, rino: str) -> str needs { std.sys.Fs } {
+    let slash = oldpwd.rfind("/") catch { _ => return "" }
+    let parent = if slash == 0 { "/".clone() } else if slash > 0 { oldpwd[0..slash].clone() } else { ".".clone() }
+    let entries = std.sys.Fs.list(parent.clone()) catch { _ => return "" }
+    for e in entries {
+        if e.name == "." || e.name == ".." { continue }
+        let cand = if parent == "/" { "/${e.name}" } else { "${parent}/${e.name}" }
+        try {
+            let st = std.sys.Fs.stat(cand.clone())?
+            if st.kind is .Dir && "${st.dev}" == rdev && "${st.inode}" == rino {
+                return cand
+            }
+        } catch { _ => {} }
+    }
+    ""
+}
+
 fn cd_set_err(mut env: core.Env, msg: str) {
     env.vars.insert("__zshb_cd_err".clone(), core.Variable.Scalar {
         value: msg.clone(), exported: false, readonly: false,
@@ -5356,6 +5593,7 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
     let operands = args.slice(i, args.len())
     let pwd0 = env.get_scalar("PWD") ?? ""
     let pwd = if pwd0 == "" { "/" } else { pwd0 }
+    let pwd_orig = pwd.clone()
     let home = env.get_scalar("HOME") ?? ""
     let oldpwd = env.get_scalar("OLDPWD") ?? ""
     let cdpath = env.get_scalar("CDPATH") ?? ""
@@ -5373,10 +5611,11 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
             cd_set_err(mut env, "no such file or directory: ${old}".clone())
             return 1
         }
-        set_pwd_var(mut env, "OLDPWD", pwd.clone())
+        set_pwd_var(mut env, "OLDPWD", pwd_orig.clone())
         let target = if chasing { physical_path(candidate) } else { candidate }
         set_pwd_var(mut env, "PWD", target.clone())
-        env.cwd = target
+        env.cwd = target.clone()
+        cd_record_cwd(mut env, target)
         return 0
     }
     if operands.len() > 2 {
@@ -5401,6 +5640,24 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
         }
     }
     let raw_display = if operands.len() > 0 { operands[0].clone() } else { raw.clone() }
+
+    // `cd .` after the current directory was renamed: locate the directory
+    // by its recorded device/inode in the parent and update PWD.
+    if raw == "." || raw == "./" {
+        let rdev = env.get_scalar("__zshb_cwd_dev") ?? ""
+        let rino = env.get_scalar("__zshb_cwd_ino") ?? ""
+        if rdev.len() > 0 && rino.len() > 0 {
+            let same = false
+            try {
+                let st = std.sys.Fs.stat(pwd.clone())?
+                same = st.kind is .Dir && "${st.dev}" == rdev && "${st.inode}" == rino
+            } catch { _ => {} }
+            if !same {
+                let moved = cd_find_moved_dir(env, pwd.clone(), rdev, rino)
+                if moved.len() > 0 { pwd = moved }
+            }
+        }
+    }
 
     // Build ordered candidates (CDPATH search, then local directory).
     let candidates = Vec.new<str>()
@@ -5464,9 +5721,10 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
     }
     let target_logical = normalize_path(chosen)
     let target = if chasing { physical_path(target_logical) } else { target_logical }
-    set_pwd_var(mut env, "OLDPWD", pwd)
+    set_pwd_var(mut env, "OLDPWD", pwd_orig)
     set_pwd_var(mut env, "PWD", target.clone())
-    env.cwd = target
+    env.cwd = target.clone()
+    cd_record_cwd(mut env, target)
     0
 }
 
@@ -5708,13 +5966,19 @@ fn cond_cwd(env: core.Env) -> str {
 fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> bool needs { std.sys.Fs } fails { core.ParseError } {
     if op == "=" || op == "==" {
         if db {
-            return zshb_cond_pattern(env, right, left)
+            if zshb_cond_has_nonascii(right.clone()) || zshb_cond_has_nonascii(left.clone()) {
+                return zshb_cond_pattern(env, right, left)
+            }
+            return zshb_glob_match_env(env, right, left)?
         }
         return left == right
     }
     if op == "!=" {
         if db {
-            return !zshb_cond_pattern(env, right, left)
+            if zshb_cond_has_nonascii(right.clone()) || zshb_cond_has_nonascii(left.clone()) {
+                return !zshb_cond_pattern(env, right, left)
+            }
+            return !zshb_glob_match_env(env, right, left)?
         }
         return left != right
     }
@@ -6354,7 +6618,6 @@ fn glob_bytes(p: [u8], pi: u64, t: [u8], ti: u64) -> bool {
 }
 
 /// Match a zsh-style glob pattern (`*`, `?`, `[...]`, `\` escapes) against
-/// `text`. Operates on bytes; the parity corpus is ASCII.
 fn zshb_escape_parens(pat: str) -> str {
     let out = std.bytes.Bytes.with_capacity(pat.len() + 4)
     let i: u64 = 0
@@ -6373,12 +6636,141 @@ fn zshb_escape_parens(pat: str) -> str {
     out.into_str_lossy()
 }
 
+fn zshb_cond_has_nonascii(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) >= 128 { return true }
+        i += 1
+    }
+    false
+}
+
 fn zshb_cond_pattern(env: core.Env, pattern: str, text: str) -> bool {
-    return zshb_glob_match_ext_posix(pattern, text, env.option_enabled("SH_GLOB"), env.option_enabled("EXTENDED_GLOB"), env.option_enabled("POSIX_IDENTIFIERS"))
+    let disabled = zshb_disabled_tokens(env)
+    let ksh = env.option_enabled("KSH_GLOB")
+    let pat = zshb_escape_disabled(pattern, disabled, ksh)
+    return zshb_glob_match_ext_posix(pat, text, env.option_enabled("SH_GLOB"), env.option_enabled("EXTENDED_GLOB"), env.option_enabled("POSIX_IDENTIFIERS"))
 }
 
 fn zshb_glob_base_match(pattern: str, text: str, posix: bool, extended: bool) -> bool {
     return expand.glob_match_ext_posix(pattern.clone(), text.clone(), extended, posix)
+}
+
+fn zshb_disabled_tokens(env: core.Env) -> Vec<str> {
+    match env.vars.lookup("__zshb_disabled_patterns".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+}
+
+fn zshb_escape_disabled(pat: str, disabled: Vec<str>, ksh: bool) -> str {
+    if disabled.len() == 0 { return pat.clone() }
+    let out = std.bytes.Bytes.new()
+    let n = pat.len()
+    let i: u64 = 0
+    while i < n {
+        let c = pat.byte(i)
+        if c == 92 && i + 1 < n {
+            out.push_byte(92)
+            out.push_byte(pat.byte(i + 1))
+            i += 2
+            continue
+        }
+        let hit = false
+        let di: u64 = 0
+        while di < disabled.len() {
+            let tok = disabled.get_cloned(di) ?? ""
+            di += 1
+            if tok.len() == 0 { continue }
+            if tok == "@(" && c == 64 && i + 1 < n && pat.byte(i + 1) == 40 {
+                // Disable the whole ksh-style group as a literal string.
+                let mut_j = i + 2
+                let depth: i64 = 1
+                while mut_j < n {
+                    let bj = pat.byte(mut_j)
+                    if bj == 92 && mut_j + 1 < n { mut_j += 2; continue }
+                    if bj == 40 { depth += 1 }
+                    else if bj == 41 {
+                        depth -= 1
+                        if depth == 0 { break }
+                    }
+                    mut_j += 1
+                }
+                if mut_j < n {
+                    let sub = pat[i..mut_j + 1].clone()
+                    out.push_str(expand.pat_quote_literal(sub))
+                    i = mut_j + 1
+                    hit = true
+                    break
+                }
+            }
+            if tok == "(" && ksh && i > 0 {
+                let pv = pat.byte(i - 1)
+                if pv == 64 || pv == 42 || pv == 43 || pv == 63 || pv == 33 {
+                    continue
+                }
+            }
+            if i + tok.len() <= n && pat[i..i + tok.len()].clone() == tok {
+                let tb = std.bytes.of_str(tok.clone())
+                let k: u64 = 0
+                while k < tb.len() {
+                    out.push_byte(92)
+                    out.push_byte(tb[k])
+                    k += 1
+                }
+                i += tok.len()
+                hit = true
+                break
+            }
+        }
+        if hit { continue }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_glob_match_env(env: core.Env, pattern: str, text: str) -> bool fails { core.ParseError } {
+    let disabled = zshb_disabled_tokens(env)
+    let ksh0 = env.option_enabled("KSH_GLOB")
+    let pattern = zshb_escape_disabled(pattern, disabled, ksh0)
+    let ext = env.option_enabled("EXTENDED_GLOB")
+    let ksh = env.option_enabled("KSH_GLOB")
+    let sh = env.option_enabled("SH_GLOB")
+    let ifs = env.get_scalar("IFS") ?? " \t\n"
+    let wc = env.get_scalar("WORDCHARS") ?? ""
+    let posix_id = env.option_enabled("POSIX_IDENTIFIERS")
+    expand.pat_match_opts(pattern, text, ext, ksh, sh, ifs, wc, posix_id)?
+}
+
+pub fn zshb_cond_apply_captures(mut env: core.Env, toks: Vec<str>) {
+    let i: u64 = 0
+    while i + 2 < toks.len() {
+        let op = toks[i + 1].clone()
+        if op == "=" || op == "==" || op == "!=" {
+            let pat = toks[i + 2].clone()
+            if pat.contains("(#b") || pat.contains("(#B") || pat.contains("(#b") {
+                let left = toks[i].clone()
+                let ext = env.option_enabled("EXTENDED_GLOB")
+                let ksh = env.option_enabled("KSH_GLOB")
+                let sh = env.option_enabled("SH_GLOB")
+                let ifs = env.get_scalar("IFS") ?? " \t\n"
+                let wc = env.get_scalar("WORDCHARS") ?? ""
+                let posix_id = env.option_enabled("POSIX_IDENTIFIERS")
+                let r = expand.pat_match_capture(pat.clone(), left.clone(), ext, ksh, sh, ifs, wc, posix_id) catch { _ => continue }
+                if r.matched && r.has_caps && op != "!=" {
+                    env.vars.insert("match".clone(), core.Variable.Array { values: r.caps.clone(), exported: false, readonly: false })
+                    let mb: Vec<str> = Vec.new<str>()
+                    let me: Vec<str> = Vec.new<str>()
+                    for v in r.mbegin { mb.push("${v}") }
+                    for v in r.mend { me.push("${v}") }
+                    env.vars.insert("mbegin".clone(), core.Variable.Array { values: mb, exported: false, readonly: false })
+                    env.vars.insert("mend".clone(), core.Variable.Array { values: me, exported: false, readonly: false })
+                }
+            }
+        }
+        i += 1
+    }
 }
 
 fn zshb_glob_match_native(pattern: str, text: str, shglob: bool, extended: bool) -> bool {

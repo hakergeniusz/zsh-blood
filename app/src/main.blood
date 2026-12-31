@@ -1325,7 +1325,8 @@ pub fn main() -> u8
         }
         let mut_found_path = ""
         let mut_read_ok = true
-        let mut_src = std.sys.Fs.read_text(path.clone()) catch { _ => { mut_read_ok = false; "" } }
+        let mut_raw = std.sys.Fs.read(path.clone()) catch { _ => { mut_read_ok = false; Vec.new<u8>() } }
+        let mut_src = if mut_read_ok { exec.zshb_bytes_to_internal(mut_raw.view_of()) } else { "" }
         if !mut_read_ok && mut_pathscript && !path.contains("/") {
             match std.sys.Env.var("PATH".clone()) {
                 .Some(pathenv) => {
@@ -1342,7 +1343,8 @@ pub fn main() -> u8
             }
             if mut_found_path.len() > 0 {
                 mut_read_ok = true
-                mut_src = std.sys.Fs.read_text(mut_found_path.clone()) catch { _ => { mut_read_ok = false; "" } }
+                let found_raw = std.sys.Fs.read(mut_found_path.clone()) catch { _ => { mut_read_ok = false; Vec.new<u8>() } }
+                mut_src = if mut_read_ok { exec.zshb_bytes_to_internal(found_raw.view_of()) } else { "" }
             }
         }
         if !mut_read_ok {

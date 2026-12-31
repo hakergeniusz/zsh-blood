@@ -1,0 +1,35 @@
+/// Stage-3 exec-layer tests for print columns, read -Ae and pattern disables.
+namespace exec
+
+test "stage3_print_columns_down_and_across" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let down = plan_print_env(mut env, ["-rC".clone(), "2".clone(), "a".clone(), "b".clone(), "c".clone(), "d".clone(), "e".clone()])
+        assert down.text == "a  d\nb  e\nc\n"
+        let across = plan_print_env(mut env, ["-raC".clone(), "2".clone(), "a".clone(), "b".clone(), "c".clone(), "d".clone(), "e".clone(), "f".clone()])
+        assert across.text == "a  b\nc  d\ne  f\n"
+    }
+}
+
+test "stage3_read_array_echo_combination" {
+    let env = core.Env.new()
+    let r = builtin_read(mut env, ["-Ae".clone(), "array".clone()], "four five six\n".clone())
+    assert r.status == 0
+    assert r.output == "four\nfive\nsix\n"
+    // -e echoes the array fields without assigning them.
+    match env.vars.lookup("array".clone()) {
+        .None => assert true,
+        _ => assert false,
+    }
+}
+
+test "stage3_disable_p_operator_escaping" {
+    assert zshb_escape_disabled("f*g".clone(), ["*".clone()], false) == "f\\*g"
+    // A disabled '(' must not break an active ksh @(...) operator.
+    assert zshb_escape_disabled("@(a|b)".clone(), ["(".clone()], true) == "@(a|b)"
+    // Bare grouping is made literal.
+    assert zshb_escape_disabled("(a|b)".clone(), ["(".clone()], false) == "\\(a|b)"
+    // A disabled ksh '@(' makes the whole group literal.
+    let lit = zshb_escape_disabled("@(a|b)".clone(), ["@(".clone()], true)
+    assert lit != "@(a|b)"
+}
