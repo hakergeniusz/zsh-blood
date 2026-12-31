@@ -271,6 +271,12 @@ test "quote_d1 reports unterminated double quote at eof line" {
     assert line_one == 1
 }
 
+test "unterminated single quote reports eof line after newline" {
+    let src = "print 'abc\n"
+    assert cf_error_line(src) == 2
+    assert cf_error_line("print 'abc") == 1
+}
+
 test "mixed adjacent quoted heredoc delimiter concatenates" {
     // ab + 'cd' + $'ef' + "gh" -> delimiter abcdefgh; the terminator line is
     // the quote-removed concatenation, not the raw source word.

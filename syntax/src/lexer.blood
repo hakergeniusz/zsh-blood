@@ -243,7 +243,7 @@ fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
     out.push("'")
     let _ = l.bump() // '
     loop {
-        if l.at_end() { fail err("unterminated single quote", start_line) }
+        if l.at_end() { fail err("unterminated single quote", l.line) }
         let b = l.peek()
         if b == 39 {
             out.push("'")
