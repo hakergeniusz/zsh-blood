@@ -880,6 +880,109 @@ pub fn builtin_print_named(name: str, args: Vec<str>) -> PrintPlan {
 }
 
 // ===========================================================================
+/// `printf FORMAT [ARG...]` builtin. Handles the common conversions used by
+/// the assignment corpus, in particular `%g` with zsh's arithmetic evaluation
+/// of arguments (bare identifiers resolve to their shell values).
+pub fn builtin_printf_command(env: core.Env, args: Vec<str>) -> PrintPlan {
+    let out = std.bytes.Bytes.new()
+    if args.len() == 0 {
+        return PrintPlan { text: "", bytes: Vec.new<u8>(), fd: 1, status: 0, err: "" }
+    }
+    let fmt = args[0].clone()
+    let data = args.slice(1, args.len())
+    let fb = std.bytes.of_str(fmt)
+    let ai: u64 = 0
+    let passes: u64 = 0
+    loop {
+        let produced = false
+        let i: u64 = 0
+        let seg: u64 = 0
+        while i < fb.len() {
+            let c = fb[i]
+            if c == 92 {
+                out.push_bytes(fb[seg..i])
+                if i + 1 < fb.len() {
+                    let e = fb[i + 1]
+                    if e == 110 { out.push_byte(10) }
+                    else if e == 116 { out.push_byte(9) }
+                    else if e == 114 { out.push_byte(13) }
+                    else if e == 92 { out.push_byte(92) }
+                    else if e == 34 { out.push_byte(34) }
+                    else if e == 39 { out.push_byte(39) }
+                    else { out.push_byte(e) }
+                    i += 2
+                    seg = i
+                    continue
+                }
+                i += 1
+                seg = i
+                continue
+            }
+            if c == 37 {
+                out.push_bytes(fb[seg..i])
+                let j = i + 1
+                let conv: u8 = 0
+                while j < fb.len() {
+                    let b = fb[j]
+                    let alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+                    if alpha {
+                        conv = b
+                        j += 1
+                        break
+                    }
+                    if b == 37 {
+                        out.push_byte(37)
+                        conv = 37
+                        j += 1
+                        break
+                    }
+                    j += 1
+                }
+                i = j
+                seg = i
+                if conv == 0 { continue }
+                if conv == 37 { continue }
+                let arg = if ai < data.len() { data[ai].clone() } else { "".clone() }
+                if ai < data.len() { ai += 1 }
+                produced = true
+                if conv == 103 || conv == 71 {
+                    let scaled = zshb_float_eval(env, arg)
+                    let txt = zshb_format_g(scaled)
+                    out.push_str(txt)
+                } else if conv == 102 || conv == 70 {
+                    let scaled = zshb_float_eval(env, arg)
+                    let txt = zshb_format_f(scaled)
+                    out.push_str(txt)
+                } else if conv == 101 || conv == 69 {
+                    let scaled = zshb_float_eval(env, arg)
+                    let txt = zshb_format_e(scaled)
+                    out.push_str(txt)
+                } else if conv == 115 {
+                    out.push_str(arg.clone())
+                } else if conv == 100 || conv == 105 {
+                    let scaled = zshb_float_eval(env, arg)
+                    let iv = scaled / zshb_pow10(9)
+                    let nb = std.bytes.Bytes.new()
+                    nb.push_i64(iv)
+                    let rb = nb.into_vec()
+                    out.push_bytes(rb.view_of())
+                } else {
+                    out.push_str(arg.clone())
+                }
+                continue
+            }
+            i += 1
+        }
+        out.push_bytes(fb[seg..fb.len()])
+        passes += 1
+        if ai >= data.len() || passes > data.len() + 1 { break }
+        if !produced { break }
+    }
+    let bytes = out.into_vec()
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    PrintPlan { text: text, bytes: bytes, fd: 1, status: 0, err: "" }
+}
+
 // typeset / export / readonly / local / unset / set / shift
 // ===========================================================================
 
@@ -891,13 +994,25 @@ pub enum DeclareCmd {
     Export
     Readonly
     Local
+    Integer
+    Float
 }
 
 /// Rich result of a declaration builtin. The thin `apply_*` wrappers return
-/// only `status`; the integrator can use `message` for stderr.
+/// only `status`; the engine also uses `out` for `typeset -p` and `message`
+/// for diagnostics.
 pub struct DeclareResult {
     pub status: i32
     pub message: str
+    pub out: str
+}
+
+/// A pre-expanded array-literal operand following a declaration command
+/// (`typeset -aU u=(a b)` is parsed with the literal in SimpleCmd.assigns).
+pub struct DeclLit {
+    pub name: str
+    pub values: Vec<str>
+    pub append: bool
 }
 
 priv struct Existing {
@@ -936,6 +1051,340 @@ pub fn valid_identifier(name: str) -> bool {
         i += 1
     }
     true
+}
+
+// ---------------------------------------------------------------------------
+// Hidden variable attribute records (`typeset -i/-E/-F/-a/-A/-U/-l`)
+// ---------------------------------------------------------------------------
+
+pub fn zshb_attr_key(name: str) -> str {
+    "__zshb_attr_${name}"
+}
+
+pub fn zshb_attr_raw(env: core.Env, name: str) -> str {
+    match env.vars.lookup(zshb_attr_key(name.clone())) {
+        .Some(v) => match v {
+            core.Variable.Scalar { value, .. } => value.clone(),
+            _ => "".clone(),
+        },
+        .None => "".clone(),
+    }
+}
+
+fn zshb_str_has_byte(s: str, b: u8) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == b { return true }
+        i += 1
+    }
+    false
+}
+
+pub fn zshb_attr_has(env: core.Env, name: str, code: str) -> bool {
+    if code.len() == 0 { return false }
+    let attrs = zshb_attr_raw(env, name)
+    zshb_str_has_byte(attrs, code.byte(0))
+}
+
+pub fn zshb_attr_set(mut env: core.Env, name: str, attrs: str) {
+    if attrs.len() == 0 {
+        let _ = env.vars.remove(zshb_attr_key(name))
+        return
+    }
+    env.vars.insert(
+        zshb_attr_key(name),
+        core.Variable.Scalar { value: attrs.clone(), exported: false, readonly: false },
+    )
+}
+
+fn zshb_attr_without(attrs: str, remove: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < attrs.len() {
+        let b = attrs.byte(i)
+        if !zshb_str_has_byte(remove, b) { out.push_byte(b) }
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+pub fn zshb_attr_add(mut env: core.Env, name: str, attrs: str) {
+    let cur = zshb_attr_raw(env, name.clone())
+    let i: u64 = 0
+    while i < attrs.len() {
+        let b = attrs.byte(i)
+        if !zshb_str_has_byte(cur, b) {
+            cur.push_byte(b)
+        }
+        i += 1
+    }
+    zshb_attr_set(mut env, name, cur)
+}
+
+pub fn zshb_attr_clear(mut env: core.Env, name: str) {
+    let _ = env.vars.remove(zshb_attr_key(name))
+}
+
+fn zshb_in_function(env: core.Env) -> bool {
+    match env.vars.lookup("__zshb_depth") {
+        .Some(v) => match v {
+            core.Variable.Scalar { value, .. } => parse_decimal(value) > 0,
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scaled decimal floating point helpers (value * 1e9)
+// ---------------------------------------------------------------------------
+
+fn zshb_pow10(n: u64) -> i64 {
+    let r: i64 = 1
+    let i: u64 = 0
+    while i < n { r = r * 10; i += 1 }
+    r
+}
+
+pub fn zshb_float_parse(s: str) -> i64 {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && (s.byte(i) == 32 || s.byte(i) == 9 || s.byte(i) == 10 || s.byte(i) == 13) { i += 1 }
+    let neg = false
+    if i < n && (s.byte(i) == 45 || s.byte(i) == 43) {
+        neg = s.byte(i) == 45
+        i += 1
+    }
+    let int_part: i64 = 0
+    while i < n && s.byte(i) >= 48 && s.byte(i) <= 57 {
+        int_part = int_part * 10 + (s.byte(i) - 48).to_i64()
+        i += 1
+    }
+    let frac: i64 = 0
+    let fd: u64 = 0
+    if i < n && s.byte(i) == 46 {
+        i += 1
+        while i < n && s.byte(i) >= 48 && s.byte(i) <= 57 {
+            if fd < 9 {
+                frac = frac * 10 + (s.byte(i) - 48).to_i64()
+                fd += 1
+            }
+            i += 1
+        }
+    }
+    frac = frac * zshb_pow10(9 - fd)
+    let mut_scaled: i64 = int_part * zshb_pow10(9) + frac
+    if i < n && (s.byte(i) == 101 || s.byte(i) == 69) {
+        i += 1
+        let eneg = false
+        if i < n && (s.byte(i) == 45 || s.byte(i) == 43) {
+            eneg = s.byte(i) == 45
+            i += 1
+        }
+        let exp: u64 = 0
+        while i < n && s.byte(i) >= 48 && s.byte(i) <= 57 {
+            exp = exp * 10 + (s.byte(i) - 48).to_u64()
+            i += 1
+        }
+        if exp < 18 {
+            if eneg {
+                mut_scaled = mut_scaled / zshb_pow10(exp)
+            } else {
+                mut_scaled = mut_scaled * zshb_pow10(exp)
+            }
+        }
+    }
+    if neg { 0 - mut_scaled } else { mut_scaled }
+}
+
+fn f_skip_ws(s: str, p: u64) -> u64 {
+    let i = p
+    while i < s.len() {
+        let b = s.byte(i)
+        if b != 32 && b != 9 && b != 10 && b != 13 { break }
+        i += 1
+    }
+    i
+}
+
+fn f_parse_primary(env: core.Env, s: str, pos: u64) -> (u64, i64) {
+    let p = f_skip_ws(s, pos)
+    if p >= s.len() { return (p, 0) }
+    if s.byte(p) == 40 {
+        let r = f_parse_expr(env, s, p + 1)
+        let q = f_skip_ws(s, r.0)
+        if q < s.len() && s.byte(q) == 41 { return (q + 1, r.1) }
+        return (q, r.1)
+    }
+    if s.byte(p) == 43 { return f_parse_primary(env, s, p + 1) }
+    if s.byte(p) == 45 {
+        let r = f_parse_primary(env, s, p + 1)
+        return (r.0, 0 - r.1)
+    }
+    let b = s.byte(p)
+    if (b >= 48 && b <= 57) || b == 46 {
+        let i = p
+        while i < s.len() {
+            let c = s.byte(i)
+            let digit = c >= 48 && c <= 57
+            let dot = c == 46
+            let ex = c == 101 || c == 69
+            if digit || dot || ex {
+                i += 1
+                continue
+            }
+            if (c == 43 || c == 45) && i > p && (s.byte(i - 1) == 101 || s.byte(i - 1) == 69) {
+                i += 1
+                continue
+            }
+            break
+        }
+        let tok = s[p..i].clone()
+        return (i, zshb_float_parse(tok))
+    }
+    if be_is_ident_start(b) {
+        let i = p
+        while i < s.len() && is_ident_char(s.byte(i)) { i += 1 }
+        let name = s[p..i].clone()
+        let val = match env.get_scalar(name) { .Some(v) => zshb_float_parse(v), .None => 0 }
+        return (i, val)
+    }
+    (p + 1, 0)
+}
+
+fn f_parse_term(env: core.Env, s: str, pos: u64) -> (u64, i64) {
+    let r = f_parse_primary(env, s, pos)
+    let p = r.0
+    let val = r.1
+    loop {
+        let q = f_skip_ws(s, p)
+        if q >= s.len() { break }
+        let c = s.byte(q)
+        if c == 42 {
+            let rr = f_parse_primary(env, s, q + 1)
+            p = rr.0
+            val = (val * rr.1) / zshb_pow10(9)
+            continue
+        }
+        if c == 47 {
+            let rr = f_parse_primary(env, s, q + 1)
+            p = rr.0
+            if rr.1 != 0 { val = (val * zshb_pow10(9)) / rr.1 } else { val = 0 }
+            continue
+        }
+        break
+    }
+    (p, val)
+}
+
+fn f_parse_expr(env: core.Env, s: str, pos: u64) -> (u64, i64) {
+    let r = f_parse_term(env, s, pos)
+    let p = r.0
+    let val = r.1
+    loop {
+        let q = f_skip_ws(s, p)
+        if q >= s.len() { break }
+        let c = s.byte(q)
+        if c == 43 {
+            let rr = f_parse_term(env, s, q + 1)
+            p = rr.0
+            val = val + rr.1
+            continue
+        }
+        if c == 45 {
+            let rr = f_parse_term(env, s, q + 1)
+            p = rr.0
+            val = val - rr.1
+            continue
+        }
+        break
+    }
+    (p, val)
+}
+
+pub fn zshb_float_eval(env: core.Env, src: str) -> i64 {
+    let p = f_skip_ws(src, 0)
+    if p >= src.len() { return 0 }
+    let r = f_parse_expr(env, src, p)
+    r.1
+}
+
+fn zshb_pad_left(s: str, width: u64) -> str {
+    if s.len() >= width { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    let pad = width - s.len()
+    let i: u64 = 0
+    while i < pad { out.push_byte(48); i += 1 }
+    out.push_str(s)
+    out.into_str_lossy()
+}
+
+fn zshb_pad_right(s: str, width: u64) -> str {
+    if s.len() >= width { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    out.push_str(s)
+    let pad = width - s.len()
+    let i: u64 = 0
+    while i < pad { out.push_byte(48); i += 1 }
+    out.into_str_lossy()
+}
+
+pub fn zshb_format_e(scaled: i64) -> str {
+    if scaled == 0 { return "0.000000000e+00" }
+    let neg = scaled < 0
+    let absv = if neg { 0 - scaled } else { scaled }
+    let intp = absv / zshb_pow10(9)
+    let frac = absv % zshb_pow10(9)
+    let ints = "${intp}"
+    let fracs = zshb_pad_left("${frac}", 9)
+    let sign = if neg { "-" } else { "" }
+    if intp > 0 {
+        let exp = ints.len() - 1
+        let source = "${ints}${fracs}"
+        let first = source[0..1].clone()
+        let rest = zshb_pad_right(source[1..source.len()].clone(), 9)[0..9].clone()
+        let esign = "+"
+        let expstr = zshb_pad_left("${exp}", 2)
+        return "${sign}${first}.${rest}e${esign}${expstr}"
+    }
+    let idx: u64 = 0
+    let found = false
+    while idx < fracs.len() {
+        if fracs.byte(idx) != 48 { found = true; break }
+        idx += 1
+    }
+    if !found { return "0.000000000e+00" }
+    let exp = 0 - (idx.to_i64() + 1)
+    let source = fracs[idx..fracs.len()].clone()
+    let first = source[0..1].clone()
+    let rest = zshb_pad_right(source[1..source.len()].clone(), 9)[0..9].clone()
+    let expstr = zshb_pad_left("${0 - exp}", 2)
+    "${sign}${first}.${rest}e-${expstr}"
+}
+
+pub fn zshb_format_f(scaled: i64) -> str {
+    let neg = scaled < 0
+    let absv = if neg { 0 - scaled } else { scaled }
+    let intp = absv / zshb_pow10(9)
+    let frac = absv % zshb_pow10(9)
+    let sign = if neg { "-" } else { "" }
+    let fracs = zshb_pad_left("${frac}", 9)
+    "${sign}${intp}.${fracs}0"
+}
+
+pub fn zshb_format_g(scaled: i64) -> str {
+    if scaled == 0 { return "0" }
+    let neg = scaled < 0
+    let absv = if neg { 0 - scaled } else { scaled }
+    let intp = absv / zshb_pow10(9)
+    let frac = absv % zshb_pow10(9)
+    let sign = if neg { "-" } else { "" }
+    if frac == 0 { return "${sign}${intp}" }
+    let fracs = zshb_pad_left("${frac}", 9)
+    let end = fracs.len()
+    while end > 0 && fracs.byte(end - 1) == 48 { end -= 1 }
+    let trimmed = fracs[0..end].clone()
+    "${sign}${intp}.${trimmed}"
 }
 
 fn inspect_var(env: core.Env, name: str) -> Existing {
@@ -978,48 +1427,168 @@ fn inspect_var(env: core.Env, name: str) -> Existing {
 }
 
 fn declare_error(msg: str) -> DeclareResult {
-    DeclareResult { status: 1, message: msg.clone() }
+    DeclareResult { status: 1, message: msg.clone(), out: "" }
 }
 
-/// Shared implementation of `typeset`, `export`, `readonly` and `local`.
-///
-/// Supports combined `-a -A -x -r -i -g` flags, `NAME=value`, `NAME+=value`,
-/// and bare `NAME` attribute updates. `-i` is accepted but the integer
-/// attribute is not persisted (core.Variable has no integer variant); the
-/// value is stored as a scalar string.
-pub fn apply_declare(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd) -> DeclareResult {
+fn render_scalar_value(v: str) -> str {
+    if v.len() == 0 { return "''" }
+    let safe = true
+    let i: u64 = 0
+    while i < v.len() {
+        let c = v.byte(i)
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || c == 95 || c == 45 || c == 46 || c == 47 || c == 58 || c == 43
+        if !ok { safe = false; break }
+        i += 1
+    }
+    if safe { return v.clone() }
+    let out = std.bytes.Bytes.new()
+    out.push_str("'")
+    let j: u64 = 0
+    while j < v.len() {
+        let b = v.byte(j)
+        if b == 39 { out.push_str("'\\''") } else { out.push_byte(b) }
+        j += 1
+    }
+    out.push_str("'")
+    out.into_str_lossy()
+}
+
+pub fn render_typeset_line(env: core.Env, name: str) -> str {
+    let attrs = zshb_attr_raw(env, name.clone())
+    let has = faux_attr_has(attrs.clone(), "A")
+    let has_a = faux_attr_has(attrs.clone(), "a")
+    let has_u = faux_attr_has(attrs.clone(), "U")
+    let has_i = faux_attr_has(attrs.clone(), "i")
+    let has_e = faux_attr_has(attrs.clone(), "E")
+    let has_f = faux_attr_has(attrs.clone(), "F")
+    let flags = "typeset"
+    if has { flags.push(" -A") }
+    if has_a {
+        if has_u { flags.push(" -aU") } else { flags.push(" -a") }
+    }
+    if has_i { flags.push(" -i") }
+    if has_e { flags.push(" -E") }
+    if has_f { flags.push(" -F") }
+    match env.vars.lookup(name.clone()) {
+        .Some(v) => match v {
+            .Scalar { value, .. } => "${flags} ${name}=${render_scalar_value(value.clone())}\n",
+            .Array { values, .. } => {
+                let body = std.bytes.Bytes.new()
+                let i: u64 = 0
+                while i < values.len() {
+                    if i > 0 { body.push_str(" ") }
+                    body.push_str(render_scalar_value(values[i].clone()))
+                    i += 1
+                }
+                let text = body.into_str_lossy()
+                if text.len() == 0 {
+                    "${flags} ${name}=( )\n"
+                } else {
+                    "${flags} ${name}=( ${text} )\n"
+                }
+            }
+            .Assoc { entries, .. } => {
+                let body = std.bytes.Bytes.new()
+                let first = true
+                for k in entries.keys() {
+                    if !first { body.push_str(" ") }
+                    first = false
+                    body.push_str("[")
+                    body.push_str(k.clone())
+                    body.push_str("]=")
+                    body.push_str(render_scalar_value(entries.lookup(k.clone()) ?? ""))
+                }
+                let text = body.into_str_lossy()
+                if text.len() == 0 {
+                    "${flags} ${name}=( )\n"
+                } else {
+                    "${flags} ${name}=( ${text} )\n"
+                }
+            }
+        },
+        .None => "${flags} ${name}\n",
+    }
+}
+
+fn faux_attr_has(attrs: str, code: str) -> bool {
+    if code.len() == 0 { return false }
+    zshb_str_has_byte(attrs, code.byte(0))
+}
+
+fn decl_scalar_set(mut env: core.Env, name: str, value: str, exported: bool, readonly: bool, attrs: str) {
+    env.vars.insert(name.clone(), core.Variable.Scalar {
+        value: value.clone(), exported: exported, readonly: readonly,
+    })
+    zshb_attr_set(mut env, name, attrs)
+}
+
+fn decl_array_set(mut env: core.Env, name: str, values: Vec<str>, exported: bool, readonly: bool, attrs: str) {
+    env.vars.insert(name.clone(), core.Variable.Array {
+        values: values.clone(), exported: exported, readonly: readonly,
+    })
+    zshb_attr_set(mut env, name, attrs)
+}
+
+fn decl_assoc_set(mut env: core.Env, name: str, entries: Map<str, str>, exported: bool, readonly: bool, attrs: str) {
+    env.vars.insert(name.clone(), core.Variable.Assoc {
+        entries: entries.clone(), exported: exported, readonly: readonly,
+    })
+    zshb_attr_set(mut env, name, attrs)
+}
+
+fn dedupe_decl_values(values: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for v in values {
+        let seen = false
+        for e in out {
+            if e == v { seen = true; break }
+        }
+        if !seen { out.push(v.clone()) }
+    }
+    out
+}
+
+/// Shared declaration engine used by `typeset`/`declare`/`local`/`export`/
+/// `readonly` and the `integer`/`float` builtins. `lits` carries array-literal
+/// operands parsed into SimpleCmd.assigns.
+pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, lits: Vec<DeclLit>) -> DeclareResult {
     let base_export = cmd is .Export
     let base_readonly = cmd is .Readonly
     let want_array = false
     let want_assoc = false
     let want_export = false
     let want_readonly = false
+    let want_int = cmd is .Integer
+    let want_e = cmd is .Float
+    let want_f = false
+    let want_unique = false
+    let want_print = false
     let i: u64 = 0
     let opts_done = false
     while i < args.len() {
         let a = args[i].clone()
-        if opts_done {
-            break
-        }
+        if opts_done { break }
         if a == "--" {
             opts_done = true
             i += 1
-            continue
+            break
         }
         if a.len() >= 2 && a.byte(0) == 45 {
             let j: u64 = 1
             while j < a.len() {
                 let ch = a.byte(j)
-                if ch == 97 {
-                    want_array = true
-                } else if ch == 65 {
-                    want_assoc = true
-                } else if ch == 120 {
-                    want_export = true
-                } else if ch == 114 {
-                    want_readonly = true
-                } else if ch == 105 || ch == 103 {
-                    // -i integer (not persisted), -g global (flat env).
+                if ch == 97 { want_array = true }
+                else if ch == 65 { want_assoc = true }
+                else if ch == 120 { want_export = true }
+                else if ch == 114 { want_readonly = true }
+                else if ch == 105 { want_int = true }
+                else if ch == 69 { want_e = true; want_f = false }
+                else if ch == 70 { want_f = true; want_e = false }
+                else if ch == 85 { want_unique = true }
+                else if ch == 112 { want_print = true }
+                else if ch == 103 {
+                    // -g global (flat env already global)
                 } else {
                     let msg = std.bytes.Bytes.new()
                     msg.push_str("bad option: -")
@@ -1031,15 +1600,28 @@ pub fn apply_declare(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd) -> Decl
             i += 1
             continue
         }
-        // First non-option ends flag parsing; this token is an operand.
-        opts_done = true
+        break
     }
     let oi = i
+    if want_print {
+        let out = ""
+        let k = oi
+        while k < args.len() {
+            let nm = args[k].clone()
+            k += 1
+            if env.vars.contains(nm.clone()) || zshb_attr_raw(env, nm.clone()).len() > 0 {
+                out.push(render_typeset_line(env, nm))
+            }
+        }
+        return DeclareResult { status: 0, message: "", out: out }
+    }
+    let local_here = (cmd is .Local) || zshb_in_function(env)
     let first_error = ""
-    while oi < args.len() {
-        let tok = args[oi].clone()
-        oi += 1
-        // Locate an assignment operator. `+=` must be checked before `=`.
+    // Operand tokens in args.
+    let k = oi
+    while k < args.len() {
+        let tok = args[k].clone()
+        k += 1
         let plus_eq = tok.find("+=") catch { NotFound { .. } => 0 }
         let eq = tok.find("=") catch { NotFound { .. } => 0 }
         let is_append = plus_eq > 0
@@ -1060,8 +1642,8 @@ pub fn apply_declare(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd) -> Decl
             first_error = "not an identifier"
             continue
         }
-        let ex = inspect_var(env, name)
-        if is_assign && ex.exists && ex.readonly {
+        let ex = inspect_var(env, name.clone())
+        if (is_assign || is_append) && ex.exists && ex.readonly {
             first_error = "read-only variable"
             continue
         }
@@ -1069,53 +1651,133 @@ pub fn apply_declare(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd) -> Decl
         let readonly_flag = ex.readonly || want_readonly || base_readonly
         if want_assoc {
             let entries = Map.new<str, str>()
-            env.vars.insert(name.clone(), core.Variable.Assoc {
-                entries: entries,
-                exported: export_flag,
-                readonly: readonly_flag,
-            })
+            if is_assign && value.len() > 0 {
+                // `typeset -A name=value` is not a pair list in zsh; keep empty.
+                let _ = value
+            }
+            let attrs = "A"
+            if want_unique { attrs.push("U") }
+            if local_here { attrs.push("l") }
+            decl_assoc_set(mut env, name, entries, export_flag, readonly_flag, attrs)
             continue
         }
         if want_array {
-            let vals = if is_assign {
-                let v = Vec.new<str>()
-                v.push(value)
-                v
-            } else if ex.is_array {
-                ex.values.clone()
-            } else {
-                Vec.new<str>()
+            let vals: Vec<str> = Vec.new<str>()
+            if is_assign && value.len() > 0 {
+                vals.push(value.clone())
             }
-            env.vars.insert(name.clone(), core.Variable.Array {
-                values: vals,
-                exported: export_flag,
-                readonly: readonly_flag,
-            })
+            if want_unique { vals = dedupe_decl_values(vals) }
+            let attrs = "a"
+            if want_unique { attrs.push("U") }
+            if local_here { attrs.push("l") }
+            decl_array_set(mut env, name, vals, export_flag, readonly_flag, attrs)
             continue
         }
-        // Scalar path (also the default for bare names and +=).
+        let ex_attrs = zshb_attr_raw(env, name.clone())
+        let numeric_int = want_int || faux_attr_has(ex_attrs.clone(), "i")
+        let numeric_e = want_e || faux_attr_has(ex_attrs.clone(), "E")
+        let numeric_f = want_f || faux_attr_has(ex_attrs.clone(), "F")
+        if numeric_int {
+            let old: i64 = if ex.exists && !ex.is_array && ex.values.len() > 0 {
+                parse_decimal(ex.values[0].clone())
+            } else { 0 }
+            let rhs: i64 = if is_assign { expand.eval_arith_mut(mut env, value.clone()) catch { _ => 0 } } else { 0 }
+            let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if ex.exists { old } else { 0 }
+            let attrs = "i"
+            if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
+            if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
+            decl_scalar_set(mut env, name, "${res}", export_flag, readonly_flag, attrs)
+            continue
+        }
+        if numeric_e || numeric_f {
+            let old: i64 = if ex.exists && !ex.is_array && ex.values.len() > 0 {
+                zshb_float_parse(ex.values[0].clone())
+            } else { 0 }
+            let rhs: i64 = if is_assign { zshb_float_eval(env, value.clone()) } else { 0 }
+            let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if ex.exists { old } else { 0 }
+            let stored = if numeric_f { zshb_format_e(res) } else { zshb_format_e(res) }
+            let attrs = if numeric_f { "F" } else { "E" }
+            if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
+            if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
+            decl_scalar_set(mut env, name, stored, export_flag, readonly_flag, attrs)
+            continue
+        }
         let new_value: str = ""
         if is_append {
-            let old = if ex.values.len() > 0 { ex.values[0].clone() } else { "" }
+            let old = if ex.exists && !ex.is_array && ex.values.len() > 0 { ex.values[0].clone() } else { "" }
             new_value = "${old}${value}"
         } else if is_assign {
             new_value = value
         } else if ex.exists && !ex.is_array {
-            // Bare `typeset -x NAME` keeps the existing value.
             new_value = ex.values[0].clone()
         } else {
             new_value = ""
         }
-        env.vars.insert(name.clone(), core.Variable.Scalar {
-            value: new_value,
-            exported: export_flag,
-            readonly: readonly_flag,
-        })
+        let attrs = ""
+        if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
+        if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
+        if want_unique { attrs.push("U") }
+        decl_scalar_set(mut env, name, new_value, export_flag, readonly_flag, attrs)
+    }
+    // Pre-expanded array-literal operands.
+    for lit in lits {
+        let name = lit.name.clone()
+        if !valid_identifier(name.clone()) {
+            first_error = "not an identifier"
+            continue
+        }
+        let ex = inspect_var(env, name.clone())
+        if ex.exists && ex.readonly {
+            first_error = "read-only variable"
+            continue
+        }
+        let export_flag = ex.exported || want_export || base_export
+        let readonly_flag = ex.readonly || want_readonly || base_readonly
+        if want_assoc || faux_attr_has(zshb_attr_raw(env, name.clone()), "A") {
+            let entries = Map.new<str, str>()
+            if lit.append {
+                match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Assoc { entries: old, .. }) => { entries = old.clone() }
+                    _ => {}
+                }
+            }
+            let j: u64 = 0
+            while j + 1 < lit.values.len() {
+                entries.insert(lit.values[j].clone(), lit.values[j + 1].clone())
+                j += 2
+            }
+            let attrs = "A"
+            if want_unique { attrs.push("U") }
+            if local_here { attrs.push("l") }
+            decl_assoc_set(mut env, name, entries, export_flag, readonly_flag, attrs)
+            continue
+        }
+        let values: Vec<str> = Vec.new<str>()
+        if lit.append {
+            match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Array { values: old, .. }) => {
+                    for v in old { values.push(v.clone()) }
+                }
+                .Some(core.Variable.Scalar { value: old, .. }) => { values.push(old.clone()) }
+                _ => {}
+            }
+        }
+        for v in lit.values { values.push(v.clone()) }
+        if want_unique { values = dedupe_decl_values(values) }
+        let attrs = "a"
+        if want_unique { attrs.push("U") }
+        if local_here { attrs.push("l") }
+        decl_array_set(mut env, name, values, export_flag, readonly_flag, attrs)
     }
     if first_error.len() > 0 {
-        return DeclareResult { status: 1, message: first_error }
+        return DeclareResult { status: 1, message: first_error, out: "" }
     }
-    DeclareResult { status: 0, message: "" }
+    DeclareResult { status: 0, message: "", out: "" }
+}
+
+/// Shared implementation of `typeset`, `export`, `readonly` and `local`.
+pub fn apply_declare(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd) -> DeclareResult {
+    apply_declare_full(mut env, args, cmd, Vec.new<DeclLit>())
 }
 
 /// `typeset` entry point (status only).
@@ -1147,9 +1809,7 @@ pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
     let opts_done = false
     while i < args.len() {
         let a = args[i].clone()
-        if opts_done {
-            break
-        }
+        if opts_done { break }
         if a == "--" {
             opts_done = true
             i += 1
@@ -1158,10 +1818,7 @@ pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
         if a.len() >= 2 && a.byte(0) == 45 {
             let j: u64 = 1
             while j < a.len() {
-                if a.byte(j) == 102 {
-                    functions = true
-                }
-                // -v is the default; other chars accepted loosely.
+                if a.byte(j) == 102 { functions = true }
                 j += 1
             }
             i += 1
@@ -1177,12 +1834,13 @@ pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
             let _ = env.functions.remove(name)
             continue
         }
-        let ex = inspect_var(env, name)
+        let ex = inspect_var(env, name.clone())
         if ex.exists && ex.readonly {
             status = 1
             continue
         }
-        let _ = env.vars.remove(name)
+        let _ = env.vars.remove(name.clone())
+        zshb_attr_clear(mut env, name)
     }
     status
 }

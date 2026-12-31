@@ -1169,6 +1169,34 @@ fn prep_word(mut env: core.Env, w: core.Word) -> core.Word
     while idx < w.parts.len() {
         let p = w.parts.get_cloned(idx) ?? core.WordPart.Lit { text: "", quote: core.QuoteKind.Unquoted }
         match p {
+            .Var { name } => {
+                let merged = false
+                if idx + 1 < w.parts.len() {
+                    let np = w.parts.get_cloned(idx + 1) ?? core.WordPart.Lit { text: "", quote: core.QuoteKind.Unquoted }
+                    match np {
+                        .Lit { text, quote } => {
+                            if text.starts_with("[") {
+                                let rb = text.find("]") catch { _ => 0 }
+                                if rb > 0 && text.contains("]") {
+                                    let sub = text[0..rb + 1].clone()
+                                    let body = "${name}${sub}"
+                                    parts.push(core.WordPart.Param { body: body, quote: quote })
+                                    if rb + 1 < text.len() {
+                                        let rem = text[rb + 1..text.len()].clone()
+                                        parts.push(core.WordPart.Lit { text: rem, quote: quote })
+                                    }
+                                    idx += 1
+                                    merged = true
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if !merged {
+                    parts.push(core.WordPart.Var { name: name })
+                }
+            }
             .CmdSub { body, .. } => {
                 let captured = run_cmdsub_capture(mut env, body)
                 parts.push(core.WordPart.Lit { text: captured, quote: core.QuoteKind.Single })
@@ -1190,6 +1218,29 @@ fn prep_word(mut env: core.Env, w: core.Word) -> core.Word
         idx += 1
     }
     core.Word { parts }
+}
+
+fn zshb_glob_field(env: core.Env, field: str, opts: expand.GlobOptions) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let pwd = env_get_scalar(env, "PWD")
+    let use_prefix = pwd.len() > 0 && !field.starts_with("/")
+    let pattern = if use_prefix {
+        if pwd.ends_with("/") { "${pwd}${field}" } else { "${pwd}/${field}" }
+    } else {
+        field.clone()
+    }
+    let raw: Vec<str> = expand.expand_glob_opts(pattern.clone(), opts) catch { _ => [] }
+    let out: Vec<str> = Vec.new<str>()
+    let prefix = if use_prefix {
+        if pwd.ends_with("/") { pwd.clone() } else { "${pwd}/" }
+    } else { "" }
+    for m in raw {
+        if use_prefix && m.starts_with(prefix.clone()) {
+            out.push(m[prefix.len()..m.len()].clone())
+        } else {
+            out.push(m.clone())
+        }
+    }
+    out
 }
 
 fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
@@ -1241,7 +1292,7 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
     for f in braced {
         if glob_on && do_glob && field_has_glob_magic(f) {
             let opts = expand.GlobOptions { dotglob: false, nullglob: nullglob, nomatch_error: false }
-            let gs: Vec<str> = expand.expand_glob_opts(f.clone(), opts) catch { _ => [f.clone()] }
+            let gs: Vec<str> = zshb_glob_field(env, f.clone(), opts)
             for g in gs {
                 out.push(g.clone())
             }
@@ -1392,136 +1443,650 @@ fn parse_array_elements(mut env: core.Env, inner: str) -> Vec<str>
     Vec.new<str>()
 }
 
-/// Handle `name[key]=value` indexed/associative assignments. Returns `None`
-/// when `raw_name` is not an indexed assignment; otherwise the shell status.
-fn apply_indexed_assignment(mut env: core.Env, raw_name: str, w: core.Word) -> Option<i32>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-{
-    let lb = raw_name.find("[") catch { _ => return .None }
-    if lb == 0 || !raw_name.ends_with("]") { return .None }
-    let base = raw_name[0..lb].clone()
-    let key = raw_name[lb + 1..raw_name.len() - 1].clone()
-    let value = exec_expand_str(mut env, w)
+fn zshb_slice_text(s: str, lo: u64, hi: u64) -> str {
+    if lo >= hi { return "" }
+    if hi > s.len() { return s[lo..s.len()].clone() }
+    s[lo..hi].clone()
+}
 
-    // Associative array: literal key.
-    let is_assoc = match env.vars.lookup(base.clone()) {
-        .Some(core.Variable.Assoc { .. }) => true,
-        _ => false,
+fn zshb_eval_src_get(env: core.Env) -> str {
+    match env.vars.lookup("__zshb_eval_src") {
+        .Some(v) => match v {
+            core.Variable.Scalar { value, .. } => value.clone(),
+            _ => "".clone(),
+        },
+        .None => "".clone(),
     }
-    if is_assoc {
-        let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
-            .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
-            _ => Map.new<str, str>(),
-        }
-        let exported = match env.vars.lookup(base.clone()) {
-            .Some(core.Variable.Assoc { exported, .. }) => exported,
-            _ => false,
-        }
-        let readonly = match env.vars.lookup(base.clone()) {
-            .Some(core.Variable.Assoc { readonly, .. }) => readonly,
-            _ => false,
-        }
-        if readonly {
-            std.sys.Stdio.eprintln("zsh-blood: read-only variable: ${base}")
-            return .Some(1)
-        }
-        entries.insert(key, value)
-        env.vars.insert(base, core.Variable.Assoc { entries, exported, readonly })
-        return .Some(0)
-    }
+}
 
-    // Indexed array: arithmetic subscript (1-based, negative from the end).
-    let is_array = match env.vars.lookup(base.clone()) {
-        .Some(core.Variable.Array { .. }) => true,
-        _ => false,
+fn zshb_find_line(src: str, needle: str) -> u64 {
+    if needle.len() == 0 { return 0 }
+    let lines = src.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        if lines[i].contains(needle.clone()) { return i + 1 }
+        i += 1
     }
-    if is_array {
-        let idx = expand.eval_arith_mut(mut env, key) catch { _ => 0 }
-        let values: Vec<str> = match env.vars.lookup(base.clone()) {
-            .Some(core.Variable.Array { values, .. }) => values.clone(),
-            _ => Vec.new<str>(),
+    0
+}
+
+fn zshb_assign_prefix(env: core.Env, needle: str) -> str {
+    let src = zshb_eval_src_get(env)
+    if src.len() > 0 {
+        let line = zshb_find_line(src, needle)
+        if line == 0 { return "(eval):1: " }
+        return "(eval):${line}: "
+    }
+    "zsh-blood: "
+}
+
+fn zshb_assign_fail(env: core.Env, needle: str, msg: str) -> i32 needs { std.sys.Stdio } {
+    let prefix = zshb_assign_prefix(env, needle)
+    std.sys.Stdio.eprintln("${prefix}${msg}")
+    1
+}
+
+fn zshb_assign_needle(raw_name: str, w: core.Word) -> str {
+    let stripped = if raw_name.ends_with("+") {
+        zshb_slice_text(raw_name.clone(), 0, raw_name.len() - 1)
+    } else {
+        raw_name.clone()
+    }
+    if stripped.contains("[") { return stripped.clone() }
+    match array_literal_inner(clone_word(w)) {
+        .Some(_) => "${stripped}=(",
+        .None => if raw_name.ends_with("+") { "${stripped}+=" } else { "${stripped}=" },
+    }
+}
+
+fn zshb_split_range(sub: str) -> Option<(str, str)> {
+    let depth: i64 = 0
+    let i: u64 = 0
+    loop {
+        if i >= sub.len() { break .None }
+        let c = sub.byte(i)
+        if c == 91 || c == 40 { depth += 1 }
+        else if c == 93 || c == 41 { depth -= 1 }
+        else if c == 44 && depth == 0 {
+            break .Some((zshb_slice_text(sub.clone(), 0, i), zshb_slice_text(sub.clone(), i + 1, sub.len())))
         }
-        let exported = env.is_exported(base.clone())
-        let readonly = env.is_readonly(base.clone())
-        if readonly {
-            std.sys.Stdio.eprintln("zsh-blood: read-only variable: ${base}")
-            return .Some(1)
+        i += 1
+    }
+}
+
+fn zshb_eval_sub(mut env: core.Env, text: str) -> i64 {
+    expand.eval_arith_mut(mut env, text) catch { _ => 0 }
+}
+
+fn zshb_scalar_index_assign(mut env: core.Env, old: str, sub: str, append: bool, rhs: str) -> str {
+    let len = old.len().to_i64()
+    match zshb_split_range(sub.clone()) {
+        .Some(pair) => {
+            let lo = zshb_eval_sub(mut env, pair.0)
+            let hi = zshb_eval_sub(mut env, pair.1)
+            let lo1 = if lo < 0 { len + 1 + lo } else { lo }
+            let hi1 = if hi < 0 { len + 1 + hi } else { hi }
+            if hi1 < 1 {
+                return "${rhs}${old}"
+            }
+            let l = if lo1 < 1 { 1 } else if lo1 > len + 1 { len + 1 } else { lo1 }
+            let h = if hi1 > len { len } else if hi1 < 1 { 1 } else { hi1 }
+            if l > len {
+                return "${old}${rhs}"
+            }
+            if h < l { h = l }
+            let l0 = (l - 1).to_u64()
+            let h0 = h.to_u64()
+            let sel = zshb_slice_text(old.clone(), l0, h0)
+            let repl = if append { "${sel}${rhs}" } else { rhs.clone() }
+            return "${zshb_slice_text(old.clone(), 0, l0)}${repl}${zshb_slice_text(old.clone(), h0, old.len())}"
         }
-        let n = values.len().to_i64()
-        let zero = if idx > 0 { idx - 1 } else { n + idx }
-        if zero < 0 { return .Some(1) }
-        let uz = zero.to_u64()
-        while values.len() <= uz { values.push("".clone()) }
-        values[uz] = value
-        match env.assign_array(base.clone(), values) {
-            .Ok(()) => return .Some(0),
-            .Err(e) => {
-                std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
-                return .Some(1)
+        .None => {
+            let idx = zshb_eval_sub(mut env, sub)
+            let pos1 = if idx < 0 { len + 1 + idx } else { idx }
+            if pos1 < 1 {
+                return "${rhs}${old}"
+            }
+            if pos1 > len + 1 {
+                // Appending beyond the end inserts at the end.
+                if append { return "${old}${rhs}" }
+                return "${old}${rhs}"
+            }
+            let pos = pos1.to_u64()
+            let start = pos - 1
+            if pos1 > len {
+                return "${old}${rhs}"
+            }
+            let end = pos
+            let sel = zshb_slice_text(old.clone(), start, end)
+            let repl = if append { "${sel}${rhs}" } else { rhs.clone() }
+            "${zshb_slice_text(old.clone(), 0, start)}${repl}${zshb_slice_text(old.clone(), end, old.len())}"
+        }
+    }
+}
+
+fn zshb_dedupe_values(values: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for v in values {
+        let seen = false
+        for e in out {
+            if e == v { seen = true; break }
+        }
+        if !seen { out.push(v.clone()) }
+    }
+    out
+}
+
+fn zshb_array_replace_range(old: Vec<str>, lo: i64, hi: i64, rhs: Vec<str>) -> Vec<str> {
+    let old_len = old.len().to_i64()
+    let start0: i64 = if lo < 1 { 0 } else { lo - 1 }
+    let newv: Vec<str> = Vec.new<str>()
+    let upto = if start0 < old_len { start0 } else { old_len }
+    let i: i64 = 0
+    while i < upto {
+        newv.push(old.get_cloned(i.to_u64()) ?? "")
+        i += 1
+    }
+    while newv.len().to_i64() < start0 {
+        newv.push("".clone())
+    }
+    for r in rhs { newv.push(r.clone()) }
+    let end0: i64 = if hi < 1 { start0 } else if hi > old_len { old_len } else { hi }
+    let j = if end0 > start0 { end0 } else { start0 }
+    while j < old_len {
+        newv.push(old.get_cloned(j.to_u64()) ?? "")
+        j += 1
+    }
+    newv
+}
+
+fn zshb_array_insert_at(old: Vec<str>, pos0: i64, rhs: Vec<str>) -> Vec<str> {
+    let old_len = old.len().to_i64()
+    let p = if pos0 < 0 { 0 } else { pos0 }
+    let newv: Vec<str> = Vec.new<str>()
+    let upto = if p < old_len { p } else { old_len }
+    let i: i64 = 0
+    while i < upto {
+        newv.push(old.get_cloned(i.to_u64()) ?? "")
+        i += 1
+    }
+    while newv.len().to_i64() < p { newv.push("".clone()) }
+    for r in rhs { newv.push(r.clone()) }
+    let j = if p <= old_len { p } else { old_len }
+    while j < old_len {
+        newv.push(old.get_cloned(j.to_u64()) ?? "")
+        j += 1
+    }
+    newv
+}
+
+fn zshb_store_array(mut env: core.Env, base: str, values: Vec<str>, keep_unique: bool, is_numeric_cleared: bool) {
+    let exported = env.is_exported(base.clone())
+    let readonly = env.is_readonly(base.clone())
+    let local_attr = zshb_attr_has(env, base.clone(), "l")
+    let unique_attr = keep_unique || zshb_attr_has(env, base.clone(), "U")
+    let vals = if unique_attr { zshb_dedupe_values(values) } else { values }
+    env.vars.insert(base.clone(), core.Variable.Array {
+        values: vals.clone(), exported: exported, readonly: readonly,
+    })
+    let attrs = "a"
+    if unique_attr { attrs.push("U") }
+    if local_attr { attrs.push("l") }
+    zshb_attr_set(mut env, base, attrs)
+}
+
+fn zshb_store_scalar(mut env: core.Env, base: str, value: str, keep_attrs: str) {
+    let exported = env.is_exported(base.clone())
+    let readonly = env.is_readonly(base.clone())
+    env.vars.insert(base.clone(), core.Variable.Scalar {
+        value: value.clone(), exported: exported, readonly: readonly,
+    })
+    zshb_attr_set(mut env, base, keep_attrs)
+}
+
+fn zshb_array_index_assign(mut env: core.Env, base: str, sub: str, append: bool, is_lit: bool, elems: Vec<str>, scalar_val: str, needle: str) -> i32 needs { std.sys.Stdio } {
+    if env.is_readonly(base.clone()) {
+        return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+    }
+    let old: Vec<str> = match env.vars.lookup(base.clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+    let rhs: Vec<str> = if is_lit { elems.clone() } else { [scalar_val.clone()] }
+    let old_len = old.len().to_i64()
+    let ksh = env.option_enabled("KSH_ARRAYS")
+    let newv: Vec<str> = Vec.new<str>()
+    if sub == "@" || sub == "*" {
+        if append {
+            for v in old { newv.push(v.clone()) }
+            if is_lit {
+                for e in elems { newv.push(e.clone()) }
+            } else {
+                newv.push(scalar_val.clone())
+            }
+        } else {
+            for e in rhs { newv.push(e.clone()) }
+        }
+        zshb_store_array(mut env, base, newv, false, true)
+        return 0
+    }
+    match zshb_split_range(sub.clone()) {
+        .Some(pair) => {
+            let lo_raw = zshb_eval_sub(mut env, pair.0)
+            let hi_raw = zshb_eval_sub(mut env, pair.1)
+            let lo = if lo_raw < 0 { old_len + 1 + lo_raw } else { lo_raw }
+            let hi = if hi_raw < 0 { old_len + 1 + hi_raw } else { hi_raw }
+            if append {
+                if lo <= hi {
+                    let start0: i64 = if lo < 1 { 0 } else { lo - 1 }
+                    let end0: i64 = if hi < 1 { start0 } else if hi > old_len { old_len } else { hi }
+                    if is_lit {
+                        // Replace selected slice with its old contents plus new elements.
+                        let new_rhs: Vec<str> = Vec.new<str>()
+                        let k = if start0 < old_len { start0 } else { old_len }
+                        while k < end0 {
+                            new_rhs.push(old.get_cloned(k.to_u64()) ?? "")
+                            k += 1
+                        }
+                        for e in elems { new_rhs.push(e.clone()) }
+                        newv = zshb_array_replace_range(old.clone(), lo, hi, new_rhs)
+                    } else {
+                        // Append scalar to the last selected element.
+                        let last0 = if end0 - 1 < old_len { end0 - 1 } else { old_len - 1 }
+                        newv = old.clone()
+                        if last0 >= 0 && last0 < old_len {
+                            let cur = newv.get_cloned(last0.to_u64()) ?? ""
+                            newv[last0.to_u64()] = "${cur}${scalar_val}"
+                        } else {
+                            newv.push(scalar_val.clone())
+                        }
+                    }
+                } else {
+                    if is_lit {
+                        // Reversed range with += inserts elements at hi+1.
+                        let pos = if hi < 0 { 0 } else { hi }
+                        newv = zshb_array_insert_at(old.clone(), pos, elems.clone())
+                    } else {
+                        newv = old.clone()
+                        let mod0 = if hi >= 1 && hi <= old_len { hi - 1 } else if hi < 1 { 0 } else { old_len - 1 }
+                        if mod0 >= 0 && mod0 < old_len {
+                            let cur = newv.get_cloned(mod0.to_u64()) ?? ""
+                            newv[mod0.to_u64()] = "${cur}${scalar_val}"
+                        } else {
+                            newv.push(scalar_val.clone())
+                        }
+                    }
+                }
+            } else {
+                if lo <= hi {
+                    newv = zshb_array_replace_range(old.clone(), lo, hi, rhs)
+                } else {
+                    // Reversed range plain assignment inserts at lo.
+                    let pos = if lo < 1 { 0 } else { lo - 1 }
+                    newv = zshb_array_insert_at(old.clone(), pos, rhs)
+                }
+            }
+        }
+        .None => {
+            let idx = zshb_eval_sub(mut env, sub)
+            if ksh {
+                let zero: i64 = if idx >= 0 { idx } else { old_len + idx }
+                if append {
+                    if is_lit {
+                        if zero >= 0 && zero < old_len {
+                            newv = zshb_array_insert_at(old.clone(), zero + 1, elems.clone())
+                            // keep mutated selected element (no change)
+                        } else {
+                            newv = zshb_array_insert_at(old.clone(), zero, elems.clone())
+                        }
+                    } else {
+                        newv = old.clone()
+                        if zero >= 0 && zero < old_len {
+                            let cur = newv.get_cloned(zero.to_u64()) ?? ""
+                            newv[zero.to_u64()] = "${cur}${scalar_val}"
+                        } else {
+                            while newv.len().to_i64() < zero { newv.push("".clone()) }
+                            newv.push(scalar_val.clone())
+                        }
+                    }
+                } else {
+                    let rv: Vec<str> = if is_lit { elems.clone() } else { let v1: Vec<str> = Vec.new<str>(); v1.push(scalar_val.clone()); v1 }
+                    if zero >= 0 && zero < old_len {
+                        let prefix = old.slice(0, zero.to_u64())
+                        for p in prefix { newv.push(p.clone()) }
+                        for r in rv { newv.push(r.clone()) }
+                        let tail = old.slice((zero + 1).to_u64(), old.len())
+                        for t in tail { newv.push(t.clone()) }
+                    } else {
+                        newv = zshb_array_insert_at(old.clone(), zero, rv)
+                    }
+                }
+                zshb_store_array(mut env, base, newv, false, true)
+                return 0
+            }
+            let idx1 = if idx < 0 { old_len + 1 + idx } else { idx }
+            let off_start = idx1 < 1
+            let zero: i64 = if off_start { 0 } else { idx1 - 1 }
+            if append {
+                if is_lit {
+                    if !off_start && zero >= 0 && zero < old_len {
+                        let new_rhs: Vec<str> = Vec.new<str>()
+                        new_rhs.push(old.get_cloned(zero.to_u64()) ?? "")
+                        for e in elems { new_rhs.push(e.clone()) }
+                        // Splice after selected element.
+                        let res: Vec<str> = Vec.new<str>()
+                        let p: i64 = 0
+                        while p < zero { res.push(old.get_cloned(p.to_u64()) ?? ""); p += 1 }
+                        for r in new_rhs { res.push(r.clone()) }
+                        let q = zero + 1
+                        while q < old_len { res.push(old.get_cloned(q.to_u64()) ?? ""); q += 1 }
+                        newv = res
+                    } else {
+                        newv = zshb_array_insert_at(old.clone(), zero, elems.clone())
+                    }
+                } else {
+                    newv = old.clone()
+                    if !off_start && zero >= 0 && zero < old_len {
+                        let cur = newv.get_cloned(zero.to_u64()) ?? ""
+                        newv[zero.to_u64()] = "${cur}${scalar_val}"
+                    } else {
+                        while newv.len().to_i64() < zero { newv.push("".clone()) }
+                        newv.push(scalar_val.clone())
+                    }
+                }
+            } else {
+                if off_start {
+                    newv = zshb_array_insert_at(old.clone(), 0, rhs)
+                } else {
+                    newv = zshb_array_replace_range(old.clone(), idx1, idx1, rhs)
+                }
             }
         }
     }
-    .None
+    zshb_store_array(mut env, base, newv, false, true)
+    0
 }
 
-/// Apply one assignment from a SimpleCmd prefix, understanding the parser's
-/// trailing-`+` append marker and array-literal values. Returns a shell status
-/// (non-zero for a readonly violation).
+fn zshb_assoc_index_assign(mut env: core.Env, base: str, sub: str, append: bool, is_lit: bool, elems: Vec<str>, scalar_val: str, needle: str) -> i32 needs { std.sys.Stdio } {
+    if env.is_readonly(base.clone()) {
+        return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+    }
+    let is_slice = is_lit || sub.starts_with("(") || sub.contains(",")
+    if is_slice {
+        return zshb_assign_fail(env, needle, "${base}: attempt to set slice of associative array")
+    }
+    let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
+        .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+        _ => Map.new<str, str>(),
+    }
+    let exported = env.is_exported(base.clone())
+    let readonly = env.is_readonly(base.clone())
+    let old_val = entries.lookup(sub.clone()) ?? ""
+    let new_val = if append { "${old_val}${scalar_val}" } else { scalar_val.clone() }
+    entries.insert(sub.clone(), new_val)
+    env.vars.insert(base.clone(), core.Variable.Assoc {
+        entries: entries.clone(), exported: exported, readonly: readonly,
+    })
+    if !zshb_attr_has(env, base.clone(), "A") {
+        // Preserve local marker when adding the assoc type attribute.
+        let old_attrs = zshb_attr_raw(env, base.clone())
+        let attrs = "A"
+        if old_attrs.contains("l") { attrs.push("l") }
+        zshb_attr_set(mut env, base, attrs)
+    }
+    0
+}
+
+fn zshb_array_literal_assign(mut env: core.Env, base: str, append: bool, elems: Vec<str>, needle: str) -> i32 needs { std.sys.Stdio } {
+    if env.is_readonly(base.clone()) {
+        return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+    }
+    let values: Vec<str> = Vec.new<str>()
+    if append {
+        match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Array { values: old, .. }) => {
+                for v in old { values.push(v.clone()) }
+            }
+            .Some(core.Variable.Scalar { value: old, .. }) => { values.push(old.clone()) }
+            .Some(core.Variable.Assoc { entries, .. }) => {
+                // assoc handled by caller; scalar projection fallback
+                let _ = entries
+            }
+            .None => {}
+        }
+    }
+    for e in elems { values.push(e.clone()) }
+    zshb_store_array(mut env, base, values, false, true)
+    0
+}
+
+/// Apply one assignment from a SimpleCmd prefix, understanding parser
+/// markers, array literals, indexed/associative subscripts, numeric coercion
+/// and the hidden typeset attribute records. Returns a shell status.
 fn apply_assignment(mut env: core.Env, raw_name: str, w: core.Word) -> i32
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
-    match apply_indexed_assignment(mut env, raw_name.clone(), clone_word(w)) {
-        .Some(st) => return st,
-        .None => {}
+    let append = raw_name.ends_with("+")
+    let stripped = if append {
+        zshb_slice_text(raw_name.clone(), 0, raw_name.len() - 1)
+    } else {
+        raw_name.clone()
     }
-    let name = raw_name.clone()
-    let append = false
-    if name.ends_with("+") {
-        append = true
-        name = name[0..name.len() - 1].clone()
+    let needle = zshb_assign_needle(raw_name.clone(), clone_word(w))
+    // Indexed or associative element assignment.
+    if stripped.contains("[") && stripped.ends_with("]") {
+        let lb = stripped.find("[") catch { _ => 0 }
+        let base = zshb_slice_text(stripped.clone(), 0, lb)
+        let sub = zshb_slice_text(stripped.clone(), lb + 1, stripped.len() - 1)
+        let lit_inner = array_literal_inner(clone_word(w))
+        let is_lit = match lit_inner { .Some(_) => true, .None => false }
+        let elems: Vec<str> = match lit_inner {
+            .Some(inner) => parse_array_elements(mut env, inner),
+            .None => Vec.new<str>(),
+        }
+        let scalar_val = if is_lit { "" } else { exec_expand_str(mut env, clone_word(w)) }
+        let ex_kind: i32 = match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Assoc { .. }) => 3,
+            .Some(core.Variable.Array { .. }) => 2,
+            .Some(core.Variable.Scalar { .. }) => 1,
+            .None => 0,
+        }
+        if ex_kind == 3 {
+            return zshb_assoc_index_assign(mut env, base, sub, append, is_lit, elems, scalar_val, needle)
+        }
+        if ex_kind == 1 && is_lit {
+            return zshb_assign_fail(env, needle, "${base}: attempt to assign array value to non-array")
+        }
+        let is_numeric = zshb_attr_has(env, base.clone(), "i")
+            || zshb_attr_has(env, base.clone(), "E") || zshb_attr_has(env, base.clone(), "F")
+        if ex_kind == 1 && is_numeric {
+            return zshb_assign_fail(env, needle, "attempt to add to slice of a numeric variable")
+        }
+        if ex_kind == 1 {
+            // Scalar string character/substring assignment.
+            if env.is_readonly(base.clone()) {
+                return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+            }
+            let old = match env.vars.lookup(base.clone()) {
+                .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+                _ => "".clone(),
+            }
+            let newval = zshb_scalar_index_assign(mut env, old, sub, append, scalar_val)
+            let attr_l = zshb_attr_has(env, base.clone(), "l")
+            zshb_store_scalar(mut env, base, newval, if attr_l { "l" } else { "" })
+            return 0
+        }
+        // Unset or indexed array.
+        // Assigning to an unset subscript creates an indexed array.
+        return zshb_array_index_assign(mut env, base, sub, append, is_lit, elems, scalar_val, needle)
     }
-    match array_literal_inner(w) {
-        .Some(inner) => {
-            let elems = parse_array_elements(mut env, inner)
-            let values: Vec<str> = Vec.new<str>()
-            if append {
-                match env.get_array(name.clone()) {
-                    .Some(old) => {
-                        for v in old { values.push(v.clone()) }
-                    }
-                    .None => {}
+
+    // Plain name assignment.
+    let name = stripped
+    if env.is_readonly(name.clone()) {
+        return zshb_assign_fail(env, needle, "read-only variable: ${name}")
+    }
+    let ex_kind: i32 = match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Assoc { .. }) => 3,
+        .Some(core.Variable.Array { .. }) => 2,
+        .Some(core.Variable.Scalar { .. }) => 1,
+        .None => 0,
+    }
+    let lit_inner = array_literal_inner(clone_word(w))
+    let is_lit = match lit_inner { .Some(_) => true, .None => false }
+    let elems: Vec<str> = match lit_inner {
+        .Some(inner) => parse_array_elements(mut env, inner),
+        .None => Vec.new<str>(),
+    }
+    let glob_opt = env.option_enabled("GLOB_ASSIGN") || env.option_enabled("globassign")
+    let glob_value: Option<str> = .None
+    let glob_expanded = false
+    let lit_flag = is_lit
+    let lit_elems = elems
+    if !lit_flag && glob_opt && word_has_unquoted_glob(clone_word(w)) {
+        let pattern = exec_expand_str(mut env, clone_word(w))
+        let nomatch_globs = env.option_enabled("NULL_GLOB")
+        let opts = expand.GlobOptions { dotglob: false, nullglob: nomatch_globs, nomatch_error: false }
+        let matches = zshb_glob_field(env, pattern, opts)
+        if matches.len() >= 2 {
+            lit_flag = true
+            lit_elems = matches
+        } else if matches.len() == 1 {
+            glob_value = .Some(matches.get_cloned(0) ?? "")
+            glob_expanded = true
+        }
+    }
+    let scalar_val = match glob_value {
+        .Some(v) => v.clone(),
+        .None => exec_expand_str(mut env, clone_word(w)),
+    }
+
+    if ex_kind == 3 {
+        if lit_flag {
+            if lit_elems.len() % 2 != 0 {
+                return zshb_assign_fail(env, needle, "bad set of key/value pairs for associative array")
+            }
+            let entries: Map<str, str> = if append {
+                match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+                    _ => Map.new<str, str>(),
                 }
+            } else {
+                Map.new<str, str>()
             }
-            for e in elems { values.push(e.clone()) }
-            match env.assign_array(name.clone(), values) {
-                .Ok(()) => return 0,
-                .Err(e) => {
-                    std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
-                    return 1
+            let j: u64 = 0
+            while j + 1 < lit_elems.len() {
+                entries.insert(lit_elems[j].clone(), lit_elems[j + 1].clone())
+                j += 2
+            }
+            let exported = env.is_exported(name.clone())
+            let readonly = env.is_readonly(name.clone())
+            env.vars.insert(name.clone(), core.Variable.Assoc {
+                entries: entries.clone(), exported: exported, readonly: readonly,
+            })
+            let local_l = zshb_attr_has(env, name.clone(), "l")
+            let attrs = "A"
+            if local_l { attrs.push("l") }
+            zshb_attr_set(mut env, name, attrs)
+            return 0
+        }
+        // Scalar assignment / scalar append to an associative array produces a
+        // scalar (zsh clears the association attribute).
+        let local_l = zshb_attr_has(env, name.clone(), "l")
+        zshb_store_scalar(mut env, name, scalar_val, if local_l { "l" } else { "" })
+        return 0
+    }
+
+    if lit_flag {
+        // Array literal assignment (including += on scalars/numerics, which
+        // turns them into indexed arrays).
+        return zshb_array_literal_assign(mut env, name, append, lit_elems, needle)
+    }
+
+    if ex_kind == 2 {
+        if append {
+            if env.option_enabled("KSH_ARRAYS") {
+                // ksharrays: += on an array appends to element zero.
+                let values: Vec<str> = match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Array { values, .. }) => values.clone(),
+                    _ => Vec.new<str>(),
                 }
+                let cur = if values.len() > 0 { values.get_cloned(0) ?? "" } else { "" }
+                let joined = "${cur}${scalar_val}"
+                if values.len() > 0 { values[0] = joined } else { values.push(joined) }
+                zshb_store_array(mut env, name, values, false, true)
+                return 0
             }
-        }
-        .None => {}
-    }
-    let value = exec_expand_str(mut env, w)
-    if append {
-        let old = env_get_scalar(env, name.clone())
-        let joined = "${old}${value}"
-        match env.assign_scalar(name.clone(), joined) {
-            .Ok(()) => return 0,
-            .Err(e) => {
-                std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
-                return 1
+            let values: Vec<str> = match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Array { values, .. }) => values.clone(),
+                _ => Vec.new<str>(),
             }
+            values.push(scalar_val)
+            zshb_store_array(mut env, name, values, false, true)
+            return 0
         }
+        // Plain scalar assignment to an indexed array replaces it with a
+        // scalar (attribute cleared) and falls through.
     }
-    match env.assign_scalar(name.clone(), value) {
-        .Ok(()) => 0,
-        .Err(e) => {
-            std.sys.Stdio.eprintln("zsh-blood: ${e.message()}")
-            1
+
+    if ex_kind == 2 || ex_kind == 0 || ex_kind == 1 {
+        if glob_expanded {
+            let local_l = zshb_attr_has(env, name.clone(), "l")
+            zshb_store_scalar(mut env, name, scalar_val, if local_l { "l" } else { "" })
+            return 0
         }
+        let is_int = zshb_attr_has(env, name.clone(), "i")
+        let is_e = zshb_attr_has(env, name.clone(), "E")
+        let is_f = zshb_attr_has(env, name.clone(), "F")
+        if ex_kind != 2 && is_int {
+            let old: i64 = match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Scalar { value, .. }) => parse_decimal_string(value),
+                _ => 0,
+            }
+            let rhs = zshb_eval_sub(mut env, scalar_val)
+            let res = if append { old + rhs } else { rhs }
+            let local_l = zshb_attr_has(env, name.clone(), "l")
+            let attrs = "i"
+            if local_l { attrs.push("l") }
+            zshb_store_scalar(mut env, name, "${res}", attrs)
+            return 0
+        }
+        if ex_kind != 2 && (is_e || is_f) {
+            let old: i64 = match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Scalar { value, .. }) => zshb_float_parse(value),
+                _ => 0,
+            }
+            let rhs = zshb_float_eval(env, scalar_val)
+            let res = if append { old + rhs } else { rhs }
+            let stored = zshb_format_e(res)
+            let local_l = zshb_attr_has(env, name.clone(), "l")
+            let attrs = if is_f { "F" } else { "E" }
+            let mut_a = attrs.clone()
+            if local_l { mut_a.push("l") }
+            zshb_store_scalar(mut env, name, stored, mut_a)
+            return 0
+        }
+        let new_val = if append {
+            let old = match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+                .Some(core.Variable.Array { values, .. }) => {
+                    if values.len() > 0 { values.get_cloned(0) ?? "" } else { "" }
+                }
+                _ => "".clone(),
+            }
+            "${old}${scalar_val}"
+        } else {
+            scalar_val.clone()
+        }
+        let local_l = zshb_attr_has(env, name.clone(), "l")
+        zshb_store_scalar(mut env, name, new_val, if local_l { "l" } else { "" })
+        return 0
     }
+    0
+}
+
+fn parse_decimal_string(s: str) -> i64 {
+    std.num.parse_i64(s) catch { _ => 0 }
 }
 
 /// Build the child-process environment: exported shell scalars plus any
@@ -1598,8 +2163,13 @@ fn scope_exit(mut env: core.Env, frame: u64, saved: core.Env) needs { std.sys.En
                 env.vars.insert(nm.clone(), restored)
             }
             .None => {
-                let _ = env.vars.remove(nm)
+                let _ = env.vars.remove(nm.clone())
             }
+        }
+        let akey = "__zshb_attr_${nm}"
+        match saved.vars.lookup(akey.clone()) {
+            .Some(v) => { env.vars.insert(akey, clone_var(v)) }
+            .None => { let _ = env.vars.remove(akey) }
         }
     }
     let _ = env.vars.remove(marker)
@@ -1609,9 +2179,103 @@ fn scope_exit(mut env: core.Env, frame: u64, saved: core.Env) needs { std.sys.En
     )
 }
 
+fn zshb_eval_src_store(mut env: core.Env, src: str) {
+    if src.len() == 0 {
+        let _ = env.vars.remove("__zshb_eval_src")
+        return
+    }
+    env.vars.insert("__zshb_eval_src", core.Variable.Scalar {
+        value: src.clone(), exported: false, readonly: false,
+    })
+}
+
+fn run_eval_command(mut env: core.Env, args: Vec<str>) -> ExecResult
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let src = std.text.join(args, " ")
+    let parsed = syntax.parse(src.clone()) catch { e => {
+        std.sys.Stdio.eprintln("zsh-blood: ${e.message}")
+        return er(1)
+    } }
+    let prev = zshb_eval_src_get(env)
+    zshb_eval_src_store(mut env, src)
+    let r = run_script_state(mut env, parsed)
+    zshb_eval_src_store(mut env, prev)
+    r
+}
+
+fn zshb_prefix_names(assigns: Vec<(str, core.Word)>) -> Vec<str> {
+    let names: Vec<str> = Vec.new<str>()
+    for a in assigns {
+        let raw = a.0
+        let stripped = if raw.ends_with("+") {
+            zshb_slice_text(raw.clone(), 0, raw.len() - 1)
+        } else { raw.clone() }
+        let base = if stripped.contains("[") {
+            let lb = stripped.find("[") catch { _ => 0 }
+            zshb_slice_text(stripped.clone(), 0, lb)
+        } else { stripped.clone() }
+        let found = false
+        for n in names { if n == base { found = true; break } }
+        if !found { names.push(base) }
+    }
+    names
+}
+
+fn zshb_restore_names(mut env: core.Env, names: Vec<str>, saved: core.Env) {
+    for nm in names {
+        match saved.vars.lookup(nm.clone()) {
+            .Some(v) => { env.vars.insert(nm.clone(), clone_var(v)) }
+            .None => { let _ = env.vars.remove(nm.clone()) }
+        }
+        let akey = "__zshb_attr_${nm}"
+        match saved.vars.lookup(akey.clone()) {
+            .Some(v) => { env.vars.insert(akey, clone_var(v)) }
+            .None => { let _ = env.vars.remove(akey) }
+        }
+    }
+}
+
+fn zshb_try_positional_assign(mut env: core.Env, tok: str) -> Option<i32> {
+    if tok.len() == 0 { return .None }
+    let b0 = tok.byte(0)
+    if !(b0 >= 48 && b0 <= 57) { return .None }
+    let eq = tok.find("=") catch { _ => return .None }
+    let prefix = tok[0..eq].clone()
+    let append = prefix.ends_with("+")
+    let digits = if append { prefix[0..prefix.len() - 1].clone() } else { prefix.clone() }
+    if digits.len() == 0 { return .None }
+    let k: u64 = 0
+    while k < digits.len() {
+        let c = digits.byte(k)
+        if !(c >= 48 && c <= 57) { return .None }
+        k += 1
+    }
+    let idx = std.num.parse_u64(digits) catch { _ => return .None }
+    if idx == 0 { return .None }
+    let value = tok[eq + 1..tok.len()].clone()
+    let zero = idx - 1
+    while env.positional.len() <= zero {
+        env.positional.push("".clone())
+    }
+    let old = env.positional.get_cloned(zero) ?? ""
+    let newv = if append { "${old}${value}" } else { value.clone() }
+    env.positional[zero] = newv
+    .Some(0)
+}
+
 fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     // expand args through the real expand package
     let argv = exec_expand_words(mut env, sc.args)
+
+    // Positional parameter assignment (`2+=end`, `2=foo`) is lexed as a word
+    // rather than an Assign token; handle it here.
+    if argv.len() == 1 && sc.assigns.len() == 0 {
+        match zshb_try_positional_assign(mut env, argv[0].clone()) {
+            .Some(st) => return er(st),
+            .None => {}
+        }
+    }
 
     // handle assignments-only command
     if argv.len() == 0 {
@@ -1698,15 +2362,30 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         let frame = scope_enter(mut env)
         let saved_pos = env.positional.clone()
         env.positional = args.clone()
-        // apply prefix assignments for the function call (flat-env approximation)
+        let prefix_names = zshb_prefix_names(sc.assigns.clone())
+        // apply prefix assignments for the function call (shadowing, restored after)
         for a in sc.assigns {
             let _ = apply_assignment(mut env, a.0, a.1)
         }
         let r = run_with_redirs(mut env, body, fn_redirs)
-        scope_exit(mut env, frame, saved_env)
+        scope_exit(mut env, frame, saved_env.clone())
+        zshb_restore_names(mut env, prefix_names, saved_env)
         env.positional = saved_pos
         if r.return_func { return er(r.status) }
         return r
+    }
+
+    // eval needs a source context for (eval):N diagnostics.
+    if name == "eval" {
+        return run_eval_command(mut env, args)
+    }
+
+    // `integer` / `float` are declaration aliases outside the is_builtin table.
+    if name == "integer" || name == "float" {
+        return run_builtin_cmd(mut env, name, args, sc.assigns, sc.redirs)
+    }
+    if name == "printf" {
+        return run_builtin_cmd(mut env, name, args, sc.assigns, sc.redirs)
     }
 
     // builtin?
@@ -2253,18 +2932,61 @@ fn run_external_with_stdin(cmd: std.sys.Command, plan: RedirPlan) -> ExecResult 
 }
 
 fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str, core.Word)>, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    // apply command-local assignments to env for builtin (simplified)
+    let is_decl = name == "typeset" || name == "declare" || name == "local"
+        || name == "integer" || name == "float"
+    if is_decl {
+        let plan = make_redir_plan(mut env, redirs)
+        if plan.had_error { return er(1) }
+        if name == "local" { scope_record_locals(mut env, args.clone()) }
+        let lits: Vec<DeclLit> = Vec.new<DeclLit>()
+        for a in assigns {
+            let raw = a.0
+            let append = raw.ends_with("+")
+            let nm = if append {
+                zshb_slice_text(raw.clone(), 0, raw.len() - 1)
+            } else { raw.clone() }
+            let elems: Vec<str> = match array_literal_inner(clone_word(a.1)) {
+                .Some(inner) => parse_array_elements(mut env, inner),
+                .None => {
+                    let one = exec_expand_str(mut env, clone_word(a.1))
+                    let v: Vec<str> = Vec.new<str>()
+                    if one.len() > 0 { v.push(one) }
+                    v
+                }
+            }
+            lits.push(DeclLit { name: nm, values: elems, append: append })
+        }
+        let cmd = if name == "integer" { DeclareCmd.Integer }
+            else if name == "float" { DeclareCmd.Float }
+            else if name == "local" { DeclareCmd.Local }
+            else { DeclareCmd.Typeset }
+        let res = apply_declare_full(mut env, args, cmd, lits)
+        let out = res.out.clone()
+        let err = if res.message.len() > 0 { "${res.message}\n" } else { "" }
+        emit_stream(plan.out, out)
+        emit_stream(plan.err, err)
+        return er(res.status)
+    }
+    if name == "printf" {
+        let plan = make_redir_plan(mut env, redirs)
+        if plan.had_error { return er(1) }
+        let res = builtin_printf_command(env, args)
+        emit_stream(plan.out, res.text.clone())
+        emit_stream(plan.err, res.err.clone())
+        return er(res.status)
+    }
+    // Normal builtin with command-local prefix assignments: apply them for the
+    // duration of the builtin, then restore the shadowed variables.
+    let saved_env = clone_env(env)
+    let prefix_names = zshb_prefix_names(assigns.clone())
     for a in assigns {
-        let an = a.0
-        let val = expand_word_to_str(mut env, a.1)
-        env_set_scalar(mut env, an, val, false)
+        let _ = apply_assignment(mut env, a.0, a.1)
     }
     let plan = make_redir_plan(mut env, redirs)
-    if plan.had_error { return er(1) }
-
-    // Explicit stdin source for builtins such as `read`: heredoc/here-string
-    // data or a `< file` target. Empty means "inherit the shell stdin", which
-    // the read builtin buffers itself.
+    if plan.had_error {
+        zshb_restore_names(mut env, prefix_names, saved_env)
+        return er(1)
+    }
     let stage_in: Vec<u8> = if plan.stdin_data.len() > 0 {
         std.bytes.of_str(plan.stdin_data.clone())
     } else if plan.stdin_file.len() > 0 {
@@ -2272,13 +2994,12 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     } else {
         Vec.new<u8>()
     }
-
-    // capture output by building a string for redirectable builtins
     let out = ""
     let err = ""
     let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err, stage_in)
     emit_stream(plan.out, out)
     emit_stream(plan.err, err)
+    zshb_restore_names(mut env, prefix_names, saved_env)
     status
 }
 

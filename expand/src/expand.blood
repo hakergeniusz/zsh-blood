@@ -67,8 +67,12 @@ fn get_array_values(env: core.Env, name: str) -> Vec<str> {
     let .Some(v) = env.vars.lookup(name.clone()) else { return [] }
     match v {
         .Array { values, .. } => values.clone(),
-        .Scalar { value, .. } => [value.clone()],
-        .Assoc { .. } => [],
+        .Scalar { value, .. } => {
+            let one: Vec<str> = Vec.new<str>()
+            one.push(value.clone())
+            one
+        }
+        .Assoc { entries, .. } => entries.values(),
     }
 }
 
@@ -385,13 +389,107 @@ fn assignable_name(name: str) -> bool {
     is_alpha(name.byte(0))
 }
 
+fn ksh_arrays_enabled(env: core.Env) -> bool {
+    option_is_true(env, "KSH_ARRAYS") || option_is_true(env, "ksharrays")
+}
+
+fn attr_raw(env: core.Env, name: str) -> str {
+    let key = "__zshb_attr_${name}"
+    match env.vars.lookup(key) {
+        .Some(v) => match v {
+            core.Variable.Scalar { value, .. } => value.clone(),
+            _ => "".clone(),
+        },
+        .None => "".clone(),
+    }
+}
+
+fn attr_contains(attrs: str, code: str) -> bool {
+    if code.len() == 0 { return false }
+    let want = code.byte(0)
+    let i: u64 = 0
+    loop {
+        if i >= attrs.len() { break false }
+        if attrs.byte(i) == want { break true }
+        i += 1
+    }
+}
+
+fn quote_zsh_element(v: str) -> str {
+    if v.len() == 0 { return "''" }
+    let safe = true
+    let i: u64 = 0
+    loop {
+        if i >= v.len() { break }
+        let c = v.byte(i)
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || c == 95 || c == 45 || c == 46 || c == 47 || c == 58
+        if !ok { safe = false; break }
+        i += 1
+    }
+    if safe { return v.clone() }
+    let out = std.bytes.Bytes.new()
+    out.push_str("'")
+    let j: u64 = 0
+    loop {
+        if j >= v.len() { break }
+        let b = v.byte(j)
+        if b == 39 {
+            out.push_str("'\\''")
+        } else {
+            out.push_byte(b)
+        }
+        j += 1
+    }
+    out.push_str("'")
+    bytes_to_str(out)
+}
+
+fn var_type_name(env: core.Env, name: str) -> str {
+    let attrs = attr_raw(env, name.clone())
+    let local_suffix = if attr_contains(attrs.clone(), "l") { "-local" } else { "" }
+    let base = match env.vars.lookup(name.clone()) {
+        .Some(v) => match v {
+            core.Variable.Array { .. } => "array",
+            core.Variable.Assoc { .. } => "association",
+            core.Variable.Scalar { .. } => {
+                if attr_contains(attrs.clone(), "i") {
+                    "integer"
+                } else if attr_contains(attrs.clone(), "E") || attr_contains(attrs.clone(), "F") {
+                    "float"
+                } else {
+                    "scalar"
+                }
+            }
+        },
+        .None => "scalar",
+    }
+    "${base}${local_suffix}"
+}
+
+fn named_flag_values(env: core.Env, name: str) -> Vec<str> {
+    match env.vars.lookup(name.clone()) {
+        .Some(v) => match v {
+            core.Variable.Array { values, .. } => values.clone(),
+            core.Variable.Scalar { value, .. } => [value.clone()],
+            core.Variable.Assoc { entries, .. } => entries.values(),
+        },
+        .None => Vec.new<str>(),
+    }
+}
+
 fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
     if str_eq(sub, "@") || str_eq(sub, "*") {
         return join_with_ifs(env, values)
     }
     let idx_val = eval_arith(env, sub) catch { core.ParseError { .. } => 0 }
-    if idx_val == 0 { return "" }
     let len = values.len().to_i64()
+    if ksh_arrays_enabled(env) {
+        let zero_k = if idx_val >= 0 { idx_val } else { len + idx_val }
+        if zero_k < 0 || zero_k >= len { return "" }
+        return values.get_cloned(zero_k.to_u64()) ?? ""
+    }
+    if idx_val == 0 { return "" }
     let zero = if idx_val > 0 {
         idx_val - 1
     } else {
@@ -704,10 +802,21 @@ fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult {
     // quoted like `*` (joined with the first IFS character).
     match env.vars.lookup(name.clone()) {
         .Some(core.Variable.Array { values, .. }) => {
+            if ksh_arrays_enabled(env) {
+                let first = if values.len() > 0 { values.get_cloned(0) ?? "" } else { "" }
+                return one_param(first, quoted)
+            }
             if quoted {
                 return one_param(join_with_ifs(env, values), true)
             }
             return ParamResult { values: values.clone(), separate: true, quoted: false }
+        }
+        .Some(core.Variable.Assoc { entries, .. }) => {
+            let vals = entries.values()
+            if quoted {
+                return one_param(join_with_ifs(env, vals), true)
+            }
+            return ParamResult { values: vals, separate: true, quoted: false }
         }
         _ => {}
     }
@@ -736,6 +845,41 @@ fn subj_data(env: core.Env, name: str) -> SubjData {
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     if body.len() == 0 { return one_param("", quoted) }
+    if body.byte(0) == 40 {
+        match find_char(body, 41, 1) {
+            .Some(rp) => {
+                let flags = slice_str(body, 1, rp)
+                let target = slice_str(body, rp + 1, body.len())
+                if str_eq(flags, "t") || (flags.len() > 1 && flags.ends_with("t")) {
+                    return one_param(var_type_name(env, target), quoted)
+                }
+                if str_eq(flags, "kv") || (flags.contains("k") && flags.contains("v")) {
+                    let out: Vec<str> = Vec.new<str>()
+                    match env.vars.lookup(target.clone()) {
+                        .Some(core.Variable.Assoc { entries, .. }) => {
+                            for k in entries.keys() {
+                                out.push(k.clone())
+                                out.push(entries.lookup(k.clone()) ?? "")
+                            }
+                        }
+                        .Some(core.Variable.Array { values, .. }) => {
+                            let j: u64 = 0
+                            while j < values.len() { out.push(values[j].clone()); j += 1 }
+                        }
+                        _ => {}
+                    }
+                    return ParamResult { values: out, separate: true, quoted: quoted }
+                }
+                if flags.contains("q") && flags.contains("@") {
+                    let vals = named_flag_values(env, target.clone())
+                    let out: Vec<str> = Vec.new<str>()
+                    for v in vals { out.push(quote_zsh_element(v)) }
+                    return ParamResult { values: out, separate: true, quoted: true }
+                }
+            }
+            .None => {}
+        }
+    }
     if body.byte(0) == 35 {
         let target = slice_str(body, 1, body.len())
         if target.len() == 0 {
@@ -974,15 +1118,28 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
             },
             .Var { name } => {
                 if str_eq(name, "@") || str_eq(name, "*") {
-                    active = append_separate(mut fields, mut cur, active, env.positional)
+                    let pos_vals: Vec<str> = Vec.new<str>()
+                    for pv in env.positional { if pv.len() > 0 { pos_vals.push(pv.clone()) } }
+                    active = append_separate(mut fields, mut cur, active, pos_vals)
                 } else {
                     let is_array = match env.vars.lookup(name.clone()) {
                         .Some(.Array { .. }) => true,
                         _ => false,
                     }
-                    if is_array {
+                    let is_assoc = match env.vars.lookup(name.clone()) {
+                        .Some(.Assoc { .. }) => true,
+                        _ => false,
+                    }
+                    if is_assoc {
                         let vals = get_array_values(env, name)
-                        active = append_separate(mut fields, mut cur, active, vals)
+                        let kept: Vec<str> = Vec.new<str>()
+                        for av in vals { if av.len() > 0 { kept.push(av.clone()) } }
+                        active = append_separate(mut fields, mut cur, active, kept)
+                    } else if is_array && !ksh_arrays_enabled(env) {
+                        let vals = get_array_values(env, name)
+                        let kept: Vec<str> = Vec.new<str>()
+                        for av in vals { if av.len() > 0 { kept.push(av.clone()) } }
+                        active = append_separate(mut fields, mut cur, active, kept)
                     } else {
                         let val = get_scalar(env, name)
                         if sh_word_split_enabled(env) {
@@ -998,7 +1155,11 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
             .Param { body, quote } => {
                 let pr = expand_param(mut env, body, quote)?
                 if pr.separate {
-                    active = append_separate(mut fields, mut cur, active, pr.values)
+                    let pv: Vec<str> = Vec.new<str>()
+                    for item in pr.values {
+                        if pr.quoted || item.len() > 0 { pv.push(item.clone()) }
+                    }
+                    active = append_separate(mut fields, mut cur, active, pv)
                 } else {
                     let val = pr.values.get_cloned(0) ?? ""
                     if pr.quoted {
