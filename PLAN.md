@@ -45,9 +45,9 @@ extend parity area by area against the same oracle and test suite.
 
 **Explicitly deferred from v0.1 to later parity stages (do not start during
 the 1.5-day sprint):** interactive line editing (ZLE), completion system,
-interactive prompt expansion, history, job control/signals beyond simple
-`trap`, zsh modules (`zpty`, `pcre`, `datetime`, `zmodload`, ...), full sh/ksh
-emulation, multibyte/UTF-8 edge cases, and other alphabet categories
+history, job control/signals beyond simple `trap`, zsh modules (`zpty`,
+`pcre`, `datetime`, `zmodload`, ...), full sh/ksh emulation, multibyte/UTF-8
+edge cases, and other alphabet categories
 (`W`, `X`, `Y`, `Z`, remaining `V` modules, etc.). These are part of the final
 all-features parity target, just not part of v0.1. GPL-only completion
 functions remain excluded from copied code; behavioural parity can still be
@@ -208,9 +208,15 @@ Planned parity stages cover every upstream ztst category and subsystem:
   `C01`-`C05`, `D01`-`D09`, `E01`-`E03`.
 - Loadable modules and V-suite: `V01`-`V14` (`zmodload`, `zregexparse`,
   mathfunc, pcre, zpty, datetime, db/gdbm, zparseopts, zformat, system, ...).
-- Interactive subsystem: `W` history/jobs/job parameters, `X` ZLE line
-  editing/bindkeys/highlighting, `Y` completion (`compinit`, `compadd`,
-  `_arguments`), `Z` helpers (`is-at-least`, mathfunc, run-help).
+- Interactive subsystem: a minimal REPL wedge now exists (persistent
+  `core.Env`, default/`PS1` prompt with `%#`/`%~`/`%?`/`%n`/`%m`/`%d`/`%/`/
+  `%%`, `> ` continuation for unclosed quotes/braces/blocks/trailing
+  operators, `.zshenv`/`.zshrc` startup with `-f`/`--no-rcs` and `-i`, errors
+  kept non-fatal). It is measured by Blood unit tests and pty/piped smoke
+  tests only; still deferred are `W` history/jobs/job parameters, `X` ZLE
+  line editing/bindkeys/highlighting, `Y` completion (`compinit`, `compadd`,
+  `_arguments`), `Z` helpers (`is-at-least`, mathfunc, run-help), and full
+  prompt escape parity.
 - Full sh/ksh/POSIX emulation, multibyte/UTF-8 locales, signals/job control,
   startup files and completion-function behaviour.
 

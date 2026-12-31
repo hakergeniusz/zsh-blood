@@ -255,3 +255,121 @@ test "stdin errors use zsh label without line number" {
 test "non-executable modes use conservative zsh-blood fallback" {
     assert format_parse_error(CliMode.UsageError, "", 1, "bad option") == "zsh-blood: bad option"
 }
+
+// --- Interactive CLI flags and prompt expansion ---------------------------
+
+test "-i forces the interactive loop and leaves startup files enabled" {
+    let inv = parse_cli(["-i"])
+    assert inv.mode == CliMode.Stdin
+    assert inv.force_interactive
+    assert !inv.no_rcs
+}
+
+test "-f and --no-rcs set the no-rcs flag" {
+    let short = parse_cli(["-f"])
+    assert short.mode == CliMode.Stdin
+    assert short.no_rcs
+    assert !short.force_interactive
+    let long = parse_cli(["--no-rcs"])
+    assert long.no_rcs
+    let both = parse_cli(["-fi"])
+    assert both.no_rcs
+    assert both.force_interactive
+    let rev = parse_cli(["-if"])
+    assert rev.no_rcs
+    assert rev.force_interactive
+}
+
+test "-i works with -c and -s clusters" {
+    let with_c = parse_cli(["-ic", "echo hi"])
+    assert with_c.mode == CliMode.Command
+    assert with_c.command == "echo hi"
+    assert with_c.force_interactive
+    let with_s = parse_cli(["-si", "a"])
+    assert with_s.mode == CliMode.Stdin
+    assert with_s.force_interactive
+    assert with_s.positional.len() == 1
+    assert with_s.positional[0] == "a"
+}
+
+test "tilde_cwd shortens only HOME itself and its children" {
+    assert tilde_cwd("/home/me", "/home/me") == "~"
+    assert tilde_cwd("/home/me/work", "/home/me") == "~/work"
+    assert tilde_cwd("/home/me/work", "/home/me/") == "/home/me/work"
+    assert tilde_cwd("/home/meother", "/home/me") == "/home/meother"
+    assert tilde_cwd("/tmp/x", "/home/me") == "/tmp/x"
+    assert tilde_cwd("/home/me", "/") == "/home/me"
+}
+
+test "expand_prompt handles supported escapes" {
+    let out = expand_prompt("[%n@%m %~ %# %?] %d %/ %%", 7, "/home/me/w", "/home/me", "alice", "box", false)
+    assert out == "[alice@box ~/w % 7] /home/me/w /home/me/w %"
+    let root = expand_prompt("[%#] %", 0, "/", "/", "root", "box", true)
+    assert root == "[#] %"
+}
+
+test "expand_prompt preserves unknown and trailing percent" {
+    assert expand_prompt("a%zb", 0, "/x", "/h", "u", "m", false) == "a%zb"
+    assert expand_prompt("abc%", 0, "/x", "/h", "u", "m", false) == "abc%"
+    assert expand_prompt("", 0, "/x", "/h", "u", "m", false) == ""
+}
+
+test "current_prompt uses PS1 env/default and current state" {
+    provide { std.sys.SystemEnv } {
+        let env = core.Env.new()
+        env.set_scalar("PWD", "/home/me/w")
+        env.set_scalar("HOME", "/home/me")
+        env.set_scalar("USER", "alice")
+        env.set_scalar("HOST", "box")
+        env.set_scalar("PS1", "[%n@%m %~ %?] ")
+        env.status = 5
+        let prompt = current_prompt(env, "fallback", false)
+        assert prompt == "[alice@box ~/w 5] "
+        let cont = current_prompt(env, "fallback", true)
+        assert cont == "> "
+        let env2 = core.Env.new()
+        env2.set_scalar("PWD", "/x")
+        env2.set_scalar("HOME", "/x")
+        env2.set_scalar("USER", "u")
+        env2.set_scalar("HOST", "h")
+        assert current_prompt(env2, "fallback", false) == "zsh-blood% "
+    }
+}
+
+test "incomplete parse messages trigger continuation" {
+    assert is_incomplete_parse_message("unterminated double quote")
+    assert is_incomplete_parse_message("unterminated case")
+    assert is_incomplete_parse_message("expected 'fi'")
+    assert is_incomplete_parse_message("expected '}'")
+    assert is_incomplete_parse_message("expected 'done'")
+    assert !is_incomplete_parse_message("unexpected token: fi")
+    assert !is_incomplete_parse_message("unmatched \"")
+    assert !is_incomplete_parse_message("")
+}
+
+test "trailing continuation operators request another line" {
+    assert needs_continuation_operator("echo a |")
+    assert needs_continuation_operator("echo a |   \n")
+    assert needs_continuation_operator("echo a &&\n")
+    assert needs_continuation_operator("echo a ||\n")
+    assert needs_continuation_operator("echo a \\\n")
+    assert !needs_continuation_operator("echo a")
+    assert !needs_continuation_operator("echo 'a |'")
+    assert !needs_continuation_operator("echo a |\ncat")
+    assert !needs_continuation_operator("")
+}
+
+test "explicit exit is distinguished from internal error exits" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let exit_cmd = core.Script { commands: [core.Command.Simple(core.SimpleCmd {
+            assigns: [],
+            args: [core.Word { parts: [core.WordPart.Lit { text: "exit", quote: core.QuoteKind.Unquoted }] }, core.Word { parts: [core.WordPart.Lit { text: "4", quote: core.QuoteKind.Unquoted }] }],
+            redirs: [],
+        })] }
+        let r = exec.run_script_state(mut env, exit_cmd)
+        assert r.exit_shell
+        assert r.explicit_exit
+        assert r.status == 4
+    }
+}

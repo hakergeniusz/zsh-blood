@@ -16,15 +16,23 @@ The first two parity milestones are green on main:
 | Differential corpus (`tools/oracle.py`) | **137/137** pass |
 | Extracted mandatory ztst (`A03/A04/A06/A07`, `tools/ztst_candidate_report.py`) | **209/209** pass |
 | Extracted next-stage ztst (`B03/C01/C02/C04/D08/D09`) | **300/300** pass |
-| Blood unit/integration tests | **312/312** pass |
+| Blood unit/integration tests | **322/322** pass |
 | `blood check` | ok |
 
-**This is not yet a full daily-driver zsh replacement.** Interactive use
-(REPL/ZLE line editing, prompts, `.zshrc` startup, completion, job control,
-history), zsh modules, loadable builtins, and the remaining ztst categories
+**This is not yet a full daily-driver zsh replacement.** A minimal interactive
+REPL is now available: when stdin is a TTY (or `-i` is passed) it reads
+commands line by line with a `PS1`-style prompt (supported escapes: `%#`,
+`%~`, `%?`, `%n`, `%m`, `%d`, `%/`, `%%`), keeps one `core.Env` across
+commands (variables, status, cwd, functions), continues unclosed quotes,
+braces, `if`/`while` blocks and trailing pipes/`&&`/`||` on a `> ` prompt,
+and sources `$ZDOTDIR/.zshenv` then `$ZDOTDIR/.zshrc` unless `-f`/`--no-rcs`
+is given. Syntax/runtime errors print to stderr and keep the REPL alive;
+`exit N` and EOF return the last status. ZLE line editing (arrow keys,
+cursor movement), history, completion, job control, full prompt escape
+coverage, and scripted interactive correction are still missing, as are zsh
+modules, loadable builtins, and the remaining ztst categories
 (`A01/A02/A05/A09`, `B01-B13`, `C03/C05`, `D01-D07`, `E*`, `V*`, `W*`, `X*`,
-`Y*`, `Z*`) are still on the staged roadmap in `PLAN.md`. Non-interactive
-script execution is the implemented slice.
+`Y*`, `Z*`); see the staged roadmap in `PLAN.md`.
 
 ## Build
 
@@ -39,6 +47,8 @@ blood build app.main --release -o out/zsh-blood
 ```sh
 out/zsh-blood -c 'echo hello'
 out/zsh-blood script.zsh arg1 arg2
+out/zsh-blood            # interactive REPL on a TTY
+out/zsh-blood -fi        # force REPL from a pipe, skip startup files
 ```
 
 ## Verify

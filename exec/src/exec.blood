@@ -9,28 +9,38 @@ pub struct ExecResult {
     pub continue_flow: bool
     pub break_count: u64
     pub continue_count: u64
+    /// True only when the `exit` builtin requested termination. Internal
+    /// error exits (readonly assignment, arithmetic failure, ...) keep this
+    /// false so an interactive shell can recover instead of dying.
+    pub explicit_exit: bool
 }
 
 fn er(status: i32) -> ExecResult {
-    ExecResult { status, exit_shell: false, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0 }
+    ExecResult { status, exit_shell: false, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0, explicit_exit: false }
 }
 
 fn er_exit(status: i32) -> ExecResult {
     let normalized = status % 256
     let code = if normalized < 0 { normalized + 256 } else { normalized }
-    ExecResult { status: code, exit_shell: true, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0 }
+    ExecResult { status: code, exit_shell: true, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0, explicit_exit: false }
+}
+
+fn er_exit_explicit(status: i32) -> ExecResult {
+    let normalized = status % 256
+    let code = if normalized < 0 { normalized + 256 } else { normalized }
+    ExecResult { status: code, exit_shell: true, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0, explicit_exit: true }
 }
 
 fn er_return(status: i32) -> ExecResult {
-    ExecResult { status, exit_shell: false, return_func: true, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0 }
+    ExecResult { status, exit_shell: false, return_func: true, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0, explicit_exit: false }
 }
 
 fn er_break(count: u64) -> ExecResult {
-    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: true, continue_flow: false, break_count: count, continue_count: 0 }
+    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: true, continue_flow: false, break_count: count, continue_count: 0, explicit_exit: false }
 }
 
 fn er_continue(count: u64) -> ExecResult {
-    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: false, continue_flow: true, break_count: 0, continue_count: count }
+    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: false, continue_flow: true, break_count: 0, continue_count: count, explicit_exit: false }
 }
 
 fn zshb_loop_depth(env: core.Env) -> u64 {
@@ -203,6 +213,13 @@ fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process 
         env.vars.insert("SHLVL".clone(), core.Variable.Scalar { value: val, exported: true, readonly: false })
     }
     env.status = 0
+}
+
+/// Initialise a persistent shell environment for the interactive REPL.
+/// `init_env` is idempotent for the fields it fills; interactive callers call
+/// this once, then reuse the same `core.Env` across `run_script_state` calls.
+pub fn init_interactive_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    init_env(mut env)
 }
 
 pub fn run_script_state(mut env: core.Env, script: core.Script) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {

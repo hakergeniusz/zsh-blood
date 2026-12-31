@@ -14,7 +14,7 @@ namespace app
 
 const VERSION: str = "zsh-blood 0.1.0"
 
-const USAGE: str = "Usage: zsh-blood [options] [-c CMD [NAME [ARG ...]]] [SCRIPT [ARG ...]]\n  -c CMD              execute CMD; NAME becomes $0 (default: zsh)\n  -f, --no-rcs        accept no-rcs (no startup files are loaded in v0.1)\n  -s                  read commands from stdin; remaining args are positional\n  --                  end option processing; the next argument is the script\n  -                   read commands from stdin\n  --version,-version  print the version and exit\n  --help,-help        print this help and exit\n"
+const USAGE: str = "Usage: zsh-blood [options] [-c CMD [NAME [ARG ...]]] [SCRIPT [ARG ...]]\n  -c CMD              execute CMD; NAME becomes $0 (default: zsh)\n  -f, --no-rcs        do not source .zshenv/.zshrc in interactive mode\n  -i                  force the interactive REPL even when stdin is not a tty\n  -s                  read commands from stdin; remaining args are positional\n  --                  end option processing; the next argument is the script\n  -                   read commands from stdin\n  --version,-version  print the version and exit\n  --help,-help        print this help and exit\n"
 
 /// Which input source the command line selected.
 @derive(Copy, Eq)
@@ -41,10 +41,24 @@ pub struct CliInvocation {
     pub message: str
     pub exit_code: u8
     pub options: Vec<(str, bool)>
+    pub force_interactive: bool
+    pub no_rcs: bool
 }
 
 fn with_options(move inv: CliInvocation, move opts: Vec<(str, bool)>) -> CliInvocation {
     inv.options = opts
+    inv
+}
+
+fn with_flags(
+    move inv: CliInvocation,
+    move opts: Vec<(str, bool)>,
+    no_rcs: bool,
+    force_interactive: bool,
+) -> CliInvocation {
+    inv.options = opts
+    inv.no_rcs = no_rcs
+    inv.force_interactive = force_interactive
     inv
 }
 
@@ -59,6 +73,8 @@ pub fn cli_version() -> CliInvocation {
         message: "",
         exit_code: 0,
         options: [],
+        force_interactive: false,
+        no_rcs: false,
     }
 }
 
@@ -73,6 +89,8 @@ pub fn cli_help() -> CliInvocation {
         message: "",
         exit_code: 0,
         options: [],
+        force_interactive: false,
+        no_rcs: false,
     }
 }
 
@@ -88,6 +106,8 @@ pub fn cli_usage(message: str, code: u8) -> CliInvocation {
         message: message.clone(),
         exit_code: code,
         options: [],
+        force_interactive: false,
+        no_rcs: false,
     }
 }
 
@@ -102,6 +122,8 @@ pub fn cli_command(command: str, name: str, positional: Vec<str>) -> CliInvocati
         message: "",
         exit_code: 0,
         options: [],
+        force_interactive: false,
+        no_rcs: false,
     }
 }
 
@@ -117,6 +139,8 @@ pub fn cli_script(script: str, positional: Vec<str>) -> CliInvocation {
         message: "",
         exit_code: 0,
         options: [],
+        force_interactive: false,
+        no_rcs: false,
     }
 }
 
@@ -132,6 +156,8 @@ pub fn cli_stdin(positional: Vec<str>) -> CliInvocation {
         message: "",
         exit_code: 0,
         options: [],
+        force_interactive: false,
+        no_rcs: false,
     }
 }
 
@@ -159,6 +185,8 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
     let i = 0
     let force_stdin = false
     let options_done = false
+    let no_rcs = false
+    let force_interactive = false
     let opts: Vec<(str, bool)> = []
     while i < args.len() {
         let tok = args[i].clone()
@@ -166,9 +194,9 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
         // After `--` every token is an operand (script or, with `-s`, `$1..`).
         if options_done {
             if force_stdin {
-                return with_options(move cli_stdin(collect_from(args, i)), opts.clone())
+                return with_flags(move cli_stdin(collect_from(args, i)), opts.clone(), no_rcs, force_interactive)
             }
-            return with_options(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone())
+            return with_flags(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive)
         }
 
         if tok == "--" {
@@ -179,7 +207,7 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
             // Remaining tokens are this script's arguments. (Observed zsh
             // 5.9.3 instead treats a lone `-` much like `--`; documented in
             // the handoff report.)
-            return with_options(move cli_stdin(collect_from(args, i + 1)), opts.clone())
+            return with_flags(move cli_stdin(collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive)
         } else if tok == "-o" || tok == "+o" {
             let on = tok == "-o"
             if i + 1 >= args.len() {
@@ -193,6 +221,7 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
             i += 1
         } else if tok.starts_with("--") {
             if tok == "--no-rcs" {
+                no_rcs = true
                 i += 1
             } else if tok == "--version" {
                 return cli_version()
@@ -209,8 +238,8 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
         } else if tok == "-help" {
             return cli_help()
         } else if tok.starts_with("-") && tok.len() > 1 {
-            // Short-option cluster, e.g. `-f`, `-fc`, `-cf`. `c` consumes the
-            // following argv token as the command string.
+            // Short-option cluster, e.g. `-f`, `-fc`, `-cf`, `-fi`. `c`
+            // consumes the following argv token as the command string.
             let c_seen = false
             for ch in tok.chars() {
                 if ch != '-' {
@@ -218,7 +247,11 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                         force_stdin = true
                     } else if ch == 'c' {
                         c_seen = true
-                    } else if ch != 'f' {
+                    } else if ch == 'i' {
+                        force_interactive = true
+                    } else if ch == 'f' {
+                        no_rcs = true
+                    } else {
                         return cli_usage("no such option: $tok", 1)
                     }
                 }
@@ -231,20 +264,20 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                 let has_name = i + 2 < args.len()
                 let name = if has_name { args[i + 2].clone() } else { "zsh" }
                 let pos_start = if has_name { i + 3 } else { i + 2 }
-                return with_options(move cli_command(command, name, collect_from(args, pos_start)), opts.clone())
+                return with_flags(move cli_command(command, name, collect_from(args, pos_start)), opts.clone(), no_rcs, force_interactive)
             }
             i += 1
         } else {
             // First non-option operand: the script, unless `-s` forced stdin.
             if force_stdin {
-                return with_options(move cli_stdin(collect_from(args, i)), opts.clone())
+                return with_flags(move cli_stdin(collect_from(args, i)), opts.clone(), no_rcs, force_interactive)
             }
-            return with_options(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone())
+            return with_flags(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone(), no_rcs, force_interactive)
         }
     }
 
     // No `-c` and no script operand: read commands from stdin.
-    with_options(move cli_stdin([]), opts)
+    with_flags(move cli_stdin([]), opts, no_rcs, force_interactive)
 }
 
 /// Convert an engine status to a process exit code. Blood's integer
@@ -367,6 +400,309 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     normalize_status(status)
 }
 
+// ---------------------------------------------------------------------------
+// Interactive REPL
+// ---------------------------------------------------------------------------
+
+/// Replace a leading `$HOME` directory prefix with `~` for `%~`.
+pub fn tilde_cwd(cwd: str, home: str) -> str {
+    if home.len() > 1 && cwd == home {
+        return "~"
+    }
+    if home.len() > 1 && cwd.starts_with(home.clone()) && cwd.len() > home.len() && cwd.byte(home.len()) == 47 {
+        let rest = cwd[home.len()..cwd.len()].clone()
+        return "~${rest}"
+    }
+    cwd.clone()
+}
+
+/// Expand the supported interactive prompt escapes. This is a pure function
+/// so prompt behaviour is unit-testable without a terminal.
+///
+/// Supported: `%#` (root `#` else `%`), `%%`, `%~` (HOME-shortened cwd), `%?`
+/// (last status), `%n` (USER), `%m` (hostname/HOST), `%d` and `%/` (cwd).
+/// Unsupported escapes are left verbatim.
+pub fn expand_prompt(
+    template: str,
+    status: i32,
+    cwd: str,
+    home: str,
+    user: str,
+    host: str,
+    is_root: bool,
+) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < template.len() {
+        let c = template.byte(i)
+        if c != 37 {
+            out.push(std.text.from_scalar(c.to_u32()))
+            i += 1
+            continue
+        }
+        if i + 1 >= template.len() {
+            out.push("%")
+            break
+        }
+        let d = template.byte(i + 1)
+        if d == 35 {
+            if is_root { out.push("#") } else { out.push("%") }
+            i += 2
+            continue
+        }
+        if d == 37 {
+            out.push("%")
+            i += 2
+            continue
+        }
+        if d == 126 {
+            out.push(tilde_cwd(cwd.clone(), home.clone()))
+            i += 2
+            continue
+        }
+        if d == 63 {
+            out.push(std.text.show(status))
+            i += 2
+            continue
+        }
+        if d == 110 {
+            out.push(user.clone())
+            i += 2
+            continue
+        }
+        if d == 109 {
+            out.push(host.clone())
+            i += 2
+            continue
+        }
+        if d == 100 || d == 47 {
+            out.push(cwd.clone())
+            i += 2
+            continue
+        }
+        out.push("%")
+        out.push(std.text.from_scalar(d.to_u32()))
+        i += 2
+    }
+    out
+}
+
+fn current_prompt(env: core.Env, host_fallback: str, continuation: bool) -> str needs { std.sys.Env } {
+    if continuation {
+        return "> ".clone()
+    }
+    let template = match env.get_scalar("PS1") {
+        .Some(v) => v,
+        .None => "zsh-blood% ".clone(),
+    }
+    let cwd = match env.get_scalar("PWD") {
+        .Some(v) => if v.len() > 0 { v } else { env.cwd.clone() },
+        .None => env.cwd.clone(),
+    }
+    let home = match env.get_scalar("HOME") {
+        .Some(v) => v,
+        .None => std.sys.Env.var("HOME") ?? "",
+    }
+    let user = match env.get_scalar("USER") {
+        .Some(v) => v,
+        .None => match env.get_scalar("LOGNAME") {
+            .Some(v) => v,
+            .None => "",
+        },
+    }
+    let host = match env.get_scalar("HOST") {
+        .Some(v) => v,
+        .None => host_fallback.clone(),
+    }
+    let euid = std.os.current_euid()
+    let root = match euid {
+        .Some(v) => v == 0,
+        .None => false,
+    }
+    expand_prompt(template, env.status, cwd, home, user, host, root)
+}
+
+/// True when a trimmed command ends with a shell operator that needs another
+/// input line (`|`, `|&`, `&&`, `||`, or a trailing backslash).
+pub fn needs_continuation_operator(src: str) -> bool {
+    let end = src.len()
+    while end > 0 {
+        let c = src.byte(end - 1)
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    if end == 0 {
+        return false
+    }
+    let last = src.byte(end - 1)
+    if last == 124 || last == 92 {
+        return true
+    }
+    if end >= 2 {
+        let pair = src[end - 2..end].clone()
+        if pair == "&&" || pair == "||" || pair == "|&" {
+            return true
+        }
+    }
+    false
+}
+
+/// Parse errors that mean the command is merely incomplete (more input can
+/// finish it) rather than a genuinely malformed line.
+pub fn is_incomplete_parse_message(message: str) -> bool {
+    if message.starts_with("unterminated") {
+        return true
+    }
+    if message == "expected 'fi'" || message == "expected 'done'" || message == "expected '}'" || message == "expected ')'" {
+        return true
+    }
+    if message == "expected 'then'" || message == "expected 'do'" {
+        return true
+    }
+    if message == "expected 'do' in for loop" || message == "expected 'do' in arithmetic for loop" || message == "expected 'do' in select loop" {
+        return true
+    }
+    if message == "expected 'in' in case" || message == "expected case pattern" || message == "expected ')' after case pattern" {
+        return true
+    }
+    if message == "expected word after case" || message == "expected repeat count" || message == "expected variable name after for" || message == "expected variable name after select" {
+        return true
+    }
+    if message == "expected ')' after function name" || message == "expected '(' for array literal" || message == "expected '{'" || message == "expected '('" {
+        return true
+    }
+    false
+}
+
+enum InteractiveParse {
+    Parsed(core.Script)
+    Failed { message: str, line: u64 }
+}
+
+fn try_parse_interactive(src: str) -> InteractiveParse {
+    let parsed = syntax.parse(src) catch { e => {
+        return InteractiveParse.Failed { message: e.message.clone(), line: e.line }
+    } }
+    InteractiveParse.Parsed(parsed)
+}
+
+/// Source one interactive startup file (`$ZDOTDIR/NAME`, ZDOTDIR defaulting to
+/// HOME). Missing files are ignored; parse/exec failures produce a warning and
+/// never abort the REPL.
+fn source_startup_file(mut env: core.Env, filename: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let zdotdir0 = match env.get_scalar("ZDOTDIR") {
+        .Some(v) => v,
+        .None => "",
+    }
+    let dir = if zdotdir0.len() > 0 {
+        zdotdir0
+    } else {
+        match env.get_scalar("HOME") {
+            .Some(v) => v,
+            .None => std.sys.Env.var("HOME") ?? "",
+        }
+    }
+    if dir.len() == 0 {
+        return
+    }
+    let path = if dir.ends_with("/") { "${dir}${filename}" } else { "${dir}/${filename}" }
+    let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+    if !exists {
+        return
+    }
+    let src = std.sys.Fs.read_text(path.clone()) catch { _ => {
+        std.sys.Stdio.eprintln("zsh-blood: warning: cannot read startup file: ${path}")
+        return
+    } }
+    let script = syntax.parse(src) catch { e => {
+        std.sys.Stdio.eprintln("zsh-blood: warning: ${path}: ${e.message}")
+        return
+    } }
+    let r = exec.run_script_state(mut env, script)
+    if r.exit_shell && !r.explicit_exit {
+        std.sys.Stdio.eprintln("zsh-blood: warning: startup file failed: ${path}")
+    }
+}
+
+/// Persistent interactive loop. One `core.Env` survives across commands so
+/// variables, functions, options, status and cwd carry over.
+pub fn run_interactive(invocation: CliInvocation) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let no_rcs = invocation.no_rcs
+    let env = core.Env.new()
+    env.argv0 = invocation.name.clone()
+    env.positional = invocation.positional.clone()
+    let inherited = std.sys.Env.vars()
+    env.import_environment(inherited)
+    for opt in invocation.options {
+        if opt.1 {
+            let _ = env.set_option(opt.0.clone())
+        } else {
+            let _ = env.unset_option(opt.0.clone())
+        }
+    }
+    env.pid = std.sys.Process.pid().to_u64()
+    exec.init_interactive_env(mut env)
+
+    if !no_rcs {
+        source_startup_file(mut env, ".zshenv")
+        source_startup_file(mut env, ".zshrc")
+    }
+
+    let host_fallback = std.sys.Env.hostname() catch { _ => "" }
+    let reader = std.io.StdinLineReader.new(std.io.Options.default())
+    let pending = ""
+    let last_status: i32 = 0
+    loop {
+        let continuation = pending.len() > 0
+        let prompt = current_prompt(env, host_fallback.clone(), continuation)
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str(prompt).view_of()) catch { _ => () }
+        let maybe_line: Option<str> = reader.next_line() catch { _ => Option.None }
+        let .Some(line) = maybe_line else { break }
+        if pending.len() == 0 && line.trim().len() == 0 {
+            continue
+        }
+        let src = pending.clone()
+        src.push(line.clone())
+        src.push("\n")
+        let trailing = needs_continuation_operator(src.clone())
+        match try_parse_interactive(src.clone()) {
+            .Failed { message, line } => {
+                if trailing || is_incomplete_parse_message(message.clone()) {
+                    pending = src
+                    continue
+                }
+                let rendered = format_parse_error(CliMode.Stdin, "", line, message.clone())
+                std.sys.Stdio.eprintln(rendered)
+                env.status = 1
+                last_status = 1
+                pending = ""
+                continue
+            }
+            .Parsed(script) => {
+                if trailing {
+                    pending = src
+                    continue
+                }
+                pending = ""
+                let r = exec.run_script_state(mut env, script)
+                env.status = r.status
+                last_status = r.status
+                if r.exit_shell && r.explicit_exit {
+                    return normalize_status(r.status)
+                }
+            }
+        }
+    }
+    normalize_status(last_status)
+}
+
 /// Process entry point. The returned `u8` is the process exit status.
 pub fn main() -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
@@ -405,12 +741,10 @@ pub fn main() -> u8
         return execute_source(src, invocation)
     }
 
-    // CliMode.Stdin: avoid blocking on an interactive terminal. v0.1 is
-    // non-interactive; automated callers always redirect stdin.
-    if std.sys.Stdio.is_tty(0) {
-        std.sys.Stdio.eprintln("zsh-blood: no command or script and stdin is a terminal")
-        std.sys.Stdio.eprintln("zsh-blood: this build is non-interactive; pass -c CMD or a script file")
-        return 1
+    // CliMode.Stdin: an interactive terminal (or explicit -i) enters the
+    // persistent REPL. Pipes without -i keep the original read-all-script path.
+    if invocation.force_interactive || std.sys.Stdio.is_tty(0) {
+        return run_interactive(invocation)
     }
 
     let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch {
