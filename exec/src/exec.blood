@@ -1337,6 +1337,14 @@ fn replace_all_text(src: str, pat: str, repl: str) -> str {
 fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
+    if body.starts_with("functions[") && body.ends_with("]") && body.len() > 11 {
+        let fname = body[10..body.len() - 1].clone()
+        if env.functions.contains(fname.clone()) {
+            let stored = env.functions.get(fname) catch { _ => core.Command.Noop }
+            return .Some(zshb_function_body_value(stored))
+        }
+        return .Some("".clone())
+    }
     if body.starts_with("(P)") && body.len() > 3 {
         let target = body[3..body.len()].clone()
         let indirect = env_get_scalar(env, target)
@@ -3411,14 +3419,23 @@ fn shell_resolve_path(env: core.Env, path: str) -> str needs { std.sys.Env, std.
 enum RedirSink {
     ParentOut
     ParentErr
+    Closed
     File { path: str, append: bool }
+    Fan { sinks: Vec<RedirSink> }
+}
+
+enum InputPart {
+    File { path: str }
+    Data { text: str }
 }
 
 struct RedirPlan {
-    stdin_file: str
-    stdin_data: str
+    stdin_parts: Vec<InputPart>
     out: RedirSink
     err: RedirSink
+    extra_fds: Vec<(i32, RedirSink)>
+    out_explicit: bool
+    err_explicit: bool
     had_error: bool
 }
 
@@ -3426,8 +3443,134 @@ fn clone_sink(sink: RedirSink) -> RedirSink {
     match sink {
         .ParentOut => .ParentOut,
         .ParentErr => .ParentErr,
+        .Closed => .Closed,
         .File { path, append } => .File { path: path.clone(), append },
+        .Fan { sinks } => {
+            let v: Vec<RedirSink> = Vec.new<RedirSink>()
+            for s in sinks { v.push(clone_sink(s)) }
+            .Fan { sinks: v }
+        },
     }
+}
+
+fn clone_input_part(p: InputPart) -> InputPart {
+    match p {
+        .File { path } => .File { path: path.clone() },
+        .Data { text } => .Data { text: text.clone() },
+    }
+}
+
+fn sink_fan_add(current: RedirSink, sink: RedirSink, was_explicit: bool, multios: bool) -> RedirSink {
+    if !was_explicit { return clone_sink(sink) }
+    if !multios { return clone_sink(sink) }
+    match current {
+        .Fan { sinks } => {
+            let v: Vec<RedirSink> = Vec.new<RedirSink>()
+            for s in sinks { v.push(clone_sink(s)) }
+            v.push(clone_sink(sink))
+            .Fan { sinks: v }
+        },
+        _ => {
+            let v: Vec<RedirSink> = [clone_sink(current), clone_sink(sink)]
+            .Fan { sinks: v }
+        },
+    }
+}
+
+fn sink_is_file(sink: RedirSink) -> bool {
+    match sink {
+        .File { .. } => true,
+        .Fan { .. } => true,
+        _ => false,
+    }
+}
+
+fn sink_first_path(sink: RedirSink) -> str {
+    match sink {
+        .File { path, .. } => path.clone(),
+        .Fan { sinks } => {
+            for s in sinks {
+                let p = sink_first_path(s)
+                if p.len() > 0 { return p }
+            }
+            "".clone()
+        },
+        _ => "".clone(),
+    }
+}
+
+fn plan_stdin_bytes(plan: RedirPlan) -> Vec<u8> needs { std.sys.Fs } {
+    let out: Vec<u8> = Vec.new<u8>()
+    for part in plan.stdin_parts {
+        match part {
+            .Data { text } => {
+                let bs = std.bytes.of_str(text.clone())
+                for b in bs { out.push(b) }
+            },
+            .File { path } => {
+                let bytes = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
+                for b in bytes { out.push(b) }
+            },
+        }
+    }
+    out
+}
+
+fn plan_has_stdin(plan: RedirPlan) -> bool {
+    plan.stdin_parts.len() > 0
+}
+
+fn plan_first_file(plan: RedirPlan) -> str {
+    for part in plan.stdin_parts {
+        match part {
+            .File { path } => return path.clone(),
+            _ => {}
+        }
+    }
+    "".clone()
+}
+
+fn plan_first_data(plan: RedirPlan) -> str {
+    for part in plan.stdin_parts {
+        match part {
+            .Data { text } => return text.clone(),
+            _ => {}
+        }
+    }
+    "".clone()
+}
+
+fn plan_extra_lookup(plan: RedirPlan, fd: i32) -> Option<RedirSink> {
+    let i: u64 = 0
+    while i < plan.extra_fds.len() {
+        let pair = plan.extra_fds[i].clone()
+        if pair.0 == fd { return .Some(clone_sink(pair.1)) }
+        i += 1
+    }
+    .None
+}
+
+fn plan_extra_set(mut plan: RedirPlan, fd: i32, sink: RedirSink) {
+    let i: u64 = 0
+    while i < plan.extra_fds.len() {
+        if plan.extra_fds[i].0 == fd {
+            plan.extra_fds[i] = (fd, clone_sink(sink))
+            return
+        }
+        i += 1
+    }
+    plan.extra_fds.push((fd, clone_sink(sink)))
+}
+
+fn plan_extra_remove(mut plan: RedirPlan, fd: i32) {
+    let out: Vec<(i32, RedirSink)> = Vec.new<(i32, RedirSink)>()
+    let i: u64 = 0
+    while i < plan.extra_fds.len() {
+        let pair = plan.extra_fds[i].clone()
+        if pair.0 != fd { out.push(pair) }
+        i += 1
+    }
+    plan.extra_fds = out
 }
 
 fn prepare_redir_file(path: str, append: bool) -> bool needs { std.sys.Fs } {
@@ -3659,6 +3802,17 @@ fn run_exec_builtin(mut env: core.Env, redirs: Vec<core.Redirect>) -> ExecResult
     er(0)
 }
 
+fn redir_target_paths(mut env: core.Env, w: core.Word) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let paths = exec_expand_word(mut env, clone_word(w))
+    if paths.len() == 0 {
+        let one: Vec<str> = [exec_expand_str(mut env, clone_word(w))]
+        return one
+    }
+    paths
+}
+
 fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     // Inside a command substitution or redirected compound command every
     // command's default stdout/stderr/stdin come from the active wrapper;
@@ -3683,97 +3837,211 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
     } else {
         RedirSink.ParentErr
     }
+    let parts: Vec<InputPart> = Vec.new<InputPart>()
+    let cap_in = env_get_scalar(env, "__zshb_cap_in")
+    if cap_in.len() > 0 { parts.push(InputPart.File { path: cap_in }) }
+    let cap_in_data = env_get_scalar(env, "__zshb_cap_in_data")
+    if cap_in_data.len() > 0 { parts.push(InputPart.Data { text: cap_in_data }) }
     let plan = RedirPlan {
-        stdin_file: env_get_scalar(env, "__zshb_cap_in"),
-        stdin_data: env_get_scalar(env, "__zshb_cap_in_data"),
+        stdin_parts: parts,
         out: default_out,
         err: default_err,
+        extra_fds: Vec.new<(i32, RedirSink)>(),
+        out_explicit: false,
+        err_explicit: false,
         had_error: false,
     }
+    let multios = exec_option_enabled(env, "MULTIOS")
+    let in_explicit = false
     for r in redirs {
-        let expanded = exec_expand_str(mut env, clone_word(r.target))
         match r.kind {
             .Read => {
-                plan.stdin_file = shell_resolve_path(env, expanded)
-            },
-            .Write | .Clobber => {
-                let path = shell_resolve_path(env, expanded)
-                if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
-                let sink = RedirSink.File { path, append: false }
-                if r.fd == 2 { plan.err = sink } else { plan.out = sink }
-            },
-            .Append => {
-                let path = shell_resolve_path(env, expanded)
-                if !prepare_redir_file(path.clone(), true) { plan.had_error = true }
-                let sink = RedirSink.File { path, append: true }
-                if r.fd == 2 { plan.err = sink } else { plan.out = sink }
-            },
-            .Both => {
-                let path = shell_resolve_path(env, expanded)
-                if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
-                plan.out = RedirSink.File { path: path.clone(), append: false }
-                plan.err = RedirSink.File { path, append: false }
-            },
-            .BothAppend => {
-                let path = shell_resolve_path(env, expanded)
-                if !prepare_redir_file(path.clone(), true) { plan.had_error = true }
-                plan.out = RedirSink.File { path: path.clone(), append: true }
-                plan.err = RedirSink.File { path, append: true }
-            },
-            .HereString => {
-                plan.stdin_data = expanded.clone()
-                plan.stdin_data.push("\n")
-            },
-            .HereDoc | .HereDocStrip => {
-                let raw = r.heredoc.clone()
-                if heredoc_delimiter_quoted(r.target) {
-                    plan.stdin_data = raw
-                } else {
-                    plan.stdin_data = expand_heredoc_text(mut env, raw)
+                if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
+                let paths = redir_target_paths(mut env, clone_word(r.target))
+                for path in paths {
+                    let resolved = shell_resolve_path(env, path)
+                    plan.stdin_parts.push(InputPart.File { path: resolved })
                 }
             },
+            .Write | .Clobber => {
+                let paths = redir_target_paths(mut env, clone_word(r.target))
+                for path in paths {
+                    let resolved = shell_resolve_path(env, path)
+                    if !prepare_redir_file(resolved.clone(), false) { plan.had_error = true }
+                    let sink = RedirSink.File { path: resolved, append: false }
+                    if r.fd >= 3 {
+                        plan_extra_set(mut plan, r.fd, clone_sink(sink))
+                    } else if r.fd == 2 {
+                        plan.err = sink_fan_add(plan.err, clone_sink(sink), plan.err_explicit, multios)
+                        plan.err_explicit = true
+                    } else {
+                        plan.out = sink_fan_add(plan.out, clone_sink(sink), plan.out_explicit, multios)
+                        plan.out_explicit = true
+                    }
+                }
+            },
+            .Append => {
+                let paths = redir_target_paths(mut env, clone_word(r.target))
+                for path in paths {
+                    let resolved = shell_resolve_path(env, path)
+                    if !prepare_redir_file(resolved.clone(), true) { plan.had_error = true }
+                    let sink = RedirSink.File { path: resolved, append: true }
+                    if r.fd >= 3 {
+                        plan_extra_set(mut plan, r.fd, clone_sink(sink))
+                    } else if r.fd == 2 {
+                        plan.err = sink_fan_add(plan.err, clone_sink(sink), plan.err_explicit, multios)
+                        plan.err_explicit = true
+                    } else {
+                        plan.out = sink_fan_add(plan.out, clone_sink(sink), plan.out_explicit, multios)
+                        plan.out_explicit = true
+                    }
+                }
+            },
+            .Both => {
+                let paths = redir_target_paths(mut env, clone_word(r.target))
+                for path in paths {
+                    let resolved = shell_resolve_path(env, path)
+                    if !prepare_redir_file(resolved.clone(), false) { plan.had_error = true }
+                    let sink = RedirSink.File { path: resolved, append: false }
+                    plan.out = sink_fan_add(plan.out, clone_sink(sink), plan.out_explicit, multios)
+                    plan.err = sink_fan_add(plan.err, clone_sink(sink), plan.err_explicit, multios)
+                    plan.out_explicit = true
+                    plan.err_explicit = true
+                }
+            },
+            .BothAppend => {
+                let paths = redir_target_paths(mut env, clone_word(r.target))
+                for path in paths {
+                    let resolved = shell_resolve_path(env, path)
+                    if !prepare_redir_file(resolved.clone(), true) { plan.had_error = true }
+                    let sink = RedirSink.File { path: resolved, append: true }
+                    plan.out = sink_fan_add(plan.out, clone_sink(sink), plan.out_explicit, multios)
+                    plan.err = sink_fan_add(plan.err, clone_sink(sink), plan.err_explicit, multios)
+                    plan.out_explicit = true
+                    plan.err_explicit = true
+                }
+            },
+            .HereString => {
+                if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
+                let expanded = exec_expand_str(mut env, clone_word(r.target))
+                let text = "${expanded}\n"
+                plan.stdin_parts.push(InputPart.Data { text: text })
+            },
+            .HereDoc | .HereDocStrip => {
+                if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
+                let raw = zshb_redir_body(r)
+                let data = if heredoc_delimiter_quoted(clone_word(r.target)) {
+                    raw
+                } else {
+                    expand_heredoc_text(mut env, raw)
+                }
+                plan.stdin_parts.push(InputPart.Data { text: data })
+            },
             .DupOut => {
+                let expanded = exec_expand_str(mut env, clone_word(r.target))
                 let dup_to_out = expanded == "&1" || expanded == "1"
                 let dup_to_err = expanded == "&2" || expanded == "2"
-                if dup_to_out {
-                    if r.fd == 2 { plan.err = clone_sink(plan.out) }
+                if expanded == "&-" || expanded == "-" {
+                    // Closing a descriptor: track as no sink (fd closed).
+                    if r.fd == 2 { plan.err = RedirSink.Closed; plan.err_explicit = true }
+                    else if r.fd >= 3 { plan_extra_remove(mut plan, r.fd) }
+                    else { plan.out = RedirSink.Closed; plan.out_explicit = true }
+                } else if dup_to_out {
+                    if r.fd == 2 {
+                        plan.err = clone_sink(plan.out)
+                        plan.err_explicit = true
+                    } else if r.fd >= 3 {
+                        plan_extra_set(mut plan, r.fd, clone_sink(plan.out))
+                    }
                 } else if dup_to_err {
-                    if r.fd != 2 { plan.out = clone_sink(plan.err) }
+                    if r.fd != 2 {
+                        plan.out = clone_sink(plan.err)
+                        plan.out_explicit = true
+                    } else if r.fd >= 3 {
+                        plan_extra_set(mut plan, r.fd, clone_sink(plan.err))
+                    }
                 } else {
                     // Duplicating a persistent shell fd (e.g. `>&3` after
-                    // `exec 3> file`): route to that fd's file in append mode.
+                    // `exec 3> file`) or an extra fd opened on this command.
                     let num_text = if expanded.starts_with("&") {
                         expanded[1..expanded.len()].clone()
                     } else {
                         expanded.clone()
                     }
-                    let table_path = if is_numeric_name(num_text.clone()) {
+                    if is_numeric_name(num_text.clone()) {
                         let n = std.num.parse_i64(num_text) catch { _ => 0 }
-                        if n >= 3 { env_get_scalar(env, fd_table_key(n.to_i32())) } else { "".clone() }
-                    } else {
-                        "".clone()
-                    }
-                    if table_path.len() > 0 {
-                        let sink = RedirSink.File { path: table_path, append: true }
-                        if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+                        let target_fd = n.to_i32()
+                        let mut_found = false
+                        let mut_sink = RedirSink.ParentOut
+                        match plan_extra_lookup(plan, target_fd) {
+                            .Some(s) => { mut_sink = s; mut_found = true },
+                            .None => {}
+                        }
+                        if !mut_found && target_fd >= 3 {
+                            let table_path = env_get_scalar(env, fd_table_key(target_fd))
+                            if table_path.len() > 0 {
+                                mut_sink = RedirSink.File { path: table_path, append: true }
+                                mut_found = true
+                            }
+                        }
+                        if mut_found {
+                            if r.fd == 2 {
+                                plan.err = mut_sink
+                                plan.err_explicit = true
+                            } else if r.fd >= 3 {
+                                plan_extra_set(mut plan, r.fd, clone_sink(mut_sink))
+                            } else {
+                                plan.out = mut_sink
+                                plan.out_explicit = true
+                            }
+                        } else { plan.had_error = true }
+                    } else if expanded.len() == 0 {
+                        plan.had_error = true
                     } else {
                         let path = shell_resolve_path(env, expanded)
                         if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
                         let sink = RedirSink.File { path, append: false }
                         if r.fd == 2 {
                             plan.err = sink
+                            plan.err_explicit = true
+                        } else if r.fd >= 3 {
+                            plan_extra_set(mut plan, r.fd, sink)
                         } else {
                             // zsh `>&file` redirects both stdout and stderr;
                             // `2>&file` redirects only stderr.
                             plan.out = clone_sink(sink)
                             plan.err = sink
+                            plan.out_explicit = true
+                            plan.err_explicit = true
                         }
                     }
                 }
             },
             .DupIn => {
-                if expanded != "&0" && expanded != "0" {
-                    plan.stdin_file = shell_resolve_path(env, expanded)
+                let expanded = exec_expand_str(mut env, clone_word(r.target))
+                if expanded == "&-" || expanded == "-" {
+                    // close stdin: empty input
+                    if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
+                    plan.stdin_parts.push(InputPart.Data { text: "".clone() })
+                } else if expanded == "&0" || expanded == "0" {
+                    // inherited stdin: leave default
+                } else {
+                    if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
+                    let num_text = if expanded.starts_with("&") {
+                        expanded[1..expanded.len()].clone()
+                    } else { expanded.clone() }
+                    if is_numeric_name(num_text.clone()) {
+                        let n = std.num.parse_i64(num_text) catch { _ => 0 }
+                        let fd_n = n.to_i32()
+                        if fd_n >= 3 {
+                            let path = env_get_scalar(env, fd_table_key(fd_n))
+                            if path.len() > 0 {
+                                plan.stdin_parts.push(InputPart.File { path: path })
+                            }
+                        }
+                    } else {
+                        plan.stdin_parts.push(InputPart.File { path: shell_resolve_path(env, expanded) })
+                    }
                 }
             },
         }
@@ -3801,11 +4069,15 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     let s_data = env_get_scalar(env, "__zshb_cap_in_data")
     let cap_out_new = match plan.out {
         .File { path, .. } => path,
+        .Fan { .. } => sink_first_path(clone_sink(plan.out)),
+        .Closed => "__parent_out__".clone(),
         .ParentOut => s_out.clone(),
         .ParentErr => if s_err.len() > 0 { s_err.clone() } else { "__parent_err__".clone() },
     }
     let cap_err_new = match plan.err {
         .File { path, .. } => path,
+        .Fan { .. } => sink_first_path(clone_sink(plan.err)),
+        .Closed => "__parent_err__".clone(),
         .ParentOut => if s_out.len() > 0 { s_out.clone() } else { "__parent_out__".clone() },
         .ParentErr => s_err.clone(),
     }
@@ -3821,8 +4093,8 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     }
     restore_scalar(mut env, "__zshb_cap", cap_out_new)
     restore_scalar(mut env, "__zshb_cap_err", cap_err_new)
-    restore_scalar(mut env, "__zshb_cap_in", plan.stdin_file)
-    restore_scalar(mut env, "__zshb_cap_in_data", plan.stdin_data)
+    restore_scalar(mut env, "__zshb_cap_in", plan_first_file(plan))
+    restore_scalar(mut env, "__zshb_cap_in_data", plan_first_data(plan))
     if mut_merge {
         env.vars.insert("__zshb_merge_err_out".clone(), core.Variable.Scalar { value: "1".clone(), exported: false, readonly: false })
     }
@@ -3969,7 +4241,13 @@ fn emit_stream(sink: RedirSink, content: str) needs { std.sys.Fs, std.sys.Stdio 
         .ParentErr => {
             std.sys.Stdio.write_err_bytes(raw.view_of()) catch { _ => () }
         },
+        .Closed => {},
         .File { path, append: _ } => append_output_file(path, content),
+        .Fan { sinks } => {
+            for s in sinks {
+                emit_stream(s, content.clone())
+            }
+        },
     }
 }
 
@@ -3993,7 +4271,7 @@ fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str,
     mut_cmd.env = .Some(env_entries)
 
     // If stdin is redirected from file/data, use spawn_io
-    let need_stdin_pipe = plan.stdin_file.len() > 0 || plan.stdin_data.len() > 0
+    let need_stdin_pipe = plan_has_stdin(plan)
     if need_stdin_pipe {
         return run_external_with_stdin(mut env, name.clone(), args.clone(), mut_cmd, plan)
     }
@@ -4028,11 +4306,7 @@ fn exit_status_to_i32(e: std.sys.Exit) -> i32 {
 
 fn run_external_with_stdin(mut env: core.Env, name: str, args: Vec<str>, cmd: std.sys.Command, plan: RedirPlan) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     // get stdin bytes
-    let input: Vec<u8> = if plan.stdin_data.len() > 0 {
-        std.bytes.of_str(plan.stdin_data)
-    } else {
-        std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
-    }
+    let input: Vec<u8> = plan_stdin_bytes(plan)
 
     let options = std.sys.SpawnOptions.piped()
     let child = std.sys.spawn_io(cmd, options) catch { _ => {
@@ -4113,10 +4387,8 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
         zshb_restore_names(mut env, prefix_names, saved_env)
         return er(1)
     }
-    let stage_in: Vec<u8> = if plan.stdin_data.len() > 0 {
-        std.bytes.of_str(plan.stdin_data.clone())
-    } else if plan.stdin_file.len() > 0 {
-        std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
+    let stage_in: Vec<u8> = if plan_has_stdin(plan) {
+        plan_stdin_bytes(plan)
     } else {
         Vec.new<u8>()
     }
@@ -4398,29 +4670,11 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     let i: u64 = 1
     while i < argv.len() { args.push(argv[i].clone()); i = i + 1 }
 
-    let explicit_stdin = false
-    for r in sc.redirs {
-        match r.kind {
-            .Read | .HereDoc | .HereDocStrip | .HereString | .DupIn => { explicit_stdin = true },
-            _ => {}
-        }
-    }
-    let stage_input: Vec<u8> = if explicit_stdin {
-        if plan.stdin_data.len() > 0 {
-            std.bytes.of_str(plan.stdin_data)
-        } else if plan.stdin_file.len() > 0 {
-            std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
-        } else {
-            Vec.new<u8>()
-        }
-    } else if input.len() > 0 {
-        input.clone()
-    } else if plan.stdin_data.len() > 0 {
-        std.bytes.of_str(plan.stdin_data)
-    } else if plan.stdin_file.len() > 0 {
-        std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
-    } else {
-        Vec.new<u8>()
+    let stage_input: Vec<u8> = Vec.new<u8>()
+    for b in input { stage_input.push(b) }
+    if plan_has_stdin(plan) {
+        let pbytes = plan_stdin_bytes(plan)
+        for b in pbytes { stage_input.push(b) }
     }
 
     // Builtins in a pipeline are captured as strings and passed to the next stage.
@@ -4433,6 +4687,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
             emit_stream(plan.err, err)
             return (Vec.new<u8>(), status)
         }
+        if plan.out_explicit && sink_is_file(plan.out) { emit_stream(plan.out, out.clone()) }
         emit_stream(plan.err, err)
         return (zshb_internal_to_bytes(out), status)
     }
@@ -4472,6 +4727,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
         emit_stream(plan.err, out.stderr)
         return (Vec.new<u8>(), er(status))
     }
+    if plan.out_explicit && sink_is_file(plan.out) { emit_stream(plan.out, out.stdout.clone()) }
     emit_stream(plan.err, out.stderr)
     (std.bytes.of_str(out.stdout), er(status))
 }
@@ -5076,74 +5332,211 @@ fn zshb_render_word(w: core.Word) -> str {
     let out = std.bytes.Bytes.new()
     for p in w.parts {
         match p {
-            .Lit { text, quote: _ } => out.push_str(text),
+            .Lit { text, quote } => {
+                match quote {
+                    .Single => {
+                        out.push_byte(39)
+                        out.push_str(text)
+                        out.push_byte(39)
+                    },
+                    .Double => {
+                        out.push_byte(34)
+                        out.push_str(text)
+                        out.push_byte(34)
+                    },
+                    .AnsiC => {
+                        out.push_str("$'")
+                        out.push_str(text)
+                        out.push_byte(39)
+                    },
+                    .Unquoted => out.push_str(text),
+                }
+            },
             .Var { name } => {
                 out.push_byte(36)
                 out.push_str(name)
-            }
+            },
             .Param { body, quote: _ } => {
                 out.push_byte(36)
                 out.push_byte(123)
                 out.push_str(body)
                 out.push_byte(125)
-            }
+            },
             .Arith { body } => {
                 out.push_str("$((")
                 out.push_str(body)
                 out.push_str("))")
-            }
-            .CmdSub { body, backtick: _ } => {
-                out.push_str("$(")
-                out.push_str(body)
-                out.push_str(")")
-            }
+            },
+            .CmdSub { body, backtick } => {
+                if backtick {
+                    out.push_byte(96)
+                    out.push_str(body)
+                    out.push_byte(96)
+                } else {
+                    out.push_str("$(")
+                    out.push_str(body)
+                    out.push_byte(41)
+                }
+            },
             .Tilde { name } => {
                 out.push_byte(126)
                 out.push_str(name)
-            }
+            },
         }
     }
+    out.into_str_lossy()
+}
+
+/// Raw word text with quote markers removed (heredoc delimiter line, etc.).
+fn zshb_render_word_raw(w: core.Word) -> str {
+    let out = std.bytes.Bytes.new()
+    for p in w.parts {
+        match p {
+            .Lit { text, .. } => out.push_str(text),
+            .Var { name } => {
+                out.push_byte(36)
+                out.push_str(name)
+            },
+            .Param { body, .. } => {
+                out.push_byte(36)
+                out.push_byte(123)
+                out.push_str(body)
+                out.push_byte(125)
+            },
+            .Arith { body } => {
+                out.push_str("$((")
+                out.push_str(body)
+                out.push_str("))")
+            },
+            .CmdSub { body, backtick } => {
+                if backtick {
+                    out.push_byte(96)
+                    out.push_str(body)
+                    out.push_byte(96)
+                } else {
+                    out.push_str("$(")
+                    out.push_str(body)
+                    out.push_byte(41)
+                }
+            },
+            .Tilde { name } => {
+                out.push_byte(126)
+                out.push_str(name)
+            },
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_dynfd_name_heredoc(h: str) -> str {
+    let prefix = "__zshb_dynfd__:"
+    if !h.starts_with(prefix) { return "".clone() }
+    let rest = h[prefix.len()..h.len()].clone()
+    let colon = rest.find(":") catch { _ => return rest.clone() }
+    rest[0..colon].clone()
+}
+
+fn zshb_redir_body(r: core.Redirect) -> str {
+    let h = r.heredoc.clone()
+    let prefix = "__zshb_dynfd__:"
+    if h.starts_with(prefix) {
+        let rest = h[prefix.len()..h.len()].clone()
+        let colon = rest.find(":") catch { _ => return "".clone() }
+        if colon + 1 <= rest.len() {
+            return rest[colon + 1..rest.len()].clone()
+        }
+        return "".clone()
+    }
+    h
+}
+
+fn zshb_render_redir(r: core.Redirect) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(32)
+    if r.fd == -2 {
+        let nm = zshb_dynfd_name_heredoc(r.heredoc.clone())
+        out.push_byte(123)
+        out.push_str(nm)
+        out.push_byte(125)
+    } else if r.fd >= 0 {
+        out.push_str("${r.fd}")
+    }
+    let op = match r.kind {
+        .Read => "<".clone(),
+        .Write => ">".clone(),
+        .Append => ">>".clone(),
+        .Clobber => ">|".clone(),
+        .DupIn => "<&".clone(),
+        .DupOut => ">&".clone(),
+        .Both => "&>".clone(),
+        .BothAppend => "&>>".clone(),
+        .HereDoc => "<<".clone(),
+        .HereDocStrip => "<<".clone(),
+        .HereString => "<<<".clone(),
+    }
+    out.push_str(op)
+    let tight = r.kind == core.RedirectKind.DupIn
+        || r.kind == core.RedirectKind.DupOut
+        || r.kind == core.RedirectKind.HereDoc
+        || r.kind == core.RedirectKind.HereDocStrip
+    if !tight { out.push_byte(32) }
+    out.push_str(zshb_render_word(clone_word(r.target)))
     out.into_str_lossy()
 }
 
 fn zshb_render_redirs(redirs: Vec<core.Redirect>) -> str {
     let out = std.bytes.Bytes.new()
     for r in redirs {
-        out.push_byte(32)
-        let op = match r.kind {
-            .Read => "<".clone(),
-            .Write => ">".clone(),
-            .Append => ">>".clone(),
-            .Clobber => ">|".clone(),
-            .DupIn => "<&".clone(),
-            .DupOut => ">&".clone(),
-            .Both => "&>".clone(),
-            .BothAppend => "&>>".clone(),
-            .HereDoc => "<<".clone(),
-            .HereDocStrip => "<<-".clone(),
-            .HereString => "<<<".clone(),
-        }
-        out.push_str(op)
-        out.push_str(zshb_render_word(r.target))
+        out.push_str(zshb_render_redir(r))
     }
     out.into_str_lossy()
 }
 
-fn zshb_render_simple(sc: core.SimpleCmd) -> str {
-    let out = std.bytes.Bytes.new()
+/// Render heredoc bodies and their delimiter lines (always at column 0).
+fn zshb_append_redir_heredocs(redirs: Vec<core.Redirect>, mut out: std.bytes.Bytes) {
+    for r in redirs {
+        match r.kind {
+            .HereDoc | .HereDocStrip => {
+                out.push_str(zshb_redir_body(r))
+                out.push_str(zshb_render_word_raw(clone_word(r.target)))
+                out.push_byte(10)
+            },
+            _ => {}
+        }
+    }
+}
+
+fn zshb_render_redir_inline(r: core.Redirect, mut out: std.bytes.Bytes, mut hd: std.bytes.Bytes) {
+    out.push_str(zshb_render_redir(r))
+    match r.kind {
+        .HereDoc | .HereDocStrip => {
+            hd.push_str(zshb_redir_body(r))
+            hd.push_str(zshb_render_word_raw(clone_word(r.target)))
+            hd.push_byte(10)
+        },
+        _ => {}
+    }
+}
+
+fn zshb_render_simple_hdr(sc: core.SimpleCmd, mut out: std.bytes.Bytes) {
     let first = true
     for a in sc.assigns {
         if !first { out.push_byte(32) }
         first = false
         out.push_str(a.0.clone())
         out.push_byte(61)
-        out.push_str(zshb_render_word(a.1))
+        out.push_str(zshb_render_word(clone_word(a.1)))
     }
     for w in sc.args {
         if !first { out.push_byte(32) }
         first = false
-        out.push_str(zshb_render_word(w))
+        out.push_str(zshb_render_word(clone_word(w)))
     }
+}
+
+fn zshb_render_simple(sc: core.SimpleCmd) -> str {
+    let out = std.bytes.Bytes.new()
+    zshb_render_simple_hdr(sc, mut out)
     out.push_str(zshb_render_redirs(sc.redirs))
     out.into_str_lossy()
 }
@@ -5158,78 +5551,132 @@ fn zshb_indent(n: u64) -> str {
     out.into_str_lossy()
 }
 
-fn zshb_render_body(cmd: core.Command, indent: u64, mut out: std.bytes.Bytes) {
+fn zshb_render_inline(cmd: core.Command, unit: str, mut out: std.bytes.Bytes, mut hd: std.bytes.Bytes) {
+    match cmd {
+        .Simple(sc) => {
+            zshb_render_simple_hdr(sc, mut out)
+            for r in sc.redirs {
+                zshb_render_redir_inline(r, mut out, mut hd)
+            }
+        },
+        .Redirected { body, redirs } => {
+            zshb_render_inline(std.Box.view(body), unit, mut out, mut hd)
+            for r in redirs {
+                zshb_render_redir_inline(r, mut out, mut hd)
+            }
+        },
+        .Group(inner) => zshb_render_inline(std.Box.view(inner), unit, mut out, mut hd),
+        _ => {
+            let tmp = zshb_format_inline_fallback(cmd, unit)
+            out.push_str(tmp.trim())
+        },
+    }
+}
+
+fn zshb_format_inline_fallback(cmd: core.Command, unit: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let hd = std.bytes.Bytes.new()
+    zshb_render_cmd(cmd, unit, 0, mut b, mut hd)
+    b.into_str_lossy()
+}
+
+fn zshb_render_cmd(cmd: core.Command, unit: str, level: u64, mut out: std.bytes.Bytes, mut hd: std.bytes.Bytes) {
+    let pad = std.text.repeat(unit.clone(), level)
     match cmd {
         .Group(inner) => {
-            zshb_render_body(std.Box.view(inner), indent, mut out)
-        }
+            zshb_render_cmd(std.Box.view(inner), unit, level, mut out, mut hd)
+        },
         .List { items } => {
             for it in items {
-                zshb_render_body(it.0, indent, mut out)
+                zshb_render_cmd(it.0, unit, level, mut out, mut hd)
             }
-        }
+        },
         .Simple(sc) => {
-            out.push_str(zshb_indent(indent))
-            out.push_str(zshb_render_simple(sc))
-            out.push_byte(10)
-        }
-        .AnonCall { body, args, redirs } => {
-            out.push_str(zshb_indent(indent))
-            out.push_str("() {")
-            out.push_byte(10)
-            zshb_render_body(std.Box.view(body), indent + 1, mut out)
-            out.push_str(zshb_indent(indent))
-            out.push_byte(125)
-            let first = true
-            for w in args {
-                if first {
-                    out.push_byte(32)
-                    first = false
-                } else {
-                    out.push_byte(32)
-                }
-                out.push_str(zshb_render_word(w))
+            out.push_str(pad)
+            zshb_render_simple_hdr(sc, mut out)
+            for r in sc.redirs {
+                zshb_render_redir_inline(r, mut out, mut hd)
             }
-            out.push_str(zshb_render_redirs(redirs))
             out.push_byte(10)
-        }
-        .Function { name, body, redirs } => {
-            out.push_str(zshb_indent(indent))
-            out.push_str(name)
-            out.push_str(" () {")
-            out.push_byte(10)
-            zshb_render_body(std.Box.view(body), indent + 1, mut out)
-            out.push_str(zshb_indent(indent))
-            out.push_byte(125)
-            out.push_str(zshb_render_redirs(redirs))
-            out.push_byte(10)
-        }
+            out.push_str(hd.into_str_lossy())
+            hd = std.bytes.Bytes.new()
+        },
+        .Redirected { body, redirs } => {
+            match body {
+                _ => {
+                    out.push_str(pad)
+                    zshb_render_inline(std.Box.view(body), unit, mut out, mut hd)
+                    for r in redirs {
+                        zshb_render_redir_inline(r, mut out, mut hd)
+                    }
+                    out.push_byte(10)
+                    out.push_str(hd.into_str_lossy())
+                    hd = std.bytes.Bytes.new()
+                }
+            }
+        },
         .Pipeline { negated: _, parts } => {
+            out.push_str(pad)
             let first = true
-            for p in parts {
-                if !first {
-                    out.push_str(" | ")
-                }
+            for part in parts {
+                if !first { out.push_str(" | ") }
                 first = false
-                zshb_render_body(p, indent, mut out)
+                zshb_render_inline(part, unit, mut out, mut hd)
             }
-        }
+            out.push_byte(10)
+            out.push_str(hd.into_str_lossy())
+            hd = std.bytes.Bytes.new()
+        },
+        .AnonCall { body, args, redirs } => {
+            out.push_str(pad)
+            out.push_str("() {\n")
+            zshb_render_cmd(std.Box.view(body), unit, level + 1, mut out, mut hd)
+            out.push_str(pad)
+            out.push_byte(125)
+            for w in args {
+                out.push_byte(32)
+                out.push_str(zshb_render_word(clone_word(w)))
+            }
+            for r in redirs {
+                zshb_render_redir_inline(r, mut out, mut hd)
+            }
+            out.push_byte(10)
+            out.push_str(hd.into_str_lossy())
+            hd = std.bytes.Bytes.new()
+        },
+        .Function { name, body, redirs } => {
+            out.push_str(pad)
+            out.push_str(name)
+            out.push_str(" () {\n")
+            zshb_render_cmd(std.Box.view(body), unit, level + 1, mut out, mut hd)
+            out.push_str(pad)
+            out.push_byte(125)
+            for r in redirs {
+                zshb_render_redir_inline(r, mut out, mut hd)
+            }
+            out.push_byte(10)
+            out.push_str(hd.into_str_lossy())
+            hd = std.bytes.Bytes.new()
+        },
         .Subshell(inner) => {
-            out.push_str(zshb_indent(indent))
-            out.push_str("(")
-            out.push_byte(10)
-            zshb_render_body(std.Box.view(inner), indent + 1, mut out)
-            out.push_str(zshb_indent(indent))
-            out.push_str(")")
-            out.push_byte(10)
-        }
-        .Noop => {}
+            out.push_str(pad)
+            out.push_str("(\n")
+            zshb_render_cmd(std.Box.view(inner), unit, level + 1, mut out, mut hd)
+            out.push_str(pad)
+            out.push_str(")\n")
+        },
+        .Noop => {},
         _ => {
-            out.push_str(zshb_indent(indent))
-            out.push_str("# ...")
-            out.push_byte(10)
-        }
+            out.push_str(pad)
+            out.push_str("# ...\n")
+        },
     }
+}
+
+fn zshb_render_body(cmd: core.Command, indent: u64, mut out: std.bytes.Bytes) {
+    let unit = std.text.repeat("\t".clone(), indent)
+    let hd = std.bytes.Bytes.new()
+    zshb_render_cmd(cmd, unit, indent, mut out, mut hd)
 }
 
 fn zshb_expand_leading_tabs(text: str, spaces: u64) -> str {
@@ -5266,10 +5713,12 @@ fn zshb_format_function(name: str, cmd: core.Command, xspaces: i64) -> str {
             out.push_str("${name} () {")
             out.push_byte(10)
             zshb_render_body(std.Box.view(body), 1, mut out)
-            out.push_str("}")
-            out.push_str(zshb_render_redirs(redirs))
+            out.push_byte(125)
+            for r in redirs {
+                out.push_str(zshb_render_redir(r))
+            }
             out.push_byte(10)
-        }
+        },
         _ => {}
     }
     let s = out.into_str_lossy()
@@ -5277,6 +5726,30 @@ fn zshb_format_function(name: str, cmd: core.Command, xspaces: i64) -> str {
         zshb_expand_leading_tabs(s, xspaces.to_u64())
     } else {
         s
+    }
+}
+
+/// `$functions[name]` value: function body text, wrapped in `{ ... }` when
+/// the definition carries function-level redirections.
+fn zshb_function_body_value(cmd: core.Command) -> str {
+    match cmd {
+        .Function { body, redirs, .. } => {
+            let inner = std.bytes.Bytes.new()
+            zshb_render_body(std.Box.view(body), 1, mut inner)
+            let red_text = zshb_render_redirs(redirs)
+            if red_text.len() > 0 {
+                let out = std.bytes.Bytes.new()
+                out.push_str("{\n")
+                out.push_str(inner.into_str_lossy())
+                out.push_byte(125)
+                out.push_str(red_text)
+                return out.into_str_lossy()
+            }
+            let s = inner.into_str_lossy()
+            if s.ends_with("\n") { return s[0..s.len() - 1].clone() }
+            s
+        },
+        _ => "".clone(),
     }
 }
 
@@ -5514,8 +5987,8 @@ fn zshb_call_function(mut env: core.Env, name: str, args: Vec<str>, extra_redirs
         _ => Vec.new<core.Redirect>(),
     }
     let all_redirs: Vec<core.Redirect> = Vec.new<core.Redirect>()
-    for r in fn_redirs { all_redirs.push(clone_redirect(r)) }
     for r in extra_redirs { all_redirs.push(clone_redirect(r)) }
+    for r in fn_redirs { all_redirs.push(clone_redirect(r)) }
 
     // FUNCNEST enforcement
     let fnest_s = env_get_scalar(env, "FUNCNEST")

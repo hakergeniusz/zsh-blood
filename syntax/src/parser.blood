@@ -805,10 +805,41 @@ fn is_command_end(kind: core.TokenKind, text: str) -> bool {
             || text == "do" || text == "done" || text == "esac" || text == "}" || text == "]]"))
 }
 
+fn fdvar_name(s: str) -> Option<str> {
+    let n = s.len()
+    if n < 3 { return .None }
+    if s.byte(0) != 123 || s.byte(n - 1) != 125 { return .None }
+    if !is_name_start_byte(s.byte(1)) { return .None }
+    let i: u64 = 2
+    while i + 1 < n {
+        if !is_name_cont_byte(s.byte(i)) { return .None }
+        i = i + 1
+    }
+    .Some(s[1..n - 1].clone())
+}
+
+fn Parser.at_fdvar_redirect(p: Parser) -> bool {
+    let t = p.peek()
+    if t.kind != .Word { return false }
+    if fdvar_name(t.text.clone()) is .None { return false }
+    if p.pos + 1 >= p.tokens.len() { return false }
+    let nt = p.tokens[p.pos + 1]
+    is_redirect_kind(nt.kind)
+}
+
 fn Parser.parse_redirect(mut p: Parser) -> core.Redirect fails { core.ParseError } {
     let fd: i32 = -1
-    // IoNumber may have been consumed already by caller; handle here too
-    if p.at(.IoNumber) {
+    let dyn_name = ""
+    // Dynamic fd allocator syntax `{name}>file` / `{name}>&-`.
+    if p.at_fdvar_redirect() {
+        let t = p.bump()
+        dyn_name = match fdvar_name(t.text.clone()) {
+            .Some(nm) => nm,
+            .None => "",
+        }
+        fd = -2
+    } else if p.at(.IoNumber) {
+        // IoNumber may have been consumed already by caller; handle here too
         let t = p.bump()
         // parse fd number
         fd = parse_i32_simple(t.text.clone())
@@ -828,9 +859,14 @@ fn Parser.parse_redirect(mut p: Parser) -> core.Redirect fails { core.ParseError
     let target_raw = p.bump()
     let kind = effective_redirect_kind(op_kind, target_raw.text.clone())
     let target = token_to_word(target_raw)?
-    let heredoc = match p.heredoc_bodies.lookup(op_index) {
+    let raw_heredoc = match p.heredoc_bodies.lookup(op_index) {
         .Some(body) => body.clone(),
         .None => "",
+    }
+    let heredoc = if fd == -2 {
+        "__zshb_dynfd__:${dyn_name}:${raw_heredoc}"
+    } else {
+        raw_heredoc
     }
     core.Redirect { fd: fd, kind: kind, target: target, heredoc: heredoc }
 }
@@ -861,7 +897,7 @@ fn Parser.parse_call_tail(mut p: Parser) -> (Vec<core.Word>, Vec<core.Redirect>)
             || t.kind == .Rparen {
             break
         }
-        if t.kind == .IoNumber || is_redirect_kind(t.kind) {
+        if p.at_fdvar_redirect() || t.kind == .IoNumber || is_redirect_kind(t.kind) {
             redirs.push(p.parse_redirect()?)
             continue
         }
@@ -957,7 +993,12 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
             }
         }
 
-        // redirection (possibly preceded by IoNumber)
+        // redirection (possibly preceded by IoNumber or dynamic `{fd}` var)
+        if p.at_fdvar_redirect() {
+            let redir = p.parse_redirect()?
+            redirs.push(redir)
+            continue
+        }
         if t.kind == .IoNumber {
             let redir = p.parse_redirect()?
             redirs.push(redir)
@@ -1004,7 +1045,11 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
                         let _rp = p.bump()
                     }
                     p.skip_newlines()
-                    let body = p.parse_command()?
+                    let body = if p.at(.Word) && p.peek_text() == "{" {
+                        p.parse_group()?
+                    } else {
+                        p.parse_command()?
+                    }
                     let (_tail_args, tail_redirs) = p.parse_call_tail()?
                     let names: Vec<str> = Vec.new<str>()
                     let k: u64 = 0
@@ -1027,9 +1072,7 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
             if !saw_cmd && wtxt == "[[" {
                 return p.parse_cond_command()?
             }
-            if !saw_cmd {
-                leading_texts.push(wtxt.clone())
-            }
+            leading_texts.push(wtxt.clone())
             saw_cmd = true
             args.push(parse_word_text(wtxt, wtok.line)?)
             continue
@@ -1148,7 +1191,7 @@ fn Parser.parse_redirs_after_compound(mut p: Parser) -> Vec<core.Redirect> fails
     let redirs: Vec<core.Redirect> = Vec.new<core.Redirect>()
     loop {
         let t = p.peek()
-        if t.kind == .IoNumber || is_redirect_kind(t.kind) {
+        if p.at_fdvar_redirect() || t.kind == .IoNumber || is_redirect_kind(t.kind) {
             redirs.push(p.parse_redirect()?)
             continue
         }
@@ -1163,14 +1206,15 @@ fn Parser.parse_group(mut p: Parser) -> core.Command fails { core.ParseError } {
     p.brace_depth = p.brace_depth + 1
     let body = p.parse_compound_list_until_brace()?
     p.brace_depth = p.brace_depth - 1
-    let tail_redirs = p.parse_redirs_after_compound()?
-    if tail_redirs.len() > 0 {
-        return core.Command.AnonCall {
-            body: Box.new(core.Command.Group(Box.new(body))),
-            args: Vec.new<core.Word>(),
-            redirs: tail_redirs,
-        }
-    }
+    core.Command.Group(Box.new(body))
+}
+
+fn Parser.parse_group_body(mut p: Parser) -> core.Command fails { core.ParseError } {
+    let _ = p.expect(.Word, "expected '{'")? // {
+    p.skip_newlines()
+    p.brace_depth = p.brace_depth + 1
+    let body = p.parse_compound_list_until_brace()?
+    p.brace_depth = p.brace_depth - 1
     core.Command.Group(Box.new(body))
 }
 
@@ -1178,14 +1222,6 @@ fn Parser.parse_subshell(mut p: Parser) -> core.Command fails { core.ParseError 
     let _ = p.expect(.Lparen, "expected '('")?
     p.skip_newlines()
     let body = p.parse_compound_list_until_rparen()?
-    let tail_redirs = p.parse_redirs_after_compound()?
-    if tail_redirs.len() > 0 {
-        return core.Command.AnonCall {
-            body: Box.new(core.Command.Subshell(Box.new(body))),
-            args: Vec.new<core.Word>(),
-            redirs: tail_redirs,
-        }
-    }
     core.Command.Subshell(Box.new(body))
 }
 
@@ -1193,7 +1229,7 @@ fn Parser.parse_trailing_redirs(mut p: Parser) -> Vec<core.Redirect> fails { cor
     let redirs: Vec<core.Redirect> = []
     loop {
         let t = p.peek()
-        if t.kind == .IoNumber || is_redirect_kind(t.kind) {
+        if p.at_fdvar_redirect() || t.kind == .IoNumber || is_redirect_kind(t.kind) {
             redirs.push(p.parse_redirect()?)
             continue
         }
@@ -1219,7 +1255,11 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
         if t.text == "()" {
             let _ = p.bump()
             p.skip_newlines()
-            let body = p.parse_command()?
+            let body = if p.at(.Word) && p.peek_text() == "{" {
+                p.parse_group_body()?
+            } else {
+                p.parse_command()?
+            }
             let (tail_args, tail_redirs) = p.parse_call_tail()?
             return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs }
         }
@@ -1335,7 +1375,11 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
         }
     }
     p.skip_newlines()
-    let body = p.parse_command()?
+    let body = if p.at(.Word) && p.peek_text() == "{" {
+        p.parse_group()?
+    } else {
+        p.parse_command()?
+    }
     let (_tail_args, tail_redirs) = p.parse_call_tail()?
     let fname = if names.len() == 1 {
         names.get_cloned(0) ?? ""
@@ -1682,9 +1726,25 @@ fn Parser.parse_pipeline(mut p: Parser) -> core.Command fails { core.ParseError 
     }
     let parts: Vec<core.Command> = [first]
     loop {
-        if p.at(.Pipe) || p.at(.PipeAmp) {
+        if p.at(.Pipe) {
             let _ = p.bump()
             p.skip_newlines()
+            let next = p.parse_command()?
+            parts.push(next)
+            continue
+        }
+        if p.at(.PipeAmp) {
+            let pline = p.peek_line()
+            let _ = p.bump()
+            p.skip_newlines()
+            // `a |& b` is `a 2>&1 | b`: attach an explicit stderr merge to the
+            // left stage so execution and function rendering both see it.
+            let dup_word = parse_word_text("1", pline)?
+            let dup = core.Redirect { fd: 2, kind: .DupOut, target: dup_word, heredoc: "" }
+            let left = parts.pop() catch { _ => core.Command.Noop }
+            let left_redir: Vec<core.Redirect> = [dup]
+            let wrapped = core.Command.Redirected { body: Box.new(left), redirs: left_redir }
+            parts.push(wrapped)
             let next = p.parse_command()?
             parts.push(next)
             continue

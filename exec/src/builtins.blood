@@ -186,37 +186,6 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     if name == "umask" {
         return er(0)
     }
-    if name == "which" {
-        let unit = "\t".clone()
-        let target = ""
-        for a in args {
-            if a.starts_with("-x") && a.len() > 2 {
-                let w = std.num.parse_u64(a[2..a.len()].clone()) catch { _ => 8 }
-                unit = std.text.repeat(" ", w)
-            } else if a.starts_with("-") {
-                continue
-            } else {
-                target = a.clone()
-            }
-        }
-        if target.len() == 0 { return er(1) }
-        if env.functions.contains(target.clone()) {
-            let cmd = env.functions.get(target.clone()) catch { _ => core.Command.Noop }
-            let body = match cmd {
-                .Function { body, .. } => which_format_cmd(std.Box.view(body), 1, unit.clone()),
-                _ => "".clone(),
-            }
-            out.push("${target} () {\n")
-            out.push(body)
-            out.push("}\n")
-            return er(0)
-        }
-        let path = resolve_external_path(env, target.clone())
-        if path.len() == 0 { return er(1) }
-        out.push(path.clone())
-        out.push("\n")
-        return er(0)
-    }
     if name == "trap" {
         let table = zshb_trap_load(env)
         let result = builtin_trap(mut table, args)
