@@ -1,8 +1,11 @@
 # zsh-blood launch video
 
-`zsh-blood-launch.mp4` is a 20-second 1920x1080 60 fps H.264 + AAC launch film
-rendered with [Bloodshot](https://github.com/anomalyco/bloodshot)
-(0.0.0-dev-729; stable 0.1.1 does not route the internal project renderer).
+`zsh-blood-launch.mp4` is a 20-second 1920x1080 60 fps H.264 + AAC launch film.
+The checked-in MP4 is the previous render and still shows the older metrics;
+`launch.json` and this README describe the current gates. Re-render the film
+with Bloodshot 0.1.2 (below) when CPU budget allows. The film is an
+interactive-shell story: REPL and line editing, completion and compsys, job
+control, startup files, modules, and the ztst parity gates behind them.
 
 The look follows the editorial infographic launch style of recent Blood
 projects: cream/crimson/ink palette, large serif data cards, monospaced
@@ -16,21 +19,72 @@ sidechained supersaw pads, ping-pong pluck arps, subtle formant vocal-pad
 shimmer/chops, risers, F#1 sub-impacts/braams, and decaying reverb resolve;
 normalized to -14.0 LUFS integrated and <= -1 dBTP without spoken voiceover).
 
+## Scenes
+
+1. **Cover (0-4s).** `zsh / blood.` title, kicker `ZSH-BLOOD / 0.1.0 / MIT`,
+   tagline `THE SHELL, WRITTEN IN BLOOD.`, and the line
+   `ZSH 5.9.3 · INTERACTIVE REPL · COMPLETION · JOB CONTROL · MODULES`.
+   The ink terminal panel runs an interactive session (`print -r --`, `jobs`)
+   over `523 / 523 blood tests` and `209 / 209 ztst`.
+2. **Proof card (4-8s).** `622/667` stage-3 extracted ztst, with the four green
+   gates beneath it: differential corpus `137/137`, mandatory ztst `209/209`,
+   stage-4 ztst `166/166`, stage-5 ztst `23/23`, and the honest remainder
+   `45 OF 667 REMAINING.`
+3. **Data spread (8-12s).** `523/523` Blood tests and `137/137` differential
+   corpus on the left; the deep-red panel carries `300/300` next-stage ztst,
+   the test-tile mosaic, the `B03/C01/C02/C04/D08/D09` families, and the note
+   `STAGE 7 314/314 ORACLE · PARITY PENDING · STAGE 6 92/278`.
+4. **Engine (12-16s).** `SHELL IN BLOOD.` beside a terminal panel that shows
+   completion (`compinit`, `ls <TAB>`), background jobs (`sleep 30 &`, `jobs`),
+   and the feature list: quoting, redirects, heredocs, multios, arrays,
+   arithmetic, glob, traps, pipelines, job control, modules, completion.
+5. **Outro (16-20s).** Echo typography `ZSH-BLOOD`, repository URL, and
+   `MIT · OPEN SOURCE · WRITTEN IN BLOOD`.
+
+All numbers are the verified main gates recorded in the repository at
+`03ad667` (see `README.md` and `docs/parity.md`): 523/523 Blood tests,
+137/137 differential corpus, 209/209 mandatory ztst (`A03`/`A04`/`A06`/`A07`),
+166/166 stage-4 ztst, 23/23 stage-5 ztst, 300/300 next-stage ztst, 622/667
+stage-3 ztst (timeout 5), and stage 6 at 92/278. Stage 7 is shown as
+oracle-validated 314/314 with candidate parity still pending, which is the
+current honest state.
+
+## Sources
+
 - `launch.json` - Bloodshot project: five scenes with kinetic typography,
-  data cards, a test-tile mosaic, terminal code, and the synthesized
-  soundtrack in `soundtrack.wav`.
-- `make_project.py` - regenerates `launch.json`.
+  data cards, a test-tile mosaic, terminal code, and the soundtrack in
+  `soundtrack.wav`.
+- `make_project.py` - regenerates `launch.json` next to itself (the repo copy),
+  with no `/tmp` side output. It has no dependencies beyond Python 3.
 - `gen_sound.py` - synthesizes `soundtrack.wav` (requires Python 3 + numpy).
 - `fonts/` - Anton, OpenMono Brand, IBM Plex Mono, Noto Serif; all under the
   SIL Open Font License 1.1 (see `fonts/OFL-AND-NOTICES.md` and
   `fonts/OFL-NotoSerif.txt`).
 
-Render with a Bloodshot CLI that supports project render:
+## Render
+
+The 0.1.2 release CLI delegates project rendering to a launcher at
+`./scripts/bloodshot` (the dev checkout's own launcher). Running the release
+binary directly therefore needs that launcher next to the project. From a
+scratch copy of this directory:
 
 ```sh
+mkdir -p scripts
+printf '#!/bin/sh\nexec /path/to/bloodshot "$@"\n' > scripts/bloodshot
+chmod +x scripts/bloodshot
+
+bloodshot project validate launch.json
 bloodshot project render launch.json \
-  --codec h264 --quality 14 --keyframes 60 --replace \
+  --codec h264 --quality 14 --keyframes 60 --no-audio --replace \
   -o zsh-blood-launch.mp4
+```
+
+`--no-audio` renders picture only; the film's AAC track is then stream-copied
+from the previous master so the cloned soundtrack is bit-identical:
+
+```sh
+ffmpeg -i zsh-blood-launch-video.mp4 -i previous-master.mp4 \
+  -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart zsh-blood-launch.mp4
 ```
 
 Still frames can be checked with:
@@ -38,3 +92,6 @@ Still frames can be checked with:
 ```sh
 bloodshot project still launch.json --at f60 -o still_60.png --replace
 ```
+
+Stable 0.1.1 cannot render projects (`_project-render` is missing); use 0.1.2
+or a dev build.

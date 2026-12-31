@@ -108,7 +108,7 @@
     },
     "s1_small": {
       "type": "text",
-      "text": "ZSH 5.9.3 SEMANTICS  \u00b7  BLOOD 0.0.26  \u00b7  NON-INTERACTIVE CORE",
+      "text": "ZSH 5.9.3  \u00b7  INTERACTIVE REPL  \u00b7  COMPLETION  \u00b7  JOB CONTROL  \u00b7  MODULES",
       "size": 24,
       "color": "#7C5A54",
       "font": "fonts/ibm-plex-mono-400.ttf",
@@ -117,12 +117,12 @@
     },
     "s1_code": {
       "type": "text",
-      "text": "$ zsh-blood -c 'echo hello'\nhello\n\n$ zsh-blood script.zsh\n+ 137 / 137  corpus\n+ 509 / 509  ztst",
-      "size": 34,
+      "text": "$ zsh-blood\nzsh-blood% print -r -- hi\nhi\nzsh-blood% jobs\n[1]  + running  sleep 9\n\n+ 523 / 523  blood tests\n+ 209 / 209  ztst",
+      "size": 32,
       "color": "#FFF6EA",
       "font": "fonts/ibm-plex-mono-400.ttf",
       "align": "left",
-      "line_height": 62
+      "line_height": 58
     },
     "s1_code_head": {
       "type": "text",
@@ -135,7 +135,7 @@
     },
     "s2_big": {
       "type": "text",
-      "text": "509/509",
+      "text": "622/667",
       "size": 360,
       "color": "#FFF6EA",
       "font": "fonts/NotoSerif-Bold.ttf",
@@ -144,7 +144,7 @@
     },
     "s2_lab": {
       "type": "text",
-      "text": "EXTRACTED ZTST CASES PASSING",
+      "text": "STAGE-3 EXTRACTED ZTST PASSING",
       "size": 44,
       "color": "#FFF6EA",
       "font": "fonts/openmono-brand-700.ttf",
@@ -153,7 +153,7 @@
     },
     "s2_zero": {
       "type": "text",
-      "text": "ZERO FAILURES.",
+      "text": "45 OF 667 REMAINING.",
       "size": 128,
       "color": "#6A0614",
       "font": "fonts/NotoSerif-Bold.ttf",
@@ -162,7 +162,7 @@
     },
     "s2_a03": {
       "type": "text",
-      "text": "A03 QUOTING\n11 / 11",
+      "text": "DIFFERENTIAL\n137 / 137",
       "size": 30,
       "color": "#FFF6EA",
       "font": "fonts/ibm-plex-mono-400.ttf",
@@ -171,7 +171,7 @@
     },
     "s2_a04": {
       "type": "text",
-      "text": "A04 REDIRECTION\n78 / 78",
+      "text": "MANDATORY ZTST\n209 / 209",
       "size": 30,
       "color": "#FFF6EA",
       "font": "fonts/ibm-plex-mono-400.ttf",
@@ -180,7 +180,7 @@
     },
     "s2_a06": {
       "type": "text",
-      "text": "A06 ASSIGNMENT\n103 / 103",
+      "text": "STAGE 4 ZTST\n166 / 166",
       "size": 30,
       "color": "#FFF6EA",
       "font": "fonts/ibm-plex-mono-400.ttf",
@@ -189,7 +189,7 @@
     },
     "s2_a07": {
       "type": "text",
-      "text": "A07 CONTROL\n17 / 17",
+      "text": "STAGE 5 ZTST\n23 / 23",
       "size": 30,
       "color": "#FFF6EA",
       "font": "fonts/ibm-plex-mono-400.ttf",
@@ -198,7 +198,7 @@
     },
     "s3_big1": {
       "type": "text",
-      "text": "137/137",
+      "text": "523/523",
       "size": 250,
       "color": "#C4122D",
       "font": "fonts/NotoSerif-Bold.ttf",
@@ -207,7 +207,7 @@
     },
     "s3_lab1": {
       "type": "text",
-      "text": "DIFFERENTIAL CORPUS",
+      "text": "BLOOD TESTS PASSING",
       "size": 38,
       "color": "#1A0B0E",
       "font": "fonts/openmono-brand-700.ttf",
@@ -216,7 +216,7 @@
     },
     "s3_big2": {
       "type": "text",
-      "text": "312/312",
+      "text": "137/137",
       "size": 250,
       "color": "#C4122D",
       "font": "fonts/NotoSerif-Bold.ttf",
@@ -225,7 +225,7 @@
     },
     "s3_lab2": {
       "type": "text",
-      "text": "BLOOD TESTS PASSING",
+      "text": "DIFFERENTIAL CORPUS",
       "size": 38,
       "color": "#1A0B0E",
       "font": "fonts/openmono-brand-700.ttf",
@@ -261,8 +261,8 @@
     },
     "s3_note": {
       "type": "text",
-      "text": "MEASURED AGAINST SYSTEM ZSH 5.9.3",
-      "size": 24,
+      "text": "STAGE 7 314/314 ORACLE  \u00b7  PARITY PENDING  \u00b7  STAGE 6 92/278",
+      "size": 23,
       "color": "#7C5A54",
       "font": "fonts/ibm-plex-mono-400.ttf",
       "align": "left",
@@ -288,16 +288,16 @@
     },
     "s4_code": {
       "type": "text",
-      "text": "$ zsh-blood -c '\n  for f in *.zsh; do\n    print -r -- \"$f\"\n  done'\n\n> quoting   redirects\n> heredocs   multios\n> arrays   arithmetic\n> glob   pipelines   traps",
-      "size": 30,
+      "text": "zsh-blood% compinit\nzsh-blood% ls <TAB>\ncompletions.zsh  core/  exec/\nzsh-blood% sleep 30 &\n[1] 48213\nzsh-blood% jobs\n[1]  + running  sleep 30\n> quoting     redirects\n> heredocs    multios\n> arrays      arithmetic\n> glob        traps\n> pipelines   job control\n> modules     completion",
+      "size": 28,
       "color": "#FFF6EA",
       "font": "fonts/ibm-plex-mono-400.ttf",
       "align": "left",
-      "line_height": 48
+      "line_height": 44
     },
     "s4_bar": {
       "type": "text",
-      "text": "SHELLSEMANTICS  /  COMPILED NATIVE  /  OPEN SOURCE",
+      "text": "ZSH 5.9.3 SEMANTICS  /  COMPILED NATIVE  /  OPEN SOURCE",
       "size": 24,
       "color": "#D8B6B0",
       "font": "fonts/openmono-brand-700.ttf",

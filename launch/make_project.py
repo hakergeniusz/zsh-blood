@@ -60,34 +60,34 @@ media["s1_kicker"] = text("s1_kicker", "ZSH-BLOOD  /  0.1.0  /  MIT", 28, INK, f
 media["s1_zsh"] = text("s1_zsh", "zsh", 310, CRIMSON, font=SERIF, tracking_em=-0.04)
 media["s1_blood"] = text("s1_blood", "blood.", 310, INK, font=SERIF, tracking_em=-0.04)
 media["s1_sub"] = text("s1_sub", "THE SHELL, WRITTEN IN BLOOD.", 40, INK, font=MONO, tracking_em=0.02)
-media["s1_small"] = text("s1_small", "ZSH 5.9.3 SEMANTICS  ·  BLOOD 0.0.26  ·  NON-INTERACTIVE CORE", 24, MUTED, font=MONO_R, tracking_em=0.03)
-media["s1_code"] = text("s1_code", "$ zsh-blood -c 'echo hello'\nhello\n\n$ zsh-blood script.zsh\n+ 137 / 137  corpus\n+ 509 / 509  ztst", 34, CREAM, font=MONO_R, line_height=62)
+media["s1_small"] = text("s1_small", "ZSH 5.9.3  ·  INTERACTIVE REPL  ·  COMPLETION  ·  JOB CONTROL  ·  MODULES", 24, MUTED, font=MONO_R, tracking_em=0.03)
+media["s1_code"] = text("s1_code", "$ zsh-blood\nzsh-blood% print -r -- hi\nhi\nzsh-blood% jobs\n[1]  + running  sleep 9\n\n+ 523 / 523  blood tests\n+ 209 / 209  ztst", 32, CREAM, font=MONO_R, line_height=58)
 media["s1_code_head"] = text("s1_code_head", "TERMINAL", 24, CRIMSON, font=MONO, tracking_em=0.12)
 
 # Scene 2 - red proof card
-media["s2_big"] = text("s2_big", "509/509", 360, CREAM, font=SERIF, tracking_em=-0.05)
-media["s2_lab"] = text("s2_lab", "EXTRACTED ZTST CASES PASSING", 44, CREAM, font=MONO, tracking_em=0.07)
-media["s2_zero"] = text("s2_zero", "ZERO FAILURES.", 128, "#6A0614", font=SERIF, tracking_em=-0.03)
-media["s2_a03"] = text("s2_a03", "A03 QUOTING\n11 / 11", 30, CREAM, font=MONO_R, line_height=44)
-media["s2_a04"] = text("s2_a04", "A04 REDIRECTION\n78 / 78", 30, CREAM, font=MONO_R, line_height=44)
-media["s2_a06"] = text("s2_a06", "A06 ASSIGNMENT\n103 / 103", 30, CREAM, font=MONO_R, line_height=44)
-media["s2_a07"] = text("s2_a07", "A07 CONTROL\n17 / 17", 30, CREAM, font=MONO_R, line_height=44)
+media["s2_big"] = text("s2_big", "622/667", 360, CREAM, font=SERIF, tracking_em=-0.05)
+media["s2_lab"] = text("s2_lab", "STAGE-3 EXTRACTED ZTST PASSING", 44, CREAM, font=MONO, tracking_em=0.07)
+media["s2_zero"] = text("s2_zero", "45 OF 667 REMAINING.", 128, "#6A0614", font=SERIF, tracking_em=-0.03)
+media["s2_a03"] = text("s2_a03", "DIFFERENTIAL\n137 / 137", 30, CREAM, font=MONO_R, line_height=44)
+media["s2_a04"] = text("s2_a04", "MANDATORY ZTST\n209 / 209", 30, CREAM, font=MONO_R, line_height=44)
+media["s2_a06"] = text("s2_a06", "STAGE 4 ZTST\n166 / 166", 30, CREAM, font=MONO_R, line_height=44)
+media["s2_a07"] = text("s2_a07", "STAGE 5 ZTST\n23 / 23", 30, CREAM, font=MONO_R, line_height=44)
 
 # Scene 3 - cream data spread
-media["s3_big1"] = text("s3_big1", "137/137", 250, CRIMSON, font=SERIF, tracking_em=-0.05)
-media["s3_lab1"] = text("s3_lab1", "DIFFERENTIAL CORPUS", 38, INK, font=MONO, tracking_em=0.07)
-media["s3_big2"] = text("s3_big2", "312/312", 250, CRIMSON, font=SERIF, tracking_em=-0.05)
-media["s3_lab2"] = text("s3_lab2", "BLOOD TESTS PASSING", 38, INK, font=MONO, tracking_em=0.07)
+media["s3_big1"] = text("s3_big1", "523/523", 250, CRIMSON, font=SERIF, tracking_em=-0.05)
+media["s3_lab1"] = text("s3_lab1", "BLOOD TESTS PASSING", 38, INK, font=MONO, tracking_em=0.07)
+media["s3_big2"] = text("s3_big2", "137/137", 250, CRIMSON, font=SERIF, tracking_em=-0.05)
+media["s3_lab2"] = text("s3_lab2", "DIFFERENTIAL CORPUS", 38, INK, font=MONO, tracking_em=0.07)
 media["s3_big3"] = text("s3_big3", "300/300", 230, CREAM, font=SERIF, tracking_em=-0.05)
 media["s3_lab3"] = text("s3_lab3", "NEXT-STAGE ZTST", 36, CREAM, font=MONO, tracking_em=0.08)
 media["s3_families"] = text("s3_families", "B03  ·  C01  ·  C02\nC04  ·  D08  ·  D09", 34, CREAM, font=MONO_R, line_height=52)
-media["s3_note"] = text("s3_note", "MEASURED AGAINST SYSTEM ZSH 5.9.3", 24, MUTED, font=MONO_R, tracking_em=0.04)
+media["s3_note"] = text("s3_note", "STAGE 7 314/314 ORACLE  ·  PARITY PENDING  ·  STAGE 6 92/278", 23, MUTED, font=MONO_R, tracking_em=0.04)
 
 # Scene 4 - dark code slide
 media["s4_shell"] = text("s4_shell", "SHELL", 270, CRIMSON, font=SERIF, tracking_em=-0.04)
 media["s4_in_blood"] = text("s4_in_blood", "IN BLOOD.", 196, CREAM, font=SERIF, tracking_em=-0.04)
-media["s4_code"] = text("s4_code", "$ zsh-blood -c '\n  for f in *.zsh; do\n    print -r -- \"$f\"\n  done'\n\n> quoting   redirects\n> heredocs   multios\n> arrays   arithmetic\n> glob   pipelines   traps", 30, CREAM, font=MONO_R, line_height=48)
-media["s4_bar"] = text("s4_bar", "SHELLSEMANTICS  /  COMPILED NATIVE  /  OPEN SOURCE", 24, "#D8B6B0", font=MONO, tracking_em=0.06)
+media["s4_code"] = text("s4_code", "zsh-blood% compinit\nzsh-blood% ls <TAB>\ncompletions.zsh  core/  exec/\nzsh-blood% sleep 30 &\n[1] 48213\nzsh-blood% jobs\n[1]  + running  sleep 30\n> quoting     redirects\n> heredocs    multios\n> arrays      arithmetic\n> glob        traps\n> pipelines   job control\n> modules     completion", 28, CREAM, font=MONO_R, line_height=44)
+media["s4_bar"] = text("s4_bar", "ZSH 5.9.3 SEMANTICS  /  COMPILED NATIVE  /  OPEN SOURCE", 24, "#D8B6B0", font=MONO, tracking_em=0.06)
 
 # Scene 5 - red end card with echo
 media["s5_echo1"] = text("s5_echo1", "ZSH-BLOOD", 300, "#7C0A1A", font=SERIF, align="center", tracking_em=-0.05)
@@ -237,5 +237,5 @@ project = {
     "media": media,
     "clips": clips,
 }
-Path("/tmp/ai-agent/zsh-launch/launch.json").write_text(json.dumps(project, indent=2) + "\n")
+Path(__file__).resolve().parent.joinpath("launch.json").write_text(json.dumps(project, indent=2) + "\n")
 print("wrote launch.json", len(clips), "clips")
