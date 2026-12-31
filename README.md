@@ -34,7 +34,7 @@ Tab completion and removes quadratic candidate dedupe/sorting.
 | Stage 3 extracted ztst (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`) | `tools/ztst_matrix_stage3.py validate` | **510/667** pass (timeout 5) |
 | Stage 4 extracted ztst (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`) | `tools/ztst_matrix_stage4.py validate` | **166/166** pass (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `tools/ztst_matrix_stage5.py validate` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded) |
-| Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate --timeout 5` | **>= 92/278** candidate pass at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9` (14 exclusions) |
+| Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate --timeout 5` | **92/278** candidate pass at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9` (14 exclusions) |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | `tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated 314/314; candidate parity not recorded yet |
 | REPL PTY smoke + completion PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`) |
 
@@ -210,7 +210,7 @@ The ztst cases are standalone scripts extracted from the upstream zsh 5.9.3
 | `tests/ztst_cases_stage3/` | `B01`, `B02`, `B04`-`B13`, `D02`-`D06`, `E01`, `E03` | 667 | 667/667 | **510/667** | 9 excluded; in progress (timeout 5; 501/667 at `c41a544`) |
 | `tests/ztst_cases_stage4/` | `C03` 74, `C05` 8, `D01` 13, `D07` 50, `E02` 14, `W01` 7 | 166 | 166/166 | **166/166** | 6 excluded; timeout 5 (111/166 at `c41a544`) |
 | `tests/ztst_cases_stage5/` | `A09` 2, `Z01` 3, `Z02` 6, `Z03` 12 | 23 | 23/23 | **23/23** | 14 `W02`/`W03` job-control blocks excluded |
-| `tests/ztst_cases_stage6/` | `V01`-`V14` modules, `P01` exclusions | 278 | 278/278 | **>= 92/278** at timeout 5 | 14 exclusions; oracle validation and determinism 278/278 at `a6b3fc9` |
+| `tests/ztst_cases_stage6/` | `V01`-`V14` modules, `P01` exclusions | 278 | 278/278 | **92/278** at timeout 5 | 14 exclusions; oracle validation and determinism 278/278 at `a6b3fc9` |
 | `tests/ztst_cases_stage7/` | `W02`/`W03` jobs, `X02`-`X04` ZLE, `Y01`-`Y03` completion | 314 | 314/314 | not recorded yet | interactive/PTY corpus; oracle validation and determinism 314/314 at `b5183fb` |
 
 See each directory's `README.md` for extraction/regeneration details, and
@@ -246,9 +246,10 @@ python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --time
 python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 10
 python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 10
 
-# REPL / lineedit PTY smoke and completion PTY tests
+# REPL / lineedit PTY smoke, completion, and job control PTY tests
 python3 app/tests/pty_smoke.py out/zsh-blood
 python3 app/tests/pty_completion.py out/zsh-blood
+python3 app/tests/pty_job_control.py out/zsh-blood
 
 # Reporter self-test
 python3 tools/ztst_candidate_report.py --self-test
@@ -283,7 +284,7 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
 ## Limitations
 
 - **Parity is partial and measured per corpus.** Stage 3 (510/667) is still in
-  progress, stage 6 extracted 278 oracle-validated `V`-module cases (>= 92/278
+  progress, stage 6 extracted 278 oracle-validated `V`-module cases (92/278
   candidate pass at timeout 5) with candidate parity still active, stage 7
   extracted 314 interactive/PTY cases (oracle-validated, candidate parity not
   recorded yet), and the `W02`/`W03` job-control blocks remain excluded from

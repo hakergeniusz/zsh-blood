@@ -57,7 +57,7 @@ candidate dedupe/sorting in `completion/src/matcher.blood`.
 | Stage 3 extracted ztst (19 files) | 510/667 | active, 157 remaining (timeout 5) |
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded |
-| Stage 6 `V` modules / `P01` | >= 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
+| Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | 314 extracted, oracle 314/314 at `b5183fb`; candidate parity not recorded yet | corpus ready |
 | Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling); PTY smoke + completion PTY + job control PTY green | active |
 
