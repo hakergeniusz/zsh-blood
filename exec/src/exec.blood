@@ -6639,21 +6639,12 @@ fn zshb_builtin_whence(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
             }
             continue
         }
-<<<<<<< HEAD
-        let ext = resolve_external_path(env, nm.clone())
-        if ext.len() > 0 {
-            if verbose {
-                out.push("${nm} is ${ext}\n")
-            } else {
-                out.push("${ext}\n")
-=======
         let ext_path = resolve_external_path(env, nm.clone())
         if ext_path.len() > 0 {
             if verbose {
                 out.push("${nm} is ${ext_path}\n")
             } else {
                 out.push("${ext_path}\n")
->>>>>>> 3b853c1 (feat(exec): POSIX_BUILTINS redirection failures, exec fd persistence, whence)
             }
             continue
         }
