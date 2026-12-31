@@ -4,6 +4,56 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
+## Current snapshot: `main` `1a51237` (2026-12-31)
+
+Measured state of `main` at commit `1a51237` (the launch-soundtrack commit on
+top of the job-control polish `4e5d004`, the stage-7 corpus `b5183fb`, and the
+completion integration). This is the current release-snapshot record;
+historical sections further down retain their original dates and numbers and
+are superseded by this one.
+
+| Gate | Command | Result on `main` `1a51237` |
+| --- | --- | --- |
+| Type/ownership check | `blood check` | ok |
+| Blood tests | `blood test` | **476 passed**, 0 failed/refused |
+| Differential corpus | `python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh --timeout 2` | **137/137** pass (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
+| Mandatory extracted ztst (`A03/A04/A06/A07`) | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2` | **209/209** pass |
+| Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_next --timeout 2` | **300/300** pass |
+| `A01/A02/A05` extracted ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_a01_a05 --timeout 5` | **163/163** pass |
+| Stage 3 extracted ztst | `python3 tools/ztst_matrix_stage3.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **510/667** pass (157 remaining; 9 documented exclusions) |
+| Stage 4 extracted ztst | `python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **166/166** pass (6 documented exclusions) |
+| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded; they are extracted in stage 7) |
+| Stage 6 `V` modules / `P01` | `python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **92/278** candidate pass (186 remaining; 14 documented exclusions) |
+| Stage 7 interactive/PTY corpus | `python3 tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated **314/314**; **candidate parity not measured yet** |
+| PTY smoke | `python3 app/tests/pty_smoke.py out/zsh-blood` | `PTY SMOKE OK` |
+| PTY completion | `python3 app/tests/pty_completion.py out/zsh-blood` | `PTY COMPLETION OK` |
+| PTY job control | `python3 app/tests/pty_job_control.py out/zsh-blood` | `pty_job_control: OK` |
+| PTY job-control polish | `python3 app/tests/pty_job_control_polish.py out/zsh-blood` | `PTY JOB CONTROL POLISH OK` |
+
+Every extracted case set above is also oracle-validated against
+`/usr/bin/zsh` 5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, 23/23,
+278/278 (stage 6), and 314/314 (stage 7). Exact excluded block IDs and
+reasons are in `docs/ztst/matrix*.md`.
+
+Open gaps at this snapshot, kept explicit:
+
+- **Stage 3: 157 of 667 extracted cases still fail** (510/667 at timeout 5);
+  cluster work continues to be tracked as active parity, not a finished gate.
+- **Stage 6: 186 of 278 candidate cases still fail** (92/278 at timeout 5);
+  loadable modules such as `zpty`, `pcre`, `db/gdbm`, `zsh/regex`, and
+  `zsh/zprof` are not implemented, so `V`-module candidate parity is active.
+- **Stage 7: candidate parity is not measured yet.** The 314 interactive/PTY
+  cases (`W02`/`W03` jobs, `X02`-`X04` ZLE, `Y01`-`Y03` completion) are
+  extracted and oracle-validated, but no zsh-blood candidate run has been
+  recorded. Measure with
+  `python3 tools/ztst_matrix_stage7.py validate --shell "$PWD/out/zsh-blood"`
+  and record the counts here before quoting any stage-7 parity number.
+- **Interactive job control:** monitor job control and the polish pass
+  (`4e5d004`) are on `main` with PTY gates green; the terminal foreground
+  process-group handoff (foreground Ctrl-Z), asynchronous notifications while
+  a line is being edited, and independent per-stage pipeline wait statuses
+  remain deferred.
+
 ## Main `dda4410` update (2026-12-31)
 
 After the `c41a544` snapshot below, `main` gained:

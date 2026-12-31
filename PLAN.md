@@ -34,32 +34,33 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `feat/merge-completion2` from `main` `b5183fb`, 2026-12-31)
+## Current state (measured on `main` `1a51237`, 2026-12-31)
 
-`main` at `b5183fb` includes the stage-4 follow-up (`be5ba17`), the stage-6
+`main` at `1a51237` includes the stage-4 follow-up (`be5ba17`), the stage-6
 `V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
 (`0423dab`), `lineedit` v2 (`dda4410`), the cache move to
 `/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture refresh
 (`109096a`), the zsh startup/CLI flow (`9eeb668`), the sh/ksh emulation startup
-branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), and
-the stage-7 interactive/completion corpus (`b5183fb`). This branch adds the
-completion integration into `lineedit` and the app REPL and removes quadratic
-candidate dedupe/sorting in `completion/src/matcher.blood`.
+branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), the
+stage-7 interactive/completion corpus (`b5183fb`), completion integration into
+`lineedit` and the app REPL with quadratic candidate dedupe/sorting removed in
+`completion/src/matcher.blood`, interactive job-control polish (`4e5d004`),
+and the launch soundtrack replacement (`1a51237`).
 
 | Gate | Result | Status |
 | --- | --- | --- |
 | `blood check` | ok | green |
-| `blood test` | 472 passed, 0 failed/refused (441 main + 28 completion package + 3 completion integration tests) | green |
+| `blood test` | 476 passed, 0 failed/refused | green |
 | Differential corpus (`tests/corpus/`) | 137/137 | green |
 | Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
 | Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
 | `A01/A02/A05` extracted ztst | 163/163 | green |
 | Stage 3 extracted ztst (19 files) | 510/667 | active, 157 remaining (timeout 5) |
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
-| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded |
+| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
 | Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | 314 extracted, oracle 314/314 at `b5183fb`; candidate parity not recorded yet | corpus ready |
-| Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling); PTY smoke + completion PTY + job control PTY green | active |
+| Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling); PTY smoke + completion PTY + job control PTY + job-control polish PTY green | active |
 
 Every extracted case set above is also oracle-validated against `/usr/bin/zsh`
 (209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for stage 6, and
@@ -112,10 +113,14 @@ historical record and reproducible commands.
   and background pipeline stages, prints zsh-style start/notification lines at
   safe prompt boundaries, supports `jobs`/`fg`/`bg`/`disown`/`wait`/`kill`
   with job specs and `$jobstates`/`$jobtexts`/`$jobdirs`/`$pipestatus`, and
-  matches zsh's no-job-control errors when `MONITOR` or `INTERACTIVE` is off;
-  full terminal foreground process-group handoff, asynchronous notifications
-  during line editing, and independent per-stage pipeline wait statuses remain
-  deferred.
+  matches zsh's no-job-control errors when `MONITOR` or `INTERACTIVE` is off.
+  The job-control polish pass (`4e5d004`) added zsh-formatted notification
+  lines, pipeline listings (`jobs -l/-p/-d/-r/-s`), newest-first `%str`/`%?str`
+  matching, monitor `setopt` gating, and the
+  `app/tests/pty_job_control_polish.py` differential PTY gate. Remaining
+  deferred: full terminal foreground process-group handoff, asynchronous
+  notifications during line editing, and independent per-stage pipeline wait
+  statuses.
 - **Startup and sh/ksh emulation startup.** Native zsh global/user startup,
   logout, CLI flags, `argv0` login, and `$-` landed on `main` `9eeb668`; main
   `5b4edc0` adds the zsh 5.9.3 Bourne branch (`sh`/`ksh` via
@@ -128,6 +133,12 @@ historical record and reproducible commands.
 - **Stage 7 corpus extracted.** Main `b5183fb` adds `tools/ztst_matrix_stage7.py`
   and 314 oracle-validated interactive/PTY cases (`W02`/`W03` jobs,
   `X02`-`X04` ZLE, `Y01`-`Y03` completion) under `tests/ztst_cases_stage7/`.
+- **Completion integration on `main`.** The `completion` package is a
+  workspace member and `lineedit`/`app` dependency; the REPL Tab completion
+  uses its matcher/quoting/engine/sources (command position, quoting and
+  escaping, tilde, hidden files, grouped listings, repeated-Tab menu cycling)
+  with candidate dedupe/sorting no longer quadratic. Covered by Blood adapter
+  tests, `app/tests/pty_completion.py`, and the PTY smoke suite.
 
 ## Active milestones and stop conditions
 
@@ -153,18 +164,24 @@ the measured numbers are recorded in `docs/parity.md`.
   "$PWD/out/zsh-blood" --timeout 10` reports 166/166 on current `main`, with
   the 6 documented exclusions unchanged and no regressions in earlier gates.
 
-### Milestone 3: Stage 5 job control and `W` jobs/job parameters
+### Milestone 3: Stage 5/7 job control and `W` jobs/job parameters
 
-- **Gap:** stage 5 extracted helpers pass 23/23, but all 14 `W02jobs` and
-  `W03jobparameters` blocks are excluded because they require interactive job
-  control, `zsh/zpty`, pseudo-terminals, and `zsh/parameter`.
-- **Scope:** complete interactive job control semantics (process groups,
-  terminal foreground/background ownership, `jobs`/`fg`/`bg`, signals, stop/
-  continue states, job parameters) and add PTY-backed tests that do not hang.
-- **Stop condition:** `W02`/`W03` are either extracted and passing with PTY
-  validation or remain documented exclusions with concrete missing-feature
-  reasons; the extracted stage 5 set stays 23/23 or grows; PTY job tests are
-  deterministic and timeout-safe.
+- **Status:** interactive monitor job control and the polish pass have landed
+  on `main` (`58dd7b4`, `4e5d004`): job table, background pipeline stages in a
+  shared process group, `jobs`/`fg`/`bg`/`disown`/`wait`/`kill` with job
+  specs, `$jobstates`/`$jobtexts`/`$jobdirs`/`$pipestatus`, zsh-style
+  notifications at prompt boundaries, and differential PTY gates
+  (`pty_job_control.py`, `pty_job_control_polish.py`). The stage-5 helper set
+  stays 23/23; the `W02`/`W03` blocks are now extracted in the stage-7 corpus
+  (candidate parity not yet measured).
+- **Gap:** terminal foreground process-group handoff (foreground Ctrl-Z),
+  asynchronous notifications during line editing, independent per-stage
+  pipeline wait statuses, and measured stage-7 candidate parity.
+- **Stop condition:** the extracted stage-7 `W02`/`W03` cases pass with PTY
+  validation against the candidate, or each remaining job-control limitation
+  has a versioned exclusion with concrete missing-feature reasons; the
+  extracted stage 5 set stays 23/23 or grows; PTY job tests are deterministic
+  and timeout-safe.
 
 ### Milestone 4: Stage 6 `V` modules
 
@@ -185,17 +202,21 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 5: Interactive ZLE and completion (`X`, `Y`)
 
-- **Gap:** `lineedit` v2 provides raw-mode editing, history, Unicode width,
-  bracketed paste, kill ring, reverse search, and completion-backend Tab
-  completion (path/command/quoting/menu) via the workspace `completion`
-  package, but not a full ZLE or compsys implementation: no `bindkey`/keymaps,
-  no `compinit`/`compadd`/`compdef`/`compset` builtins or `zstyle`, no function
-  autoloading for completion scripts, and no full `_arguments` integration.
+- **Status:** the `completion` package is integrated: `lineedit` depends on it
+  and the REPL Tab completion uses its matcher/quoting/engine/sources
+  (command-position PATH completion, quote/escape-aware path completion,
+  tilde, hidden-file gating, grouped listings, repeated-Tab menu cycling),
+  covered by Blood adapter tests and `app/tests/pty_completion.py`.
+- **Gap:** not a full ZLE or compsys implementation: no `bindkey`/keymaps, no
+  `compinit`/`compadd`/`compdef`/`compset` builtins or `zstyle`, no function
+  autoloading for completion scripts, and no full `_arguments` integration in
+  the shell. Stage 7 candidate parity (`X02`-`X04`, `Y01`-`Y03`) is not
+  measured yet.
 - **Scope:** `X` editing (keymaps/bindkeys, quote-aware boundaries, escaping,
   multiline editing, incremental parsing, highlighting, menu completion),
   `Y` completion (shell `compinit`/`compadd`/`_arguments` integration,
-  quote-aware escaping, completion in tracked `PWD` after `cd`), and
-  `fc`/full history expansion integration.
+  quote-aware escaping, completion in tracked `PWD` after `cd`), measured
+  stage-7 candidate parity, and `fc`/full history expansion integration.
 - **Stop condition:** extracted `X`/`Y` suites and PTY smoke tests pass on
   `main`, or each remaining interactive limitation has a versioned exclusion
   with rationale. Manual TTY smoke must not regress terminal restoration.
@@ -205,7 +226,7 @@ the measured numbers are recorded in `docs/parity.md`.
 - **Status:** native zsh startup/logout ordering, CLI option flow, and the
   sh/ksh (`/etc/profile`, `$HOME/.profile`, expanded `$ENV`, Bourne option
   letters and `$-`) startup branch are implemented on `main` (`5b4edc0`);
-  `blood test` is 472 passed and the PTY startup gate compares sh/ksh
+  `blood test` is 476 passed and the PTY startup gate compares sh/ksh
   invocation paths against `/usr/bin/zsh`.
 - **Gap:** zwc precompiled startup files and the `zsh/newuser` module are not
   implemented; full sh/ksh/POSIX emulation edge cases, multibyte/UTF-8 locale

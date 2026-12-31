@@ -12,21 +12,22 @@ A Blood-language shell aiming for behavioural parity with **zsh 5.9.3**.
 
 ## Status
 
-Measured on `feat/merge-completion2` from `main` `b5183fb` (2026-12-31), which
-includes the stage-4 prompt/multibyte/history follow-up (`be5ba17`), the
-stage-6 `V`-module corpus (`a6b3fc9`), the standalone
-[`completion`](completion/README.md) package (`0423dab`), [`lineedit`](lineedit/README.md)
-v2 (`dda4410`), the build-cache move to `/mnt/remote-cache/blood-cache`
-(`e466c34`), the docs/architecture refresh (`109096a`), the zsh startup/CLI
-flow (`9eeb668`), the sh/ksh emulation startup branch (`5b4edc0`), job control
-(`58dd7b4`), core zsh modules (`c635ef8`), and the stage-7 interactive and
-completion corpus (`b5183fb`). This branch integrates completion into the REPL
-Tab completion and removes quadratic candidate dedupe/sorting.
+Measured on `main` `1a51237` (2026-12-31), which includes the stage-4
+prompt/multibyte/history follow-up (`be5ba17`), the stage-6 `V`-module corpus
+(`a6b3fc9`), the standalone [`completion`](completion/README.md) package
+(`0423dab`), [`lineedit`](lineedit/README.md) v2 (`dda4410`), the build-cache
+move to `/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture
+refresh (`109096a`), the zsh startup/CLI flow (`9eeb668`), the sh/ksh
+emulation startup branch (`5b4edc0`), job control (`58dd7b4`), core zsh
+modules (`c635ef8`), the stage-7 interactive and completion corpus
+(`b5183fb`), completion integration into the REPL Tab completion with
+quadratic candidate dedupe/sorting removed, interactive job-control polish
+(`4e5d004`), and the launch soundtrack replacement (`1a51237`).
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Type/ownership check | `blood check` | ok |
-| Blood unit/integration tests | `blood test` | **472 passed**, 0 failed/refused (441 main + 28 completion package + 3 completion integration tests) |
+| Blood unit/integration tests | `blood test` | **476 passed**, 0 failed/refused |
 | Differential corpus | `tools/oracle.py` | **137/137** pass (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
 | Mandatory extracted ztst (`A03/A04/A06/A07`) | `tools/ztst_candidate_report.py` | **209/209** pass |
 | Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_next` | **300/300** pass |
@@ -37,18 +38,20 @@ Tab completion and removes quadratic candidate dedupe/sorting.
 | Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate --timeout 5` | **92/278** candidate pass at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9` (14 exclusions) |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | `tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated 314/314; candidate parity not recorded yet |
 | REPL PTY smoke + completion PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`) |
+| Job-control PTY + polish | `app/tests/pty_job_control.py`, `app/tests/pty_job_control_polish.py` | **pass** (`pty_job_control: OK`, `PTY JOB CONTROL POLISH OK`) |
 
 Every extracted case set is also oracle-validated against `/usr/bin/zsh`
-5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, 23/23, and 278/278 for
-stage 6. Per-case results, feature tags, and exclusions are in
-[`docs/ztst/`](docs/ztst/) and the historical record in
+5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for
+stage 6, and 314/314 for stage 7. Per-case results, feature tags, and
+exclusions are in [`docs/ztst/`](docs/ztst/) and the historical record in
 [`docs/parity.md`](docs/parity.md).
 
 **This is not yet a full daily-driver zsh replacement.** Non-interactive core
 behaviour is strong on the locked corpora, and an interactive REPL backed by the
 [`lineedit`](lineedit/README.md) package is available on a TTY. Still
 incomplete: remaining stage 3 ztst clusters, stage-6 module candidate parity,
-the full `W`/`X`/`Y` history, job-control, ZLE, and compsys suites, full
+stage-7 interactive/PTY candidate parity (not yet measured), the full
+`W`/`X`/`Y` history, job-control, ZLE, and compsys suites, full
 sh/ksh/POSIX emulation and complete startup-file semantics, and broad
 multibyte/locale behaviour. See [`Limitations`](#limitations) and [`PLAN.md`](PLAN.md).
 
@@ -260,7 +263,8 @@ python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
 python3 tools/ztst_matrix_stage3.py validate --shell "$PWD/out/zsh-blood" --timeout 10
 python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 10
 python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 10
-python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 10
+python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5
+# Stage 7 candidate parity is not recorded yet; see docs/parity.md.
 
 # REPL / lineedit PTY smoke, completion, and job control PTY tests
 python3 app/tests/pty_smoke.py out/zsh-blood
@@ -280,6 +284,7 @@ python3 tools/ztst_matrix_stage3.py validate --shell /usr/bin/zsh
 python3 tools/ztst_matrix_stage4.py validate --shell /usr/bin/zsh
 python3 tools/ztst_matrix_stage5.py validate --shell /usr/bin/zsh
 python3 tools/ztst_matrix_stage6.py validate --shell /usr/bin/zsh
+python3 tools/ztst_matrix_stage7.py validate --shell /usr/bin/zsh
 ```
 
 The upstream ztst adapter needs a zsh 5.9.3 source tree (not vendored):
@@ -325,16 +330,20 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
   `exec/src/prompt.blood` covers `print -P`, `PS4`, `${(%)...}`, prompt paths
   and named directories; not every zsh prompt escape, truncation or conditional
   form is guaranteed.
-- **Job control and modules are incomplete.** Background child shells, traps,
-  `kill`, and `wait`, a job table with job parameters, and control builtins
-  (`jobs`/`fg`/`bg`) have landed, but full interactive job-control parity
-  (process groups, terminal ownership, stop/continue states) and the `W02`/`W03`
-  job blocks are still incomplete. `zmodload` and core zsh modules
-  (`zsh/main`, `zsh/parameter`, `zsh/mathfunc`, `zsh/datetime`, `zsh/stat`,
-  `zsh/system`, `zsh/zutil`) are implemented in-process; loadable modules such
-  as `zpty`, `pcre`, `db/gdbm`, `zsh/regex`, and `zsh/zprof` are not, so
-  stage-6 `V`-module candidate parity is still active. `A09` zwc plus
-  `Z01`-`Z03` helpers are covered by stage 5.
+- **Job control and modules are incomplete.** Interactive monitor job control
+  is implemented on a TTY: background jobs print `[n] pid`, completion/stop/
+  continue notifications fire at prompt boundaries, `jobs`/`fg`/`bg`/`disown`/
+  `wait`/`kill` accept job specs, `$jobstates`/`$jobtexts`/`$jobdirs`/
+  `$pipestatus` are maintained, and background pipelines run as one job with
+  one process per stage in a shared process group. Still missing for full
+  parity: the terminal foreground process-group handoff (so Ctrl-Z for a
+  foreground command is not implemented), asynchronous notifications while a
+  line is being edited, and independent per-stage pipeline wait statuses.
+  `zmodload` and core zsh modules (`zsh/main`, `zsh/parameter`,
+  `zsh/mathfunc`, `zsh/datetime`, `zsh/stat`, `zsh/system`, `zsh/zutil`) are
+  implemented in-process; loadable modules such as `zpty`, `pcre`, `db/gdbm`,
+  `zsh/regex`, and `zsh/zprof` are not, so stage-6 `V`-module candidate parity
+  is still active. `A09` zwc plus `Z01`-`Z03` helpers are covered by stage 5.
 - **Startup files and emulation are partial.** Native zsh global/user
   `zshenv`/`zprofile`/`zshrc`/`zlogin`/`zlogout` ordering, `ZDOTDIR`, `-f`,
   `-d`, `-l`, `-n`, interactive login logout, and the sh/ksh `/etc/profile` +
@@ -375,6 +384,7 @@ for the editor API.
 
 [`launch/zsh-blood-launch.mp4`](launch/zsh-blood-launch.mp4) is a 20-second
 1920x1080 60 fps H.264 + AAC editorial launch film with data cards, a test-tile
-mosaic, terminal code, and a synthesized soundtrack. The Bloodshot project
-source (`launch.json`, `make_project.py`, `gen_sound.py`), soundtrack, and
-fonts (SIL Open Font License 1.1) are in [`launch/`](launch/README.md).
+mosaic, terminal code, and a synthesized 20-second 140 BPM dark cinematic
+tech-trailer soundtrack (`launch/gen_sound.py`, numpy-based). The Bloodshot
+project source (`launch.json`, `make_project.py`, `gen_sound.py`), soundtrack,
+and fonts (SIL Open Font License 1.1) are in [`launch/`](launch/README.md).
