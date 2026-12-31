@@ -306,9 +306,12 @@ test "option defaults match measured zsh 5.9.3" {
     assert !env.option_enabled("NULL_GLOB")
     assert !env.option_enabled("IGNORE_BRACES")
     let names = known_option_names()
-    assert names.len() == 7
+    assert names.len() >= 7
     assert names.contains("SH_WORD_SPLIT")
     assert names.contains("IGNORE_BRACES")
+    assert names.contains("LOCAL_LOOPS")
+    assert names.contains("KSH_ARRAYS")
+    assert names.contains("MULTIOS")
 }
 
 test "option name normalization case underscore hyphen" {

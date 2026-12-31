@@ -654,6 +654,35 @@ fn parse_i32_simple(s: str) -> i32 {
     n.to_i32()
 }
 
+fn Parser.parse_call_tail(mut p: Parser) -> (Vec<core.Word>, Vec<core.Redirect>) fails { core.ParseError } {
+    let args: Vec<core.Word> = []
+    let redirs: Vec<core.Redirect> = []
+    loop {
+        let t = p.peek()
+        if t.kind == .Eof || t.kind == .Newline || t.kind == .Semi || t.kind == .Amp
+            || t.kind == .Pipe || t.kind == .PipeAmp || t.kind == .And || t.kind == .Or
+            || t.kind == .Rparen {
+            break
+        }
+        if t.kind == .IoNumber || is_redirect_kind(t.kind) {
+            redirs.push(p.parse_redirect()?)
+            continue
+        }
+        if t.kind == .Word {
+            let wt = p.bump()
+            args.push(parse_word_text(wt.text.clone(), wt.line)?)
+            continue
+        }
+        if t.kind == .Assign {
+            let at = p.bump()
+            args.push(parse_word_text(at.text.clone(), at.line)?)
+            continue
+        }
+        break
+    }
+    (args, redirs)
+}
+
 fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.ParseError } {
     let assigns: Vec<(str, core.Word)> = []
     let args: Vec<core.Word> = []
@@ -731,7 +760,8 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
                     }
                     p.skip_newlines()
                     let body = p.parse_command()?
-                    return core.Command.Function { name: wtxt, body: Box.new(body) }
+                    let (_tail_args, tail_redirs) = p.parse_call_tail()?
+                    return core.Command.Function { name: wtxt, body: Box.new(body), redirs: tail_redirs }
                 }
                 p.pos = save
             }
@@ -877,7 +907,8 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
             let _ = p.bump()
             p.skip_newlines()
             let body = p.parse_command()?
-            return core.Command.Function { name: "", body: Box.new(body) }
+            let (tail_args, tail_redirs) = p.parse_call_tail()?
+            return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs }
         }
         // subshell or arithmetic command (( ... ))
         if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
@@ -907,7 +938,8 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
     let _ = p.bump() // function
     if p.at(.Word) && p.peek_text() == "{" {
         let body = p.parse_command()?
-        return core.Command.Function { name: "", body: Box.new(body) }
+        let (tail_args, tail_redirs) = p.parse_call_tail()?
+        return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs }
     }
     let name_tok = p.peek()
     if name_tok.kind != .Word && name_tok.kind != .Assign {
@@ -926,7 +958,8 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
     }
     p.skip_newlines()
     let body = p.parse_command()?
-    core.Command.Function { name: name, body: Box.new(body) }
+    let (_tail_args, tail_redirs) = p.parse_call_tail()?
+    core.Command.Function { name: name, body: Box.new(body), redirs: tail_redirs }
 }
 
 fn Parser.parse_if(mut p: Parser) -> core.Command fails { core.ParseError } {

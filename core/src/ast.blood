@@ -93,7 +93,8 @@ pub enum Command {
     While { until: bool, cond: Box<Command>, body: Box<Command> }
     For { name: str, words: Option<Vec<Word>>, body: Box<Command> }
     Case { word: Word, arms: Vec<(Vec<Word>, Command)> }
-    Function { name: str, body: Box<Command> }
+    Function { name: str, body: Box<Command>, redirs: Vec<Redirect> }
+    AnonCall { body: Box<Command>, args: Vec<Word>, redirs: Vec<Redirect> }
     Group(Box<Command>)
     Subshell(Box<Command>)
     Arith { expr: str }

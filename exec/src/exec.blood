@@ -224,9 +224,25 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             }
             er(0)
         },
-        .Function { name, body } => {
-            env.functions.insert(name.clone(), clone_command(std.Box.view(body)))
+        .Function { name, body, redirs } => {
+            env.functions.insert(name.clone(), core.Command.Function {
+                name: name.clone(),
+                body: std.Box.new(clone_command(std.Box.view(body))),
+                redirs: clone_redirs(redirs),
+            })
             er(0)
+        },
+        .AnonCall { body, args, redirs } => {
+            let vals = exec_expand_words(mut env, args)
+            let saved_pos = env.positional.clone()
+            env.positional = vals
+            let saved_env = clone_env(env)
+            let frame = scope_enter(mut env)
+            let r = run_with_redirs(mut env, std.Box.view(body), redirs)
+            scope_exit(mut env, frame, saved_env)
+            env.positional = saved_pos
+            if r.return_func { return er(r.status) }
+            r
         },
         .Group(inner) => run_command(mut env, std.Box.view(inner)),
         .Subshell(inner) => {
@@ -443,13 +459,32 @@ fn clone_command(c: core.Command) -> core.Command {
             }
             .Case { word: clone_word(word), arms: as_ }
         },
-        .Function { name, body } => .Function { name: name.clone(), body: std.Box.new(clone_command(std.Box.view(body))) },
+        .Function { name, body, redirs } => .Function {
+            name: name.clone(),
+            body: std.Box.new(clone_command(std.Box.view(body))),
+            redirs: clone_redirs(redirs),
+        },
+        .AnonCall { body, args, redirs } => {
+            let cs: Vec<core.Word> = Vec.new<core.Word>()
+            for a in args { cs.push(clone_word(a)) }
+            .AnonCall {
+                body: std.Box.new(clone_command(std.Box.view(body))),
+                args: cs,
+                redirs: clone_redirs(redirs),
+            }
+        },
         .Group(inner) => .Group(std.Box.new(clone_command(std.Box.view(inner)))),
         .Subshell(inner) => .Subshell(std.Box.new(clone_command(std.Box.view(inner)))),
         .Arith { expr } => .Arith { expr: expr.clone() },
         .Cond { expr } => .Cond { expr: expr.clone() },
         .Noop => .Noop,
     }
+}
+
+fn clone_redirs(rs: Vec<core.Redirect>) -> Vec<core.Redirect> {
+    let out: Vec<core.Redirect> = Vec.new<core.Redirect>()
+    for r in rs { out.push(clone_redirect(r)) }
+    out
 }
 
 fn clone_simple(sc: core.SimpleCmd) -> core.SimpleCmd {
@@ -1601,7 +1636,15 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
 
     // function?
     if env.functions.contains(name.clone()) {
-        let body = clone_command(env.functions.get(name.clone()) catch { _ => core.Command.Noop })
+        let stored = env.functions.get(name.clone()) catch { _ => core.Command.Noop }
+        let body = match stored {
+            .Function { body, .. } => clone_command(std.Box.view(body)),
+            other => clone_command(other),
+        }
+        let fn_redirs: Vec<core.Redirect> = match stored {
+            .Function { redirs, .. } => clone_redirs(redirs),
+            _ => Vec.new<core.Redirect>(),
+        }
         let saved_env = clone_env(env)
         let frame = scope_enter(mut env)
         let saved_pos = env.positional.clone()
@@ -1610,7 +1653,7 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         for a in sc.assigns {
             let _ = apply_assignment(mut env, a.0, a.1)
         }
-        let r = run_command(mut env, body)
+        let r = run_with_redirs(mut env, body, fn_redirs)
         scope_exit(mut env, frame, saved_env)
         env.positional = saved_pos
         if r.return_func { return er(r.status) }
@@ -1918,19 +1961,26 @@ fn run_exec_builtin(mut env: core.Env, redirs: Vec<core.Redirect>) -> ExecResult
 }
 
 fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    // Inside a command substitution every command's default stdout is appended
-    // to the capture file; explicit `>file` redirections still override this.
+    // Inside a command substitution or redirected compound command every
+    // command's default stdout/stderr/stdin come from the active wrapper;
+    // explicit redirections on the command still override these defaults.
     let cap_path = env_get_scalar(env, "__zshb_cap")
     let default_out = if cap_path.len() > 0 {
         RedirSink.File { path: cap_path, append: true }
     } else {
         RedirSink.ParentOut
     }
+    let cap_err = env_get_scalar(env, "__zshb_cap_err")
+    let default_err = if cap_err.len() > 0 {
+        RedirSink.File { path: cap_err, append: true }
+    } else {
+        RedirSink.ParentErr
+    }
     let plan = RedirPlan {
-        stdin_file: "",
-        stdin_data: "",
+        stdin_file: env_get_scalar(env, "__zshb_cap_in"),
+        stdin_data: env_get_scalar(env, "__zshb_cap_in_data"),
         out: default_out,
-        err: RedirSink.ParentErr,
+        err: default_err,
         had_error: false,
     }
     for r in redirs {
@@ -2015,6 +2065,46 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
         }
     }
     plan
+}
+
+fn restore_scalar(mut env: core.Env, name: str, saved: str) {
+    if saved.len() > 0 {
+        env_set_scalar(mut env, name, saved, false)
+    } else {
+        let _ = env.vars.remove(name.clone())
+    }
+}
+
+/// Run a compound body with redirections applied to every command inside it
+/// via the capture-file wrapper variables consumed by make_redir_plan.
+fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if redirs.len() == 0 { return run_command(mut env, body) }
+    let plan = make_redir_plan(mut env, redirs)
+    if plan.had_error { return er(1) }
+    let s_out = env_get_scalar(env, "__zshb_cap")
+    let s_err = env_get_scalar(env, "__zshb_cap_err")
+    let s_in = env_get_scalar(env, "__zshb_cap_in")
+    let s_data = env_get_scalar(env, "__zshb_cap_in_data")
+    let cap_out_new = match plan.out {
+        .File { path, .. } => path,
+        .ParentOut => s_out.clone(),
+        .ParentErr => s_out.clone(),
+    }
+    let cap_err_new = match plan.err {
+        .File { path, .. } => path,
+        .ParentOut => cap_out_new.clone(),
+        .ParentErr => s_err.clone(),
+    }
+    restore_scalar(mut env, "__zshb_cap", cap_out_new)
+    restore_scalar(mut env, "__zshb_cap_err", cap_err_new)
+    restore_scalar(mut env, "__zshb_cap_in", plan.stdin_file)
+    restore_scalar(mut env, "__zshb_cap_in_data", plan.stdin_data)
+    let r = run_command(mut env, body)
+    restore_scalar(mut env, "__zshb_cap", s_out)
+    restore_scalar(mut env, "__zshb_cap_err", s_err)
+    restore_scalar(mut env, "__zshb_cap_in", s_in)
+    restore_scalar(mut env, "__zshb_cap_in_data", s_data)
+    r
 }
 
 fn append_output_file(path: str, content: str) needs { std.sys.Fs } {
