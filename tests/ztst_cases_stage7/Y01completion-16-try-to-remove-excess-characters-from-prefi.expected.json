@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-16-try-to-remove-excess-characters-from-prefi",
+  "script": "Y01completion-16-try-to-remove-excess-characters-from-prefi.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 16,
+    "status_line": 177,
+    "code_start_line": 175
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "try to remove excess characters from prefix and suffix",
+    "stdout": [
+      "line: {tst 1234}{5678}",
+      "MESSAGE:{'34' '56'}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst 1234}{5678}\nMESSAGE:{'34' '56'}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAxMjM0fXs1Njc4fQpNRVNTQUdFOnsnMzQnICc1Nid9Cg==",
+    "stderr_b64": ""
+  }
+}

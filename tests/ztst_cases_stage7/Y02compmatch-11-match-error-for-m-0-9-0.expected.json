@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-11-match-error-for-m-0-9-0",
+  "script": "Y02compmatch-11-match-error-for-m-0-9-0.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 11,
+    "status_line": 114,
+    "code_start_line": 112
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Match Error for \"m:{0-9}={0-\"",
+    "stdout": [
+      "line: {tst }{}",
+      "COMPADD:{_tst:compadd: unterminated character class}",
+      "INSERT_POSITIONS:{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{}\nCOMPADD:{_tst:compadd: unterminated character class}\nINSERT_POSITIONS:{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9e30KQ09NUEFERDp7X3RzdDpjb21wYWRkOiB1bnRlcm1pbmF0ZWQgY2hhcmFjdGVyIGNsYXNzfQpJTlNFUlRfUE9TSVRJT05TOnt9Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-17-yank-down-line-leaves-the-cursor",
+  "script": "X02zlevi-17-yank-down-line-leaves-the-cursor.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 17,
+    "status_line": 108,
+    "code_start_line": 107
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "yank down line leaves the cursor",
+    "stdout": [
+      "BUFFER: one",
+      "two",
+      "CURSOR: 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: one\ntwo\nCURSOR: 2\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBvbmUKdHdvCkNVUlNPUjogMgo=",
+    "stderr_b64": ""
+  }
+}

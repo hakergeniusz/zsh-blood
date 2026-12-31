@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-10-option-beginning-with-and-specified-the-ot",
+  "script": "Y03arguments-10-option-beginning-with-and-specified-the-ot.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 10,
+    "status_line": 99,
+    "code_start_line": 97
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "option beginning with + and -, specified the other way around",
+    "stdout": [
+      "line: {tst }{}",
+      "DESCRIPTION:{option}",
+      "NO:{+o}",
+      "NO:{-o}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{}\nDESCRIPTION:{option}\nNO:{+o}\nNO:{-o}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9e30KREVTQ1JJUFRJT046e29wdGlvbn0KTk86eytvfQpOTzp7LW99Cg==",
+    "stderr_b64": ""
+  }
+}

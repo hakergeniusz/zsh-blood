@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-83-forward-blank-word-end",
+  "script": "X02zlevi-83-forward-blank-word-end.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 83,
+    "status_line": 521,
+    "code_start_line": 520
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "forward blank word end",
+    "stdout": [
+      "BUFFER:  --wwa  ww--b",
+      "",
+      "wwc",
+      "",
+      "--d",
+      "",
+      "  wwe",
+      "CURSOR: 29"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER:  --wwa  ww--b\n\nwwc\n\n--d\n\n  wwe\nCURSOR: 29\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiAgLS13d2EgIHd3LS1iCgp3d2MKCi0tZAoKICB3d2UKQ1VSU09SOiAyOQo=",
+    "stderr_b64": ""
+  }
+}

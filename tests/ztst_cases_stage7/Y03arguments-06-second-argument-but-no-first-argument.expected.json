@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-06-second-argument-but-no-first-argument",
+  "script": "Y03arguments-06-second-argument-but-no-first-argument.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 6,
+    "status_line": 67,
+    "code_start_line": 65
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "second argument but no first argument",
+    "stdout": [
+      "line: {tst a1}{}",
+      "MESSAGE:{no more arguments}",
+      "line: {tst a1 arg2 }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst a1}{}\nMESSAGE:{no more arguments}\nline: {tst a1 arg2 }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBhMX17fQpNRVNTQUdFOntubyBtb3JlIGFyZ3VtZW50c30KbGluZToge3RzdCBhMSBhcmcyIH17fQo=",
+    "stderr_b64": ""
+  }
+}

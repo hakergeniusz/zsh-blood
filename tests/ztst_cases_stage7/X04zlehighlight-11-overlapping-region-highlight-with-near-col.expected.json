@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X04zlehighlight-11-overlapping-region-highlight-with-near-col",
+  "script": "X04zlehighlight-11-overlapping-region-highlight-with-near-col.sh",
+  "harness": "zpty",
+  "source": {
+    "file": "X04zlehighlight.ztst",
+    "block": 11,
+    "status_line": 196,
+    "code_start_line": 186
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "overlapping region_highlight with near-color (hex-triplets at input)",
+    "stdout": [
+      "0m27m24mCDE|340|tCDE|3160|rCDE|39|CDE|340|ueCDE|39|"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0m27m24mCDE|340|tCDE|3160|rCDE|39|CDE|340|ueCDE|39|\n",
+    "stderr": "",
+    "stdout_b64": "MG0yN20yNG1DREV8MzQwfHRDREV8MzE2MHxyQ0RFfDM5fENERXwzNDB8dWVDREV8Mzl8Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-28-r-should-complete-s-u",
+  "script": "Y02compmatch-28-r-should-complete-s-u.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 28,
+    "status_line": 382,
+    "code_start_line": 369
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "r:|.=* should complete .s.u",
+    "stdout": [
+      "line: {tst comp.sources.unix }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{21}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst comp.sources.unix }{}\nCOMPADD:{}\nINSERT_POSITIONS:{21}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBjb21wLnNvdXJjZXMudW5peCB9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnsyMX0K",
+    "stderr_b64": ""
+  }
+}

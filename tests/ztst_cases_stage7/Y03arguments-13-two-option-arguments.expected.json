@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-13-two-option-arguments",
+  "script": "Y03arguments-13-two-option-arguments.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 13,
+    "status_line": 129,
+    "code_start_line": 127
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "two option arguments",
+    "stdout": [
+      "line: {tst -o }{}",
+      "line: {tst -o a }{}",
+      "line: {tst -o a b }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -o }{}\nline: {tst -o a }{}\nline: {tst -o a b }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtbyB9e30KbGluZToge3RzdCAtbyBhIH17fQpsaW5lOiB7dHN0IC1vIGEgYiB9e30K",
+    "stderr_b64": ""
+  }
+}

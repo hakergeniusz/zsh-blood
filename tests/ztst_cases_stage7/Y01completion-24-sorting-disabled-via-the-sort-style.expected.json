@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-24-sorting-disabled-via-the-sort-style",
+  "script": "Y01completion-24-sorting-disabled-via-the-sort-style.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 24,
+    "status_line": 258,
+    "code_start_line": 255
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "sorting disabled via the sort style",
+    "stdout": [
+      "line: {tst }{}",
+      "DESCRIPTION:{time}",
+      "NO:{3am}",
+      "NO:{12pm}",
+      "NO:{3pm}",
+      "NO:{10pm}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{}\nDESCRIPTION:{time}\nNO:{3am}\nNO:{12pm}\nNO:{3pm}\nNO:{10pm}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9e30KREVTQ1JJUFRJT046e3RpbWV9Ck5POnszYW19Ck5POnsxMnBtfQpOTzp7M3BtfQpOTzp7MTBwbX0K",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-09-option-beginning-with-and",
+  "script": "Y03arguments-09-option-beginning-with-and.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 9,
+    "status_line": 87,
+    "code_start_line": 85
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "option beginning with + and -.",
+    "stdout": [
+      "line: {tst -o }{}",
+      "line: {tst -o +o }{}",
+      "line: {tst -o +o }{}",
+      "MESSAGE:{no arguments}",
+      "line: {tst +o }{}",
+      "line: {tst +o -o }{}",
+      "line: {tst +o -o }{}",
+      "MESSAGE:{no arguments}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -o }{}\nline: {tst -o +o }{}\nline: {tst -o +o }{}\nMESSAGE:{no arguments}\nline: {tst +o }{}\nline: {tst +o -o }{}\nline: {tst +o -o }{}\nMESSAGE:{no arguments}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtbyB9e30KbGluZToge3RzdCAtbyArbyB9e30KbGluZToge3RzdCAtbyArbyB9e30KTUVTU0FHRTp7bm8gYXJndW1lbnRzfQpsaW5lOiB7dHN0ICtvIH17fQpsaW5lOiB7dHN0ICtvIC1vIH17fQpsaW5lOiB7dHN0ICtvIC1vIH17fQpNRVNTQUdFOntubyBhcmd1bWVudHN9Cg==",
+    "stderr_b64": ""
+  }
+}

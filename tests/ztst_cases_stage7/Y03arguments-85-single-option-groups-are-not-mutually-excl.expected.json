@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-85-single-option-groups-are-not-mutually-excl",
+  "script": "Y03arguments-85-single-option-groups-are-not-mutually-excl.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 85,
+    "status_line": 667,
+    "code_start_line": 665
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "single option groups are not mutually exclusive",
+    "stdout": [
+      "line: {tst -m -}{}",
+      "DESCRIPTION:{option}",
+      "NO:{-a}",
+      "NO:{-b}",
+      "NO:{-x}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -m -}{}\nDESCRIPTION:{option}\nNO:{-a}\nNO:{-b}\nNO:{-x}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtbSAtfXt9CkRFU0NSSVBUSU9OOntvcHRpb259Ck5POnstYX0KTk86ey1ifQpOTzp7LXh9Cg==",
+    "stderr_b64": ""
+  }
+}

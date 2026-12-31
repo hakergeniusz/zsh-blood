@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-69-exclude-option-from-normal-argument-to-the",
+  "script": "Y03arguments-69-exclude-option-from-normal-argument-to-the.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 69,
+    "status_line": 530,
+    "code_start_line": 528
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "exclude option from normal argument to the right of the cursor",
+    "stdout": [
+      "line: {tst -}{ x y z}",
+      "DESCRIPTION:{one}",
+      "DESCRIPTION:{option}",
+      "NO:{-a}",
+      "NO:{-b}",
+      "NO:{-c}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -}{ x y z}\nDESCRIPTION:{one}\nDESCRIPTION:{option}\nNO:{-a}\nNO:{-b}\nNO:{-c}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtfXsgeCB5IHp9CkRFU0NSSVBUSU9OOntvbmV9CkRFU0NSSVBUSU9OOntvcHRpb259Ck5POnstYX0KTk86ey1ifQpOTzp7LWN9Cg==",
+    "stderr_b64": ""
+  }
+}

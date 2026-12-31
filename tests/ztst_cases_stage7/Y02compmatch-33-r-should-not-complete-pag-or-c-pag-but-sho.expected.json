@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-33-r-should-not-complete-pag-or-c-pag-but-sho",
+  "script": "Y02compmatch-33-r-should-not-complete-pag-or-c-pag-but-sho.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 33,
+    "status_line": 457,
+    "code_start_line": 455
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "f",
+    "description": "r:[^.]||.=* should not complete ...pag or c...pag, but should complete c.g.a.p",
+    "stdout": [
+      "line: {tst ...pag}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{}",
+      "line: {tst c...pag}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{}",
+      "line: {tst comp.graphics.apps.pagemaker }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{32}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst comp.graphics.apps.pagemaker }{}\nCOMPADD:{}\nINSERT_POSITIONS:{32}\nline: {tst comp.graphics.apps.pagemaker ^[bc}{}\nline: {tst comp.graphics.apps.pagemaker ^[bc^Fg^F^Fa}{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBjb21wLmdyYXBoaWNzLmFwcHMucGFnZW1ha2VyIH17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezMyfQpsaW5lOiB7dHN0IGNvbXAuZ3JhcGhpY3MuYXBwcy5wYWdlbWFrZXIgXltiY317fQpsaW5lOiB7dHN0IGNvbXAuZ3JhcGhpY3MuYXBwcy5wYWdlbWFrZXIgXltiY15GZ15GXkZhfXt9Cg==",
+    "stderr_b64": ""
+  }
+}

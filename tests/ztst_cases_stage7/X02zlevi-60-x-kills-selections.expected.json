@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-60-x-kills-selections",
+  "script": "X02zlevi-60-x-kills-selections.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 60,
+    "status_line": 351,
+    "code_start_line": 350
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "x kills selections",
+    "stdout": [
+      "BUFFER: x g",
+      "CURSOR: 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: x g\nCURSOR: 2\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiB4IGcKQ1VSU09SOiAyCg==",
+    "stderr_b64": ""
+  }
+}

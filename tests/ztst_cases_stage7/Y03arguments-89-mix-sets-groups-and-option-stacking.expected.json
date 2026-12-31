@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-89-mix-sets-groups-and-option-stacking",
+  "script": "Y03arguments-89-mix-sets-groups-and-option-stacking.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 89,
+    "status_line": 702,
+    "code_start_line": 700
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "mix sets, groups and option stacking",
+    "stdout": [
+      "line: {tst -s}{}",
+      "DESCRIPTION:{option}",
+      "NO:{-a}",
+      "NO:{-c}",
+      "NO:{-d}",
+      "NO:{-t}",
+      "line: {tst -s -}{}",
+      "DESCRIPTION:{option}",
+      "NO:{-a}",
+      "NO:{-c}",
+      "NO:{-d}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -s}{}\nDESCRIPTION:{option}\nNO:{-a}\nNO:{-c}\nNO:{-d}\nNO:{-t}\nline: {tst -s -}{}\nDESCRIPTION:{option}\nNO:{-a}\nNO:{-c}\nNO:{-d}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtc317fQpERVNDUklQVElPTjp7b3B0aW9ufQpOTzp7LWF9Ck5POnstY30KTk86ey1kfQpOTzp7LXR9CmxpbmU6IHt0c3QgLXMgLX17fQpERVNDUklQVElPTjp7b3B0aW9ufQpOTzp7LWF9Ck5POnstY30KTk86ey1kfQo=",
+    "stderr_b64": ""
+  }
+}

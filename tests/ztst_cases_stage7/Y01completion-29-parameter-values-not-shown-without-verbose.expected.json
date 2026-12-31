@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-29-parameter-values-not-shown-without-verbose",
+  "script": "Y01completion-29-parameter-values-not-shown-without-verbose.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 29,
+    "status_line": 309,
+    "code_start_line": 307
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "parameter values not shown without verbose",
+    "stdout": [
+      "line: {: $ba}{}",
+      "DESCRIPTION:{parameter}",
+      "NO:{bar}",
+      "NO:{bat}",
+      "NO:{bay}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {: $ba}{}\nDESCRIPTION:{parameter}\nNO:{bar}\nNO:{bat}\nNO:{bay}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZTogezogJGJhfXt9CkRFU0NSSVBUSU9OOntwYXJhbWV0ZXJ9Ck5POntiYXJ9Ck5POntiYXR9Ck5POntiYXl9Cg==",
+    "stderr_b64": ""
+  }
+}

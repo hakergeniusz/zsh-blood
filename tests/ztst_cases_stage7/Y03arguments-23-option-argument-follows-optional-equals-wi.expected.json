@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-23-option-argument-follows-optional-equals-wi",
+  "script": "Y03arguments-23-option-argument-follows-optional-equals-wi.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 23,
+    "status_line": 190,
+    "code_start_line": 188
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "option argument follows optional equals, with -s",
+    "stdout": [
+      "line: {tst -a1 }{}",
+      "line: {tst -a1 -a=1 }{}",
+      "line: {tst -a1 -a=1 -a 1 }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -a1 }{}\nline: {tst -a1 -a=1 }{}\nline: {tst -a1 -a=1 -a 1 }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtYTEgfXt9CmxpbmU6IHt0c3QgLWExIC1hPTEgfXt9CmxpbmU6IHt0c3QgLWExIC1hPTEgLWEgMSB9e30K",
+    "stderr_b64": ""
+  }
+}

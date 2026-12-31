@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-36-r-should-not-complete-c-or-h-but-should-co",
+  "script": "Y02compmatch-36-r-should-not-complete-c-or-h-but-should-co.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 36,
+    "status_line": 493,
+    "code_start_line": 490
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "f",
+    "description": "r:[^.,_-]||[.,_-]=* should not complete .c or .h, but should complete v.c and v.h",
+    "stdout": [
+      "line: {tst  .c}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{}",
+      "line: {tst  veryverylongfile.c }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{23}",
+      "line: {tst  veryverylongfile.c .h}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{}",
+      "line: {tst  veryverylongfile.c veryverylongheader.h }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{44}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst  veryverylongfile.c }{}\nCOMPADD:{}\nINSERT_POSITIONS:{23}\nline: {tst  veryverylongfile.c ^[bv}{}\nline: {tst  veryverylongfile.c ^[bv.hist}{}\nline: {tst  veryverylongfile.c ^[bv.hist^[bv}{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAgdmVyeXZlcnlsb25nZmlsZS5jIH17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezIzfQpsaW5lOiB7dHN0ICB2ZXJ5dmVyeWxvbmdmaWxlLmMgXltidn17fQpsaW5lOiB7dHN0ICB2ZXJ5dmVyeWxvbmdmaWxlLmMgXltidi5oaXN0fXt9CmxpbmU6IHt0c3QgIHZlcnl2ZXJ5bG9uZ2ZpbGUuYyBeW2J2Lmhpc3ReW2J2fXt9Cg==",
+    "stderr_b64": ""
+  }
+}

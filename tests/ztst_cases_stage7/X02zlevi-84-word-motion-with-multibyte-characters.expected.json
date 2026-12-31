@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-84-word-motion-with-multibyte-characters",
+  "script": "X02zlevi-84-word-motion-with-multibyte-characters.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 84,
+    "status_line": 536,
+    "code_start_line": 531
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "word motion with multibyte characters",
+    "stdout": [
+      "BUFFER: /い/え/き",
+      "CURSOR: 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: /い/え/き\nCURSOR: 2\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiAv44GEL+OBiC/jgY0KQ1VSU09SOiAyCg==",
+    "stderr_b64": ""
+  }
+}

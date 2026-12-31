@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-40-documentation-example-using-r-a-z0-9-r-inp",
+  "script": "Y02compmatch-40-documentation-example-using-r-a-z0-9-r-inp.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 40,
+    "status_line": 534,
+    "code_start_line": 532
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example using \"r:|[A-Z0-9]=** r:|=*\", input 2",
+    "stdout": [
+      "line: {tst 5}{23}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{5:7}",
+      "line: {tst 5}{23}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{5:7}",
+      "NO:{5bar234}",
+      "NO:{5foo123}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst 5}{23}\nCOMPADD:{}\nINSERT_POSITIONS:{5:7}\nline: {tst 5}{23}\nCOMPADD:{}\nINSERT_POSITIONS:{5:7}\nNO:{5bar234}\nNO:{5foo123}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCA1fXsyM30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOns1Ojd9CmxpbmU6IHt0c3QgNX17MjN9CkNPTVBBREQ6e30KSU5TRVJUX1BPU0lUSU9OUzp7NTo3fQpOTzp7NWJhcjIzNH0KTk86ezVmb28xMjN9Cg==",
+    "stderr_b64": ""
+  }
+}

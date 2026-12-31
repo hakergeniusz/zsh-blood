@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-15-documentation-example-for-options-input-li",
+  "script": "Y02compmatch-15-documentation-example-for-options-input-li.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 15,
+    "status_line": 152,
+    "code_start_line": 150
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example for options, input \"list_bee\"",
+    "stdout": [
+      "line: {tst list_beep }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{13}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst list_beep }{}\nCOMPADD:{}\nINSERT_POSITIONS:{13}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBsaXN0X2JlZXAgfXt9CkNPTVBBREQ6e30KSU5TRVJUX1BPU0lUSU9OUzp7MTN9Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-38-put-after-cycled-twice-with-yank-pop",
+  "script": "X02zlevi-38-put-after-cycled-twice-with-yank-pop.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 38,
+    "status_line": 229,
+    "code_start_line": 228
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "put after cycled twice with yank-pop",
+    "stdout": [
+      "BUFFER: SthreeE",
+      "CURSOR: 5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: SthreeE\nCURSOR: 5\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBTdGhyZWVFCkNVUlNPUjogNQo=",
+    "stderr_b64": ""
+  }
+}

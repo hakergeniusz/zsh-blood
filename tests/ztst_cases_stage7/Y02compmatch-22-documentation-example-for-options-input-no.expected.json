@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-22-documentation-example-for-options-input-no",
+  "script": "Y02compmatch-22-documentation-example-for-options-input-no.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 22,
+    "status_line": 301,
+    "code_start_line": 299
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example for options, input \"__no_listbe\"",
+    "stdout": [
+      "line: {tst __no_listbeep }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{17}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst __no_listbeep }{}\nCOMPADD:{}\nINSERT_POSITIONS:{17}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBfX25vX2xpc3RiZWVwIH17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezE3fQo=",
+    "stderr_b64": ""
+  }
+}

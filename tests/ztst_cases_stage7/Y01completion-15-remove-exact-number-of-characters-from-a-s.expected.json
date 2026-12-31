@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-15-remove-exact-number-of-characters-from-a-s",
+  "script": "Y01completion-15-remove-exact-number-of-characters-from-a-s.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 15,
+    "status_line": 171,
+    "code_start_line": 169
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "remove exact number of characters from a suffix",
+    "stdout": [
+      "line: {tst }{123}",
+      "MESSAGE:{'' '123'}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{123}\nMESSAGE:{'' '123'}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9ezEyM30KTUVTU0FHRTp7JycgJzEyMyd9Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-07-second-and-rest-arguments-but-no-first-arg",
+  "script": "Y03arguments-07-second-and-rest-arguments-but-no-first-arg.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 7,
+    "status_line": 74,
+    "code_start_line": 72
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "second and rest arguments but no first argument",
+    "stdout": [
+      "line: {tst rest }{}",
+      "line: {tst rest arg2 }{}",
+      "line: {tst rest arg2 rest }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst rest }{}\nline: {tst rest arg2 }{}\nline: {tst rest arg2 rest }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCByZXN0IH17fQpsaW5lOiB7dHN0IHJlc3QgYXJnMiB9e30KbGluZToge3RzdCByZXN0IGFyZzIgcmVzdCB9e30K",
+    "stderr_b64": ""
+  }
+}

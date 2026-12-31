@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-49-undo-in-insert-mode-redo-in-command",
+  "script": "X02zlevi-49-undo-in-insert-mode-redo-in-command.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 49,
+    "status_line": 291,
+    "code_start_line": 289
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "undo in insert mode, redo in command",
+    "stdout": [
+      "BUFFER: 123",
+      "CURSOR: 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: 123\nCURSOR: 2\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiAxMjMKQ1VSU09SOiAyCg==",
+    "stderr_b64": ""
+  }
+}

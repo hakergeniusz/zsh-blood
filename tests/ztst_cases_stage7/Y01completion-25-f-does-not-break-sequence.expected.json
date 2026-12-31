@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-25-f-does-not-break-sequence",
+  "script": "Y01completion-25-f-does-not-break-sequence.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 25,
+    "status_line": 270,
+    "code_start_line": 266
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "-F does not break _sequence",
+    "stdout": [
+      "line: {tst 1,}{}",
+      "DESCRIPTION:{desc}",
+      "NO:{2}",
+      "NO:{3}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst 1,}{}\nDESCRIPTION:{desc}\nNO:{2}\nNO:{3}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAxLH17fQpERVNDUklQVElPTjp7ZGVzY30KTk86ezJ9Ck5POnszfQo=",
+    "stderr_b64": ""
+  }
+}

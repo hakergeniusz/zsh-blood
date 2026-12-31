@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-57-line-wise-force-of-a-text-object",
+  "script": "X02zlevi-57-line-wise-force-of-a-text-object.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 57,
+    "status_line": 335,
+    "code_start_line": 334
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "line-wise force of a text object",
+    "stdout": [
+      "BUFFER: X",
+      "CURSOR: 1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: X\nCURSOR: 1\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBYCkNVUlNPUjogMQo=",
+    "stderr_b64": ""
+  }
+}

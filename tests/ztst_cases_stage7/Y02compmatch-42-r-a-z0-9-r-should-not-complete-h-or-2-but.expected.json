@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-42-r-a-z0-9-r-should-not-complete-h-or-2-but",
+  "script": "Y02compmatch-42-r-a-z0-9-r-should-not-complete-h-or-2-but.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 42,
+    "status_line": 571,
+    "code_start_line": 568
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "f",
+    "description": "r:?||[A-Z0-9]=* r:|=* should not complete H or 2, but should complete FH and 52.",
+    "stdout": [
+      "line: {tst H}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{}",
+      "line: {tst FooHoo }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{10}",
+      "line: {tst FooHoo 2}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{}",
+      "line: {tst FooHoo 5bar234 }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{18}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst FooHoo }{}\nCOMPADD:{}\nINSERT_POSITIONS:{10}\nline: {tst FooHoo ^BF2}{}\nCOMPADD:{}\nINSERT_POSITIONS:{}\nline: {tst FooHoo ^BF2^B5}{}\nCOMPADD:{}\nINSERT_POSITIONS:{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBGb29Ib28gfXt9CkNPTVBBREQ6e30KSU5TRVJUX1BPU0lUSU9OUzp7MTB9CmxpbmU6IHt0c3QgRm9vSG9vIF5CRjJ9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnt9CmxpbmU6IHt0c3QgRm9vSG9vIF5CRjJeQjV9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnt9Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-38-rest-arguments-with-single-colon",
+  "script": "Y03arguments-38-rest-arguments-with-single-colon.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 38,
+    "status_line": 300,
+    "code_start_line": 298
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "rest arguments with single colon",
+    "stdout": [
+      "line: {tst x -a rest }{}",
+      "NO:{-a}",
+      "NO:{rest}",
+      "NO:{tst}",
+      "NO:{x}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst x -a rest }{}\nNO:{-a}\nNO:{rest}\nNO:{tst}\nNO:{x}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB4IC1hIHJlc3QgfXt9Ck5POnstYX0KTk86e3Jlc3R9Ck5POnt0c3R9Ck5POnt4fQo=",
+    "stderr_b64": ""
+  }
+}

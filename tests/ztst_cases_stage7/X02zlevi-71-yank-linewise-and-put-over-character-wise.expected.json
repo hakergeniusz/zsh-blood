@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-71-yank-linewise-and-put-over-character-wise",
+  "script": "X02zlevi-71-yank-linewise-and-put-over-character-wise.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 71,
+    "status_line": 413,
+    "code_start_line": 412
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "yank linewise and put over character-wise selection in middle of buffer",
+    "stdout": [
+      "BUFFER: o",
+      "one",
+      "e",
+      "CURSOR: 2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: o\none\ne\nCURSOR: 2\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBvCm9uZQplCkNVUlNPUjogMgo=",
+    "stderr_b64": ""
+  }
+}

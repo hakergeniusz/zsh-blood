@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-26-documentation-example-for-case-insenitive",
+  "script": "Y02compmatch-26-documentation-example-for-case-insenitive.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 26,
+    "status_line": 345,
+    "code_start_line": 340
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example for case insenitive M, input \"aB\\t\\t\"",
+    "stdout": [
+      "line: {tst aB}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{6}",
+      "NO:{aBC}",
+      "NO:{aBc}",
+      "line: {tst aBC}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{6}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst aB}{}\nCOMPADD:{}\nINSERT_POSITIONS:{6}\nNO:{aBC}\nNO:{aBc}\nline: {tst aBC}{}\nCOMPADD:{}\nINSERT_POSITIONS:{6}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBhQn17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezZ9Ck5POnthQkN9Ck5POnthQmN9CmxpbmU6IHt0c3QgYUJDfXt9CkNPTVBBREQ6e30KSU5TRVJUX1BPU0lUSU9OUzp7Nn0K",
+    "stderr_b64": ""
+  }
+}

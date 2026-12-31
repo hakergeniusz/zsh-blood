@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-83-exclusion-with-option-argument-that-looks",
+  "script": "Y03arguments-83-exclusion-with-option-argument-that-looks.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 83,
+    "status_line": 646,
+    "code_start_line": 644
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "exclusion with option argument that looks like an option",
+    "stdout": [
+      "line: {tst -a -c -}{}",
+      "MESSAGE:{no arguments}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -a -c -}{}\nMESSAGE:{no arguments}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtYSAtYyAtfXt9Ck1FU1NBR0U6e25vIGFyZ3VtZW50c30K",
+    "stderr_b64": ""
+  }
+}

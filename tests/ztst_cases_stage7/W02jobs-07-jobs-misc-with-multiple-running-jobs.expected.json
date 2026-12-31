@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W02jobs-07-jobs-misc-with-multiple-running-jobs",
+  "script": "W02jobs-07-jobs-misc-with-multiple-running-jobs.sh",
+  "harness": "zpty",
+  "source": {
+    "file": "W02jobs.ztst",
+    "block": 7,
+    "status_line": 114,
+    "code_start_line": 110
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`jobs` (misc.) with multiple running jobs",
+    "stdout": [
+      "\\[1] [0-9]##",
+      "\\[2] [0-9]##",
+      "\\[3] [0-9]##",
+      "\\[1]    running*sleep 5*",
+      "\\[2]  - running*sleep 4*",
+      "\\[3]  + running*sleep 3*",
+      "zsh:*SIGHUPed*"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": true,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "[1] 4191607\n[2] 4191608\n[3] 4191609\n[1]    running    sleep 5\n[2]  - running    sleep 4\n[3]  + running    sleep 3\nzsh: warning: 3 jobs SIGHUPed\n",
+    "stderr": "",
+    "stdout_b64": "WzFdIDQxOTE2MDcKWzJdIDQxOTE2MDgKWzNdIDQxOTE2MDkKWzFdICAgIHJ1bm5pbmcgICAgc2xlZXAgNQpbMl0gIC0gcnVubmluZyAgICBzbGVlcCA0ClszXSAgKyBydW5uaW5nICAgIHNsZWVwIDMKenNoOiB3YXJuaW5nOiAzIGpvYnMgU0lHSFVQZWQK",
+    "stderr_b64": ""
+  }
+}

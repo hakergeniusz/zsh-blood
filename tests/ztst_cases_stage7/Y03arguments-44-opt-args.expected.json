@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-44-opt-args",
+  "script": "Y03arguments-44-opt-args.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 44,
+    "status_line": 345,
+    "code_start_line": 343
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "opt_args",
+    "stdout": [
+      "line: {tst add 2 }{}",
+      "line: {tst add 2 3 }{}",
+      "line: {tst add 2 3 4 }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst add 2 }{}\nline: {tst add 2 3 }{}\nline: {tst add 2 3 4 }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBhZGQgMiB9e30KbGluZToge3RzdCBhZGQgMiAzIH17fQpsaW5lOiB7dHN0IGFkZCAyIDMgNCB9e30K",
+    "stderr_b64": ""
+  }
+}

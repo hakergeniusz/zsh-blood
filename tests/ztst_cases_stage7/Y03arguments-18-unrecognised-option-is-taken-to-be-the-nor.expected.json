@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-18-unrecognised-option-is-taken-to-be-the-nor",
+  "script": "Y03arguments-18-unrecognised-option-is-taken-to-be-the-nor.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 18,
+    "status_line": 156,
+    "code_start_line": 154
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "unrecognised option is taken to be the normal argument",
+    "stdout": [
+      "line: {tst +z +}{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst +z +}{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAreiArfXt9Cg==",
+    "stderr_b64": ""
+  }
+}

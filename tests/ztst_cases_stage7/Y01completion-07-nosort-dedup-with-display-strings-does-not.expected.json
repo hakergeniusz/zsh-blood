@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-07-nosort-dedup-with-display-strings-does-not",
+  "script": "Y01completion-07-nosort-dedup-with-display-strings-does-not.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 7,
+    "status_line": 97,
+    "code_start_line": 95
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "nosort dedup with display strings does not hide same-string non-duplicate matches",
+    "stdout": [
+      "line: {tst }{}",
+      "NO:{Foo}",
+      "NO:{Bar}",
+      "NO:{Foo}",
+      "NO:{Baz}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{}\nNO:{Foo}\nNO:{Bar}\nNO:{Foo}\nNO:{Baz}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9e30KTk86e0Zvb30KTk86e0Jhcn0KTk86e0Zvb30KTk86e0Jhen0K",
+    "stderr_b64": ""
+  }
+}

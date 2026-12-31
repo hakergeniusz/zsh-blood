@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-21-reverse-numeric-sorting-of-matches",
+  "script": "Y01completion-21-reverse-numeric-sorting-of-matches.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 21,
+    "status_line": 228,
+    "code_start_line": 226
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "reverse numeric sorting of matches",
+    "stdout": [
+      "line: {tst r}{}",
+      "NO:{r2.34}",
+      "NO:{r2.3}",
+      "NO:{r1.10}",
+      "NO:{r1.2}",
+      "NO:{r1.1}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst r}{}\nNO:{r2.34}\nNO:{r2.3}\nNO:{r1.10}\nNO:{r1.2}\nNO:{r1.1}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCByfXt9Ck5POntyMi4zNH0KTk86e3IyLjN9Ck5POntyMS4xMH0KTk86e3IxLjJ9Ck5POntyMS4xfQo=",
+    "stderr_b64": ""
+  }
+}

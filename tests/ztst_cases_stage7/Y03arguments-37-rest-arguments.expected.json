@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-37-rest-arguments",
+  "script": "Y03arguments-37-rest-arguments.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 37,
+    "status_line": 295,
+    "code_start_line": 293
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "rest arguments",
+    "stdout": [
+      "line: {tst arg -b }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst arg -b }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBhcmcgLWIgfXt9Cg==",
+    "stderr_b64": ""
+  }
+}

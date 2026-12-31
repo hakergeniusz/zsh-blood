@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-82-option-clumping-mixed-with-direct-argument",
+  "script": "Y03arguments-82-option-clumping-mixed-with-direct-argument.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 82,
+    "status_line": 637,
+    "code_start_line": 635
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "option clumping mixed with direct argument",
+    "stdout": [
+      "line: {tst -ab }{}",
+      "line: {tst -ab -}{}",
+      "DESCRIPTION:{option}",
+      "NO:{-b}",
+      "NO:{-c}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -ab }{}\nline: {tst -ab -}{}\nDESCRIPTION:{option}\nNO:{-b}\nNO:{-c}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtYWIgfXt9CmxpbmU6IHt0c3QgLWFiIC19e30KREVTQ1JJUFRJT046e29wdGlvbn0KTk86ey1ifQpOTzp7LWN9Cg==",
+    "stderr_b64": ""
+  }
+}

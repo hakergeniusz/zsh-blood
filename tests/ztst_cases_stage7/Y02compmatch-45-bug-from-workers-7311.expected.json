@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-45-bug-from-workers-7311",
+  "script": "Y02compmatch-45-bug-from-workers-7311.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 45,
+    "status_line": 609,
+    "code_start_line": 607
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Bug from workers_7311",
+    "stdout": [
+      "line: {tst Abc}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{7}",
+      "line: {tst Abc}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{7}",
+      "NO:{Abc-Def-Ghij.txt}",
+      "NO:{Abc-def.ghi.jkl_mno.pqr.txt}",
+      "NO:{Abc_def_ghi_jkl_mno_pqr.txt}",
+      "line: {tst Abc-def.ghi.jkl_mno.pqr.txt }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{31}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst Abc}{}\nCOMPADD:{}\nINSERT_POSITIONS:{7}\nline: {tst Abc}{}\nCOMPADD:{}\nINSERT_POSITIONS:{7}\nNO:{Abc-Def-Ghij.txt}\nNO:{Abc-def.ghi.jkl_mno.pqr.txt}\nNO:{Abc_def_ghi_jkl_mno_pqr.txt}\nline: {tst Abc-def.ghi.jkl_mno.pqr.txt }{}\nCOMPADD:{}\nINSERT_POSITIONS:{31}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBBYmN9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOns3fQpsaW5lOiB7dHN0IEFiY317fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezd9Ck5POntBYmMtRGVmLUdoaWoudHh0fQpOTzp7QWJjLWRlZi5naGkuamtsX21uby5wcXIudHh0fQpOTzp7QWJjX2RlZl9naGlfamtsX21ub19wcXIudHh0fQpsaW5lOiB7dHN0IEFiYy1kZWYuZ2hpLmprbF9tbm8ucHFyLnR4dCB9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnszMX0K",
+    "stderr_b64": ""
+  }
+}

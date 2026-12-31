@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-29-set-register-then-set-black-hole-register",
+  "script": "X02zlevi-29-set-register-then-set-black-hole-register.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 29,
+    "status_line": 179,
+    "code_start_line": 178
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "set register then set black hole register",
+    "stdout": [
+      "BUFFER: win",
+      "CURSOR: 1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: win\nCURSOR: 1\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiB3aW4KQ1VSU09SOiAxCg==",
+    "stderr_b64": ""
+  }
+}

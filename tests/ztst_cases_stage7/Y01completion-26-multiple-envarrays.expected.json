@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-26-multiple-envarrays",
+  "script": "Y01completion-26-multiple-envarrays.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 26,
+    "status_line": 277,
+    "code_start_line": 276
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "multiple envarrays",
+    "stdout": [
+      "line: {a=() b=(}{}",
+      "DESCRIPTION:{file}",
+      "DI:{dir1}",
+      "DI:{dir2}",
+      "FI:{file1}",
+      "FI:{file2}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {a=() b=(}{}\nDESCRIPTION:{file}\nDI:{dir1}\nDI:{dir2}\nFI:{file1}\nFI:{file2}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge2E9KCkgYj0ofXt9CkRFU0NSSVBUSU9OOntmaWxlfQpESTp7ZGlyMX0KREk6e2RpcjJ9CkZJOntmaWxlMX0KRkk6e2ZpbGUyfQo=",
+    "stderr_b64": ""
+  }
+}

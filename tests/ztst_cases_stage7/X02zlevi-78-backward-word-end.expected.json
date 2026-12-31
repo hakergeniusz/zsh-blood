@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-78-backward-word-end",
+  "script": "X02zlevi-78-backward-word-end.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 78,
+    "status_line": 466,
+    "code_start_line": 465
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "backward word end",
+    "stdout": [
+      "BUFFER: g -=-wfw  wew-=-",
+      "d",
+      "wcw",
+      "b",
+      "-=-",
+      "a",
+      "  ww",
+      "CURSOR: 0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: g -=-wfw  wew-=-\nd\nwcw\nb\n-=-\na\n  ww\nCURSOR: 0\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBnIC09LXdmdyAgd2V3LT0tCmQKd2N3CmIKLT0tCmEKICB3dwpDVVJTT1I6IDAK",
+    "stderr_b64": ""
+  }
+}

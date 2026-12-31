@@ -1,0 +1,39 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-55-first-test-from-workers-13345",
+  "script": "Y02compmatch-55-first-test-from-workers-13345.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 55,
+    "status_line": 727,
+    "code_start_line": 723
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "First test from workers 13345",
+    "stdout": [
+      "line: {tst A.C}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{5:7}",
+      "NO:{A.B.C}",
+      "NO:{A.B.C.D}",
+      "NO:{A.C}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst A.C}{}\nCOMPADD:{}\nINSERT_POSITIONS:{5:7}\nNO:{A.B.C}\nNO:{A.B.C.D}\nNO:{A.C}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBBLkN9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOns1Ojd9Ck5POntBLkIuQ30KTk86e0EuQi5DLkR9Ck5POntBLkN9Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-20-ignore-backslashes-when-sorting-completion",
+  "script": "Y01completion-20-ignore-backslashes-when-sorting-completion.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 20,
+    "status_line": 215,
+    "code_start_line": 202
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "ignore backslashes when sorting completion matches",
+    "stdout": [
+      "line: {: sortnobslash/}{}",
+      "DESCRIPTION:{file}",
+      "FI:{\\!foo}",
+      "FI:{\\#foo}",
+      "FI:{Afoo}",
+      "FI:{\\\\foo}",
+      "FI:{bfoo}",
+      "FI:{\\|foo}",
+      "FI:{\\~foo}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {: sortnobslash/}{}\nDESCRIPTION:{file}\nFI:{\\!foo}\nFI:{\\#foo}\nFI:{Afoo}\nFI:{\\\\foo}\nFI:{bfoo}\nFI:{\\|foo}\nFI:{\\~foo}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZTogezogc29ydG5vYnNsYXNoL317fQpERVNDUklQVElPTjp7ZmlsZX0KRkk6e1whZm9vfQpGSTp7XCNmb299CkZJOntBZm9vfQpGSTp7XFxmb299CkZJOntiZm9vfQpGSTp7XHxmb299CkZJOntcfmZvb30K",
+    "stderr_b64": ""
+  }
+}

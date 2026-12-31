@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-61-replace-characters-in-selections",
+  "script": "X02zlevi-61-replace-characters-in-selections.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 61,
+    "status_line": 356,
+    "code_start_line": 355
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "replace characters in selections",
+    "stdout": [
+      "BUFFER: aaaaa b cccc dddddddd eee",
+      "CURSOR: 24"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: aaaaa b cccc dddddddd eee\nCURSOR: 24\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBhYWFhYSBiIGNjY2MgZGRkZGRkZGQgZWVlCkNVUlNPUjogMjQK",
+    "stderr_b64": ""
+  }
+}

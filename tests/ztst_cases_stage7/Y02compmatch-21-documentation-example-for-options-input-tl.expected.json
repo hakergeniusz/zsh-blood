@@ -1,0 +1,59 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-21-documentation-example-for-options-input-tl",
+  "script": "Y02compmatch-21-documentation-example-for-options-input-tl.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 21,
+    "status_line": 271,
+    "code_start_line": 269
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example for options, input \"___\\tlist_\\tbeep__\\t\"",
+    "stdout": [
+      "line: {tst ___}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{7}",
+      "NO:{___kshoptionprint}",
+      "NO:{___listambiguous}",
+      "NO:{___listbeep}",
+      "NO:{___listpacked}",
+      "NO:{___listrowsfirst}",
+      "NO:{___listtypes}",
+      "NO:{___shglob}",
+      "NO:{___shinstdin}",
+      "NO:{___shnullcmd}",
+      "NO:{___shoptionletters}",
+      "NO:{___shortloops}",
+      "NO:{___shwordsplit}",
+      "line: {tst ___list_}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{12}",
+      "NO:{___list_ambiguous}",
+      "NO:{___list_beep}",
+      "NO:{___list_packed}",
+      "NO:{___list_rowsfirst}",
+      "NO:{___list_types}",
+      "line: {tst ___list_beep__ }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{18}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst ___}{}\nCOMPADD:{}\nINSERT_POSITIONS:{7}\nNO:{___kshoptionprint}\nNO:{___listambiguous}\nNO:{___listbeep}\nNO:{___listpacked}\nNO:{___listrowsfirst}\nNO:{___listtypes}\nNO:{___shglob}\nNO:{___shinstdin}\nNO:{___shnullcmd}\nNO:{___shoptionletters}\nNO:{___shortloops}\nNO:{___shwordsplit}\nline: {tst ___list_}{}\nCOMPADD:{}\nINSERT_POSITIONS:{12}\nNO:{___list_ambiguous}\nNO:{___list_beep}\nNO:{___list_packed}\nNO:{___list_rowsfirst}\nNO:{___list_types}\nline: {tst ___list_beep__ }{}\nCOMPADD:{}\nINSERT_POSITIONS:{18}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBfX199e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOns3fQpOTzp7X19fa3Nob3B0aW9ucHJpbnR9Ck5POntfX19saXN0YW1iaWd1b3VzfQpOTzp7X19fbGlzdGJlZXB9Ck5POntfX19saXN0cGFja2VkfQpOTzp7X19fbGlzdHJvd3NmaXJzdH0KTk86e19fX2xpc3R0eXBlc30KTk86e19fX3NoZ2xvYn0KTk86e19fX3NoaW5zdGRpbn0KTk86e19fX3NobnVsbGNtZH0KTk86e19fX3Nob3B0aW9ubGV0dGVyc30KTk86e19fX3Nob3J0bG9vcHN9Ck5POntfX19zaHdvcmRzcGxpdH0KbGluZToge3RzdCBfX19saXN0X317fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezEyfQpOTzp7X19fbGlzdF9hbWJpZ3VvdXN9Ck5POntfX19saXN0X2JlZXB9Ck5POntfX19saXN0X3BhY2tlZH0KTk86e19fX2xpc3Rfcm93c2ZpcnN0fQpOTzp7X19fbGlzdF90eXBlc30KbGluZToge3RzdCBfX19saXN0X2JlZXBfXyB9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnsxOH0K",
+    "stderr_b64": ""
+  }
+}

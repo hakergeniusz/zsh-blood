@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-17-documentation-example-for-options-input-no",
+  "script": "Y02compmatch-17-documentation-example-for-options-input-no.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 17,
+    "status_line": 166,
+    "code_start_line": 164
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example for options, input \"NOList\"",
+    "stdout": [
+      "line: {tst NOList}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{10}",
+      "NO:{NOListambiguous}",
+      "NO:{NOListbeep}",
+      "NO:{NOListpacked}",
+      "NO:{NOListrowsfirst}",
+      "NO:{NOListtypes}",
+      "line: {tst NOListBeep }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{14}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst NOList}{}\nCOMPADD:{}\nINSERT_POSITIONS:{10}\nNO:{NOListambiguous}\nNO:{NOListbeep}\nNO:{NOListpacked}\nNO:{NOListrowsfirst}\nNO:{NOListtypes}\nline: {tst NOListBeep }{}\nCOMPADD:{}\nINSERT_POSITIONS:{14}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBOT0xpc3R9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnsxMH0KTk86e05PTGlzdGFtYmlndW91c30KTk86e05PTGlzdGJlZXB9Ck5POntOT0xpc3RwYWNrZWR9Ck5POntOT0xpc3Ryb3dzZmlyc3R9Ck5POntOT0xpc3R0eXBlc30KbGluZToge3RzdCBOT0xpc3RCZWVwIH17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezE0fQo=",
+    "stderr_b64": ""
+  }
+}

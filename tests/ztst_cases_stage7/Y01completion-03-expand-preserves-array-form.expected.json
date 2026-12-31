@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-03-expand-preserves-array-form",
+  "script": "Y01completion-03-expand-preserves-array-form.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 3,
+    "status_line": 59,
+    "code_start_line": 56
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "_expand preserves array form",
+    "stdout": [
+      "DESCRIPTION:{expansions}",
+      "NO:{dir1}",
+      "NO:{dir2}",
+      "NO:{file1}",
+      "NO:{file2}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "DESCRIPTION:{expansions}\nNO:{dir1}\nNO:{dir2}\nNO:{file1}\nNO:{file2}\n",
+    "stderr": "",
+    "stdout_b64": "REVTQ1JJUFRJT046e2V4cGFuc2lvbnN9Ck5POntkaXIxfQpOTzp7ZGlyMn0KTk86e2ZpbGUxfQpOTzp7ZmlsZTJ9Cg==",
+    "stderr_b64": ""
+  }
+}

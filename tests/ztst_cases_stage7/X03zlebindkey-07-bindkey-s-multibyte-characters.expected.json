@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X03zlebindkey-07-bindkey-s-multibyte-characters",
+  "script": "X03zlebindkey-07-bindkey-s-multibyte-characters.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X03zlebindkey.ztst",
+    "block": 7,
+    "status_line": 110,
+    "code_start_line": 97
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "bindkey -s multibyte characters",
+    "stdout": [
+      "BUFFER: bar",
+      "CURSOR: 3",
+      "BUFFER: ホ",
+      "CURSOR: 1",
+      "BUFFER: ホ",
+      "CURSOR: 1",
+      "BUFFER: ホ",
+      "CURSOR: 1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: bar\nCURSOR: 3\nBUFFER: ホ\nCURSOR: 1\nBUFFER: ホ\nCURSOR: 1\nBUFFER: ホ\nCURSOR: 1\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBiYXIKQ1VSU09SOiAzCkJVRkZFUjog44ObCkNVUlNPUjogMQpCVUZGRVI6IOODmwpDVVJTT1I6IDEKQlVGRkVSOiDjg5sKQ1VSU09SOiAxCg==",
+    "stderr_b64": ""
+  }
+}

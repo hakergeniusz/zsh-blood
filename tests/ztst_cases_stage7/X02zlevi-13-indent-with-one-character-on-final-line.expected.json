@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-13-indent-with-one-character-on-final-line",
+  "script": "X02zlevi-13-indent-with-one-character-on-final-line.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 13,
+    "status_line": 86,
+    "code_start_line": 85
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "indent with one character on final line",
+    "stdout": [
+      "BUFFER: \tone",
+      "\tx",
+      "CURSOR: 1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: \tone\n\tx\nCURSOR: 1\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiAJb25lCgl4CkNVUlNPUjogMQo=",
+    "stderr_b64": ""
+  }
+}

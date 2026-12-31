@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-23-sort-in-match-rather-than-display-name-ord",
+  "script": "Y01completion-23-sort-in-match-rather-than-display-name-ord.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 23,
+    "status_line": 249,
+    "code_start_line": 247
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "sort in match rather than display name order",
+    "stdout": [
+      "line: {tst }{}",
+      "NO:{c}",
+      "NO:{b}",
+      "NO:{a}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{}\nNO:{c}\nNO:{b}\nNO:{a}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9e30KTk86e2N9Ck5POntifQpOTzp7YX0K",
+    "stderr_b64": ""
+  }
+}

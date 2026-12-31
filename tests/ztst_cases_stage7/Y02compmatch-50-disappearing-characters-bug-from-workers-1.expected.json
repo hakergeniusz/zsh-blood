@@ -1,0 +1,46 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-50-disappearing-characters-bug-from-workers-1",
+  "script": "Y02compmatch-50-disappearing-characters-bug-from-workers-1.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 50,
+    "status_line": 673,
+    "code_start_line": 669
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Disappearing characters bug from workers 11586: c00\\t -> c0[], c00\\t -> c0.abc[], c00.\\t -> c0.abc[]",
+    "stdout": [
+      "line: {tst c00}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{6}",
+      "NO:{c00.abc}",
+      "NO:{c01.abc.def.00.0}",
+      "line: {tst c00.}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{7:8}",
+      "NO:{c00.abc}",
+      "NO:{c01.abc.def.00.0}",
+      "line: {tst c00.abc }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{11}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst c00}{}\nCOMPADD:{}\nINSERT_POSITIONS:{6}\nNO:{c00.abc}\nNO:{c01.abc.def.00.0}\nline: {tst c00.}{}\nCOMPADD:{}\nINSERT_POSITIONS:{7:8}\nNO:{c00.abc}\nNO:{c01.abc.def.00.0}\nline: {tst c00.abc }{}\nCOMPADD:{}\nINSERT_POSITIONS:{11}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBjMDB9e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOns2fQpOTzp7YzAwLmFiY30KTk86e2MwMS5hYmMuZGVmLjAwLjB9CmxpbmU6IHt0c3QgYzAwLn17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezc6OH0KTk86e2MwMC5hYmN9Ck5POntjMDEuYWJjLmRlZi4wMC4wfQpsaW5lOiB7dHN0IGMwMC5hYmMgfXt9CkNPTVBBREQ6e30KSU5TRVJUX1BPU0lUSU9OUzp7MTF9Cg==",
+    "stderr_b64": ""
+  }
+}

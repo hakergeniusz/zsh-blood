@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-05-yank-and-paste-blank-line",
+  "script": "X02zlevi-05-yank-and-paste-blank-line.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 5,
+    "status_line": 35,
+    "code_start_line": 34
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "yank and paste blank line",
+    "stdout": [
+      "BUFFER: 1",
+      "2",
+      "3",
+      "CURSOR: 5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: 1\n2\n3\nCURSOR: 5\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiAxCjIKMwpDVVJTT1I6IDUK",
+    "stderr_b64": ""
+  }
+}

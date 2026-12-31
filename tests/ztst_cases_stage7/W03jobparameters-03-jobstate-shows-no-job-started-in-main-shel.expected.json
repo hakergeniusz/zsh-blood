@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "W03jobparameters-03-jobstate-shows-no-job-started-in-main-shel",
+  "script": "W03jobparameters-03-jobstate-shows-no-job-started-in-main-shel.sh",
+  "harness": "zpty",
+  "source": {
+    "file": "W03jobparameters.ztst",
+    "block": 3,
+    "status_line": 75,
+    "code_start_line": 70
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "$jobstate shows no job started in main shell but one started in subshell",
+    "stdout": [
+      "main",
+      "sub",
+      "running::*=running"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": true,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "main\nsub\nrunning::4192721=running\n",
+    "stderr": "",
+    "stdout_b64": "bWFpbgpzdWIKcnVubmluZzo6NDE5MjcyMT1ydW5uaW5nCg==",
+    "stderr_b64": ""
+  }
+}

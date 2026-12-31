@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-45-options-and-words-zsh-workers-12257",
+  "script": "Y03arguments-45-options-and-words-zsh-workers-12257.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 45,
+    "status_line": 352,
+    "code_start_line": 350
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "options and words (zsh-workers:12257)",
+    "stdout": [
+      "line: {tst ab}{}",
+      "DESCRIPTION:{words}",
+      "NO:{abyyy}",
+      "NO:{abzzz}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst ab}{}\nDESCRIPTION:{words}\nNO:{abyyy}\nNO:{abzzz}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBhYn17fQpERVNDUklQVElPTjp7d29yZHN9Ck5POnthYnl5eX0KTk86e2Fienp6fQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-66-rest-argument-rule-in-two-sets",
+  "script": "Y03arguments-66-rest-argument-rule-in-two-sets.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 66,
+    "status_line": 489,
+    "code_start_line": 487
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "rest argument rule in two sets",
+    "stdout": [
+      "line: {tst }{}",
+      "DESCRIPTION:{letter}",
+      "NO:{a}",
+      "NO:{b}",
+      "DESCRIPTION:{number}",
+      "NO:{1}",
+      "NO:{2}",
+      "line: {tst  a -}{}",
+      "DESCRIPTION:{option}",
+      "NO:{-e}",
+      "NO:{-o}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst }{}\nDESCRIPTION:{letter}\nNO:{a}\nNO:{b}\nDESCRIPTION:{number}\nNO:{1}\nNO:{2}\nline: {tst  a -}{}\nDESCRIPTION:{option}\nNO:{-e}\nNO:{-o}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCB9e30KREVTQ1JJUFRJT046e2xldHRlcn0KTk86e2F9Ck5POntifQpERVNDUklQVElPTjp7bnVtYmVyfQpOTzp7MX0KTk86ezJ9CmxpbmU6IHt0c3QgIGEgLX17fQpERVNDUklQVElPTjp7b3B0aW9ufQpOTzp7LWV9Ck5POnstb30K",
+    "stderr_b64": ""
+  }
+}

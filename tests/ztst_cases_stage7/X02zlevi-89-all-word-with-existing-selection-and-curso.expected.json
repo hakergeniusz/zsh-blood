@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-89-all-word-with-existing-selection-and-curso",
+  "script": "X02zlevi-89-all-word-with-existing-selection-and-curso.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 89,
+    "status_line": 562,
+    "code_start_line": 560
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "all word with existing selection and cursor before mark",
+    "stdout": [
+      "BUFFER: g---f   worde   ----dord",
+      "c  $",
+      "b---",
+      "aone",
+      "CURSOR: 0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: g---f   worde   ----dord\nc  $\nb---\naone\nCURSOR: 0\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiBnLS0tZiAgIHdvcmRlICAgLS0tLWRvcmQKYyAgJApiLS0tCmFvbmUKQ1VSU09SOiAwCg==",
+    "stderr_b64": ""
+  }
+}

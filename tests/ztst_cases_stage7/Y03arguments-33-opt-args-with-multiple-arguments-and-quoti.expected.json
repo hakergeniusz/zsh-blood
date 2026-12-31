@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-33-opt-args-with-multiple-arguments-and-quoti",
+  "script": "Y03arguments-33-opt-args-with-multiple-arguments-and-quoti.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 33,
+    "status_line": 254,
+    "code_start_line": 252
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "opt_args with multiple arguments and quoting of colons and backslashes, part #1: default behaviour",
+    "stdout": [
+      "line: {tst -a 1:x \\2 1\\:x:\\\\2 }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -a 1:x \\2 1\\:x:\\\\2 }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtYSAxOnggXDIgMVw6eDpcXDIgfXt9Cg==",
+    "stderr_b64": ""
+  }
+}

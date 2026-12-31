@@ -1,0 +1,52 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y02compmatch-18-documentation-example-for-options-input-no",
+  "script": "Y02compmatch-18-documentation-example-for-options-input-no.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y02compmatch.ztst",
+    "block": 18,
+    "status_line": 182,
+    "code_start_line": 180
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Documentation example for options, input \"NO_List\\t__\\tB\\t\"",
+    "stdout": [
+      "line: {tst NO_List}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{11}",
+      "NO:{NO_Listambiguous}",
+      "NO:{NO_Listbeep}",
+      "NO:{NO_Listpacked}",
+      "NO:{NO_Listrowsfirst}",
+      "NO:{NO_Listtypes}",
+      "line: {tst NO_List__}{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{13}",
+      "NO:{NO_List__ambiguous}",
+      "NO:{NO_List__beep}",
+      "NO:{NO_List__packed}",
+      "NO:{NO_List__rowsfirst}",
+      "NO:{NO_List__types}",
+      "line: {tst NO_List__Beep }{}",
+      "COMPADD:{}",
+      "INSERT_POSITIONS:{17}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst NO_List}{}\nCOMPADD:{}\nINSERT_POSITIONS:{11}\nNO:{NO_Listambiguous}\nNO:{NO_Listbeep}\nNO:{NO_Listpacked}\nNO:{NO_Listrowsfirst}\nNO:{NO_Listtypes}\nline: {tst NO_List__}{}\nCOMPADD:{}\nINSERT_POSITIONS:{13}\nNO:{NO_List__ambiguous}\nNO:{NO_List__beep}\nNO:{NO_List__packed}\nNO:{NO_List__rowsfirst}\nNO:{NO_List__types}\nline: {tst NO_List__Beep }{}\nCOMPADD:{}\nINSERT_POSITIONS:{17}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCBOT19MaXN0fXt9CkNPTVBBREQ6e30KSU5TRVJUX1BPU0lUSU9OUzp7MTF9Ck5POntOT19MaXN0YW1iaWd1b3VzfQpOTzp7Tk9fTGlzdGJlZXB9Ck5POntOT19MaXN0cGFja2VkfQpOTzp7Tk9fTGlzdHJvd3NmaXJzdH0KTk86e05PX0xpc3R0eXBlc30KbGluZToge3RzdCBOT19MaXN0X199e30KQ09NUEFERDp7fQpJTlNFUlRfUE9TSVRJT05TOnsxM30KTk86e05PX0xpc3RfX2FtYmlndW91c30KTk86e05PX0xpc3RfX2JlZXB9Ck5POntOT19MaXN0X19wYWNrZWR9Ck5POntOT19MaXN0X19yb3dzZmlyc3R9Ck5POntOT19MaXN0X190eXBlc30KbGluZToge3RzdCBOT19MaXN0X19CZWVwIH17fQpDT01QQUREOnt9CklOU0VSVF9QT1NJVElPTlM6ezE3fQo=",
+    "stderr_b64": ""
+  }
+}

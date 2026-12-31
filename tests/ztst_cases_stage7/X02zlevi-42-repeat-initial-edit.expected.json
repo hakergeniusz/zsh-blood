@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-42-repeat-initial-edit",
+  "script": "X02zlevi-42-repeat-initial-edit.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 42,
+    "status_line": 250,
+    "code_start_line": 249
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "repeat initial edit",
+    "stdout": [
+      "BUFFER: text",
+      "text",
+      "CURSOR: 8"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: text\ntext\nCURSOR: 8\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiB0ZXh0CnRleHQKQ1VSU09SOiA4Cg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-87-delete-all-word-on-other-characters",
+  "script": "X02zlevi-87-delete-all-word-on-other-characters.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 87,
+    "status_line": 551,
+    "code_start_line": 550
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "delete all word on other characters",
+    "stdout": [
+      "BUFFER:     wordword",
+      "CURSOR: 4"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER:     wordword\nCURSOR: 4\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiAgICAgd29yZHdvcmQKQ1VSU09SOiA0Cg==",
+    "stderr_b64": ""
+  }
+}

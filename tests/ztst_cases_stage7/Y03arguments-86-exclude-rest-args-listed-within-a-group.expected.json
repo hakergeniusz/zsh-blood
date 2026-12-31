@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-86-exclude-rest-args-listed-within-a-group",
+  "script": "Y03arguments-86-exclude-rest-args-listed-within-a-group.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 86,
+    "status_line": 676,
+    "code_start_line": 674
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "exclude rest args listed within a group",
+    "stdout": [
+      "line: {tst -a -b }{}",
+      "line: {tst -b x y -a }{}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -a -b }{}\nline: {tst -b x y -a }{}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtYSAtYiB9e30KbGluZToge3RzdCAtYiB4IHkgLWEgfXt9Cg==",
+    "stderr_b64": ""
+  }
+}

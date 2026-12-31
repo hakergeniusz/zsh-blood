@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y03arguments-97-with-w-options-mixed-with-arguments",
+  "script": "Y03arguments-97-with-w-options-mixed-with-arguments.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y03arguments.ztst",
+    "block": 97,
+    "status_line": 793,
+    "code_start_line": 791
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "with -W options mixed with arguments",
+    "stdout": [
+      "line: {tst -a}{}",
+      "DESCRIPTION:{arg}",
+      "DESCRIPTION:{option}",
+      "NO:{-b}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "line: {tst -a}{}\nDESCRIPTION:{arg}\nDESCRIPTION:{option}\nNO:{-b}\n",
+    "stderr": "",
+    "stdout_b64": "bGluZToge3RzdCAtYX17fQpERVNDUklQVElPTjp7YXJnfQpERVNDUklQVElPTjp7b3B0aW9ufQpOTzp7LWJ9Cg==",
+    "stderr_b64": ""
+  }
+}

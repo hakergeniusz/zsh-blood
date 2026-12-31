@@ -1,0 +1,60 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "Y01completion-30-menu-select-long-list-starts-menu-selectio",
+  "script": "Y01completion-30-menu-select-long-list-starts-menu-selectio.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "Y01completion.ztst",
+    "block": 30,
+    "status_line": 323,
+    "code_start_line": 316
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "menu select=long-list starts menu selection for list widgets",
+    "stdout": [
+      "NO:{<INSERT>menu</INSERT>}",
+      "NO:{a}",
+      "NO:{b}",
+      "NO:{c}",
+      "NO:{d}",
+      "NO:{e}",
+      "NO:{f}",
+      "NO:{g}",
+      "NO:{h}",
+      "NO:{i}",
+      "NO:{j}",
+      "NO:{k}",
+      "NO:{l}",
+      "NO:{m}",
+      "NO:{n}",
+      "NO:{o}",
+      "NO:{p}",
+      "NO:{q}",
+      "NO:{r}",
+      "NO:{s}",
+      "NO:{t}",
+      "NO:{u}",
+      "NO:{v}",
+      "NO:{w}",
+      "NO:{x}",
+      "NO:{y}",
+      "NO:{z}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "NO:{<INSERT>menu</INSERT>}\nNO:{a}\nNO:{b}\nNO:{c}\nNO:{d}\nNO:{e}\nNO:{f}\nNO:{g}\nNO:{h}\nNO:{i}\nNO:{j}\nNO:{k}\nNO:{l}\nNO:{m}\nNO:{n}\nNO:{o}\nNO:{p}\nNO:{q}\nNO:{r}\nNO:{s}\nNO:{t}\nNO:{u}\nNO:{v}\nNO:{w}\nNO:{x}\nNO:{y}\nNO:{z}\n",
+    "stderr": "",
+    "stdout_b64": "Tk86ezxJTlNFUlQ+bWVudTwvSU5TRVJUPn0KTk86e2F9Ck5POntifQpOTzp7Y30KTk86e2R9Ck5POntlfQpOTzp7Zn0KTk86e2d9Ck5POntofQpOTzp7aX0KTk86e2p9Ck5POntrfQpOTzp7bH0KTk86e219Ck5POntufQpOTzp7b30KTk86e3B9Ck5POntxfQpOTzp7cn0KTk86e3N9Ck5POnt0fQpOTzp7dX0KTk86e3Z9Ck5POnt3fQpOTzp7eH0KTk86e3l9Ck5POnt6fQo=",
+    "stderr_b64": ""
+  }
+}

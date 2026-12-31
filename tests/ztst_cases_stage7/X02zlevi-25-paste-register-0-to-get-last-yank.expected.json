@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "X02zlevi-25-paste-register-0-to-get-last-yank",
+  "script": "X02zlevi-25-paste-register-0-to-get-last-yank.sh",
+  "harness": "zpty+comptest",
+  "source": {
+    "file": "X02zlevi.ztst",
+    "block": 25,
+    "status_line": 154,
+    "code_start_line": 153
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "paste register 0 to get last yank",
+    "stdout": [
+      "BUFFER: yankee",
+      "yankee",
+      "CURSOR: 7"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "BUFFER: yankee\nyankee\nCURSOR: 7\n",
+    "stderr": "",
+    "stdout_b64": "QlVGRkVSOiB5YW5rZWUKeWFua2VlCkNVUlNPUjogNwo=",
+    "stderr_b64": ""
+  }
+}
