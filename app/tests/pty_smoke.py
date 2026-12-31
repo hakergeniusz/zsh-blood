@@ -74,13 +74,19 @@ class PtySession:
     def clear(self):
         self.buf = b""
 
+    def consume_until(self, needle):
+        """Drop buffered data through the first occurrence of *needle*."""
+        idx = self.buf.find(needle)
+        if idx >= 0:
+            self.buf = self.buf[idx + len(needle):]
+
     def command(self, data, expect, prompt=PROMPT_0):
         """Send input, wait for command marker, then wait for the next prompt."""
         self.clear()
         self.send(data)
         self.read_until(expect)
         if prompt is not None:
-            self.clear()
+            self.consume_until(expect)
             self.read_until(prompt)
 
     def termios_now(self):
@@ -157,7 +163,7 @@ def pty_gate(binary):
             s.read_until(b"echo hi")
             s.send(b"\r")
             s.read_until(b"hi\r\n")
-            s.clear()
+            s.consume_until(b"hi\r\n")
             s.read_until(PROMPT_0)
             print("PASS arrow-up history recall")
 
@@ -167,7 +173,7 @@ def pty_gate(binary):
             s.read_until(b"cat hello.txt ")
             s.send(b"\r")
             s.read_until(b"CONTENT\r\n")
-            s.clear()
+            s.consume_until(b"CONTENT\r\n")
             s.read_until(PROMPT_0)
             # Tab completes a unique directory with a trailing slash only.
             s.clear()
@@ -175,7 +181,7 @@ def pty_gate(binary):
             s.read_until(b"echo subdir/")
             s.send(b"\x03")
             s.read_until(b"^C\r\n")
-            s.clear()
+            s.consume_until(b"^C\r\n")
             s.read_until(PROMPT_130)
             print("PASS Tab filename/directory completion")
 
@@ -190,7 +196,7 @@ def pty_gate(binary):
             s.read_until(b"> ")
             s.send(b"\x03")
             s.read_until(b"^C\r\n")
-            s.clear()
+            s.consume_until(b"^C\r\n")
             s.read_until(PROMPT_130)
             s.command(b"echo after\r", b"after\r\n")
             print("PASS Ctrl-C resets continuation")
