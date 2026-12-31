@@ -21,11 +21,68 @@ pub fn is_builtin(name: str) -> bool {
         name == "jobs" || name == "fg" || name == "bg" || name == "disown" ||
         name == "hash" || name == "pushd" || name == "popd" || name == "dirs" ||
         name == "times" || name == "disable" || name == "enable" ||
-        name == "zcompile"
+        name == "zcompile" || name == "zmodload" || name == "strftime" ||
+        name == "zparseopts" || name == "zformat" || name == "zstyle" ||
+        name == "zregexparse" || name == "zstat" || name == "stat" ||
+        name == "syserror" || name == "sysread" || name == "syswrite" ||
+        name == "sysopen" || name == "sysseek" || name == "zsystem"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if name == ":" || name == "true" || name == "times" { return er(0) }
+    if name == "zmodload" {
+        let zr = zshb_builtin_zmodload(mut env, args, mut out, mut err)
+        return zr
+    }
+    if name == "strftime" {
+        if !core.feature_enabled(env, "zsh/datetime".clone(), "b:strftime".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return mod_builtin_strftime(mut env, args, mut out, mut err)
+    }
+    if name == "zparseopts" {
+        if !core.feature_enabled(env, "zsh/zutil".clone(), "b:zparseopts".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zparseopts(mut env, args, mut err)
+    }
+    if name == "zformat" {
+        if !core.feature_enabled(env, "zsh/zutil".clone(), "b:zformat".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zformat(mut env, args, mut out, mut err)
+    }
+    if name == "zstyle" {
+        if !core.feature_enabled(env, "zsh/zutil".clone(), "b:zstyle".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zstyle(mut env, args, mut out, mut err)
+    }
+    if name == "zstat" || name == "stat" {
+        let feat = if name == "zstat" { "b:zstat".clone() } else { "b:stat".clone() }
+        if !core.feature_enabled(env, "zsh/stat".clone(), feat) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return mod_builtin_zstat(mut env, args, mut out, mut err)
+    }
+    if name == "syserror" {
+        if !core.feature_enabled(env, "zsh/system".clone(), "b:syserror".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return mod_builtin_syserror(mut env, args, mut err)
+    }
+    if name == "syswrite" {
+        if !core.feature_enabled(env, "zsh/system".clone(), "b:syswrite".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return mod_builtin_syswrite(mut env, args, mut out, mut err)
+    }
+    if name == "sysread" {
+        if !core.feature_enabled(env, "zsh/system".clone(), "b:sysread".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return mod_builtin_sysread(mut env, args, stage_in, mut out, mut err)
+    }
     if name == "disable" || name == "enable" {
         let enabling = name == "enable"
         let reserved_mode = false

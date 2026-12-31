@@ -1359,6 +1359,8 @@ pub fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Proc
     }
     let val = "${n + 1}"
     env.vars.insert("SHLVL".clone(), core.Variable.Scalar { value: val, exported: true, readonly: false })
+    zshb_modules_bootstrap(mut env)
+    zshb_epoch_base_init(mut env)
     env.status = 0
 }
 
@@ -2282,6 +2284,7 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
     let job_text = zshb_job_text(clone_command(uw))
     let pwd0 = env_get_scalar(env, "PWD")
     let job_dir = if pwd0.len() > 0 { pwd0 } else { env.cwd.clone() }
+    let cmd_text = zshb_debug_render(clone_command(uw.clone()))
     // Determine whether this is a simple external command.
     let is_external = false
     let mut_name = ""
@@ -2331,6 +2334,7 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
             zshb_set_last_bg(mut env, bpid)
             env.vars.insert("pipestatus".clone(), core.Variable.Array { values: ["0".clone()], exported: false, readonly: false })
             env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
+            env_set_scalar(mut env, "__zshb_jobtext_${bpid}".clone(), cmd_text.clone(), false)
             return er(0)
         }
     }
@@ -2344,6 +2348,9 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
     zshb_set_last_bg(mut env, child_pid)
     env.vars.insert("pipestatus".clone(), core.Variable.Array { values: ["0".clone()], exported: false, readonly: false })
     env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
+    if child_pid != 0 {
+        env_set_scalar(mut env, "__zshb_jobtext_${child_pid}".clone(), cmd_text.clone(), false)
+    }
     er(0)
 }
 
@@ -2399,6 +2406,7 @@ pub fn run_script_state(mut env: core.Env, script: core.Script) -> ExecResult ne
 }
 
 fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    zshb_modules_refresh(mut env)
     if env.option_enabled("NO_EXEC") && !env.option_enabled("INTERACTIVE") {
         match cmd.clone() {
             .Simple(sc) => {
@@ -2802,7 +2810,14 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 zshb_trace_emit_text(mut env, atxt)
             }
             let saved_pos = env.positional.clone()
+            let anon_argv: Vec<str> = Vec.new<str>()
+            for av in vals.clone() { anon_argv.push(av.clone()) }
             env.positional = vals
+            let had_argv = env.vars.contains("argv".clone())
+            let saved_argv = env.vars.lookup("argv".clone())
+            env.vars.insert("argv".clone(), core.Variable.Array {
+                values: anon_argv, exported: false, readonly: false,
+            })
             let anon_snap = zshb_ctx_snapshot(env)
             let anon_call_line = zshb_get_i64(env, "__zshb_cur_line".clone())
             let anon_src = zshb_scalar(env, "__zshb_ctx_src".clone())
@@ -2867,6 +2882,14 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             env_set_scalar(mut env, "__zshb_trace_mode".clone(), saved_anon_mode, false)
             zshb_ctx_restore(mut env, anon_snap)
             env.positional = saved_pos
+            if had_argv {
+                match saved_argv {
+                    .Some(v) => { env.vars.insert("argv".clone(), clone_var(v)) }
+                    .None => { let _ = env.vars.remove("argv".clone()) }
+                }
+            } else {
+                let _ = env.vars.remove("argv".clone())
+            }
             env.vars.insert("__zshb_anon_eval_depth".clone(), core.Variable.Scalar {
                 value: "${adepth}", exported: false, readonly: false,
             })
@@ -7493,6 +7516,7 @@ fn zshb_has_nonascii(s: str) -> bool {
 
 fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     zshb_set_cur_line(mut env, sc.line)
+    zshb_modules_refresh(mut env)
     if env.option_enabled("POSIX_IDENTIFIERS") && sc.args.len() == 0 {
         for a in sc.assigns.clone() {
             if zshb_has_nonascii(a.0.clone()) {
@@ -12852,6 +12876,21 @@ fn zshb_call_function(mut env: core.Env, name: str, args: Vec<str>, extra_redirs
 
     let fn_snap = zshb_ctx_snapshot(env)
     let fn_call_line = zshb_compute_lineno(env)
+    // Maintain funcstack/functrace/funcfiletrace backing arrays.
+    let caller_name = zshb_scalar(env, "__zshb_ctx_name".clone())
+    let caller_src = zshb_scalar(env, "__zshb_ctx_src".clone())
+    let saved_fstack_arr = mod_array_from_env(env, "__zshb_fstack".clone())
+    let saved_ftrace_arr = mod_array_from_env(env, "__zshb_ftrace".clone())
+    let saved_fftrace_arr = mod_array_from_env(env, "__zshb_fftrace".clone())
+    let new_fstack = saved_fstack_arr.clone()
+    new_fstack.push(name.clone())
+    let new_ftrace = saved_ftrace_arr.clone()
+    new_ftrace.push("${caller_name}:${fn_call_line}")
+    let new_fftrace = saved_fftrace_arr.clone()
+    new_fftrace.push("${caller_src}:${fn_call_line}")
+    env.vars.insert("__zshb_fstack".clone(), core.Variable.Array { values: new_fstack, exported: false, readonly: false })
+    env.vars.insert("__zshb_ftrace".clone(), core.Variable.Array { values: new_ftrace, exported: false, readonly: false })
+    env.vars.insert("__zshb_fftrace".clone(), core.Variable.Array { values: new_fftrace, exported: false, readonly: false })
     let fn_src_meta = zmeta_get(env, "__zshb_fn_srcname", name.clone())
     let fn_src = if fn_src_meta.len() > 0 { fn_src_meta } else { zshb_scalar(env, "__zshb_ctx_src".clone()) }
     let fn_defline_s = zmeta_get(env, "__zshb_fn_defline", name.clone())
@@ -12942,6 +12981,9 @@ fn zshb_call_function(mut env: core.Env, name: str, args: Vec<str>, extra_redirs
         zshb_go_scope_exit(mut env, frame)
     }
     zshb_ctx_restore(mut env, fn_snap)
+    env.vars.insert("__zshb_fstack".clone(), core.Variable.Array { values: saved_fstack_arr, exported: false, readonly: false })
+    env.vars.insert("__zshb_ftrace".clone(), core.Variable.Array { values: saved_ftrace_arr, exported: false, readonly: false })
+    env.vars.insert("__zshb_fftrace".clone(), core.Variable.Array { values: saved_fftrace_arr, exported: false, readonly: false })
     if had_frame {
         env.vars.insert("__zshb_cur_frame".clone(), core.Variable.Scalar { value: prev_frame, exported: false, readonly: false })
     } else {

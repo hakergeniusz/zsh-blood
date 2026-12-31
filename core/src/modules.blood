@@ -1,0 +1,285 @@
+/// Built-in loadable module registry and feature state.
+///
+/// zsh-blood implements a subset of zsh's loadable modules in-process. The
+/// authoritative state lives in reserved variables in `Env.vars` so that
+/// subshells and function scopes inherit it through `clone_env`, just like all
+/// the other executor tables. Both `exec` and `expand` read this state through
+/// these pure helpers.
+namespace core
+
+pub const MOD_KEY_LOADED: str = "__zshb_modules"
+pub const MOD_KEY_ALIASES: str = "__zshb_modaliases"
+pub const MOD_KEY_AUTOLOAD: str = "__zshb_modautoload"
+
+/// All module names this build knows how to provide, in sorted order.
+pub fn known_modules() -> Vec<str> {
+    [
+        "zsh/datetime",
+        "zsh/main",
+        "zsh/mathfunc",
+        "zsh/parameter",
+        "zsh/stat",
+        "zsh/system",
+        "zsh/zutil",
+    ]
+}
+
+pub fn module_known(name: str) -> bool {
+    for m in known_modules() {
+        if m == name { return true }
+    }
+    false
+}
+
+/// Strip the platform shared-object suffix accepted on `zmodload` input.
+pub fn module_strip_suffix(raw: str) -> str {
+    if raw.ends_with(".so") {
+        return raw[0..raw.len() - 3].clone()
+    }
+    if raw.ends_with(".sl") {
+        return raw[0..raw.len() - 3].clone()
+    }
+    raw.clone()
+}
+
+fn feat_mathfunc() -> Vec<str> {
+    [
+        "abs", "acos", "acosh", "asin", "asinh", "atan", "atanh", "cbrt",
+        "ceil", "copysign", "cos", "cosh", "erf", "erfc", "exp", "expm1",
+        "fabs", "float", "floor", "fmod", "gamma", "hypot", "ilogb", "int",
+        "j0", "j1", "jn", "ldexp", "lgamma", "log", "log10", "log1p", "log2",
+        "logb", "nextafter", "rand48", "rint", "scalb", "signgam", "sin",
+        "sinh", "sqrt", "tan", "tanh", "y0", "y1", "yn",
+    ]
+}
+
+fn feat_parameter() -> Vec<str> {
+    [
+        "aliases", "builtins", "commands", "dirstack", "dis_aliases",
+        "dis_builtins", "dis_functions", "dis_functions_source",
+        "dis_galiases", "dis_patchars", "dis_reswords", "dis_saliases",
+        "funcfiletrace", "funcsourcetrace", "funcstack", "functions",
+        "functions_source", "functrace", "galiases", "history",
+        "historywords", "jobdirs", "jobstates", "jobtexts", "modules",
+        "nameddirs", "options", "parameters", "patchars", "reswords",
+        "saliases", "userdirs", "usergroups",
+    ]
+}
+
+/// Features exposed by `module` in zsh's listing order (`zmodload -lF`).
+pub fn module_features(module: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    if module == "zsh/mathfunc" {
+        for n in feat_mathfunc() { out.push("f:${n}") }
+        return out
+    }
+    if module == "zsh/parameter" {
+        for n in feat_parameter() { out.push("p:${n}") }
+        return out
+    }
+    if module == "zsh/datetime" {
+        out.push("b:strftime")
+        out.push("p:EPOCHSECONDS")
+        out.push("p:EPOCHREALTIME")
+        out.push("p:epochtime")
+        return out
+    }
+    if module == "zsh/zutil" {
+        out.push("b:zformat")
+        out.push("b:zparseopts")
+        out.push("b:zregexparse")
+        out.push("b:zstyle")
+        return out
+    }
+    if module == "zsh/stat" {
+        out.push("b:stat")
+        out.push("b:zstat")
+        return out
+    }
+    if module == "zsh/system" {
+        out.push("b:syserror")
+        out.push("b:sysread")
+        out.push("b:syswrite")
+        out.push("b:sysopen")
+        out.push("b:sysseek")
+        out.push("b:zsystem")
+        out.push("f:systell")
+        out.push("p:errnos")
+        out.push("p:sysparams")
+        return out
+    }
+    out
+}
+
+pub fn feature_known(module: str, feature: str) -> bool {
+    for f in module_features(module) {
+        if f == feature { return true }
+    }
+    false
+}
+
+pub fn read_loaded_modules(env: Env) -> Vec<str> {
+    match env.vars.lookup(MOD_KEY_LOADED.clone()) {
+        .Some(v) => match v {
+            .Array { values, .. } => values.clone(),
+            _ => Vec.new<str>(),
+        },
+        .None => Vec.new<str>(),
+    }
+}
+
+pub fn write_loaded_modules(mut env: Env, mods: Vec<str>) {
+    env.vars.insert(
+        MOD_KEY_LOADED.clone(),
+        Variable.Array { values: mods.clone(), exported: false, readonly: false },
+    )
+}
+
+fn vec_has(values: Vec<str>, needle: str) -> bool {
+    for v in values {
+        if v == needle { return true }
+    }
+    false
+}
+
+pub fn module_is_loaded(env: Env, module: str) -> bool {
+    if module == "zsh/main" { return true }
+    vec_has(read_loaded_modules(env), module.clone())
+}
+
+pub fn add_loaded_module(mut env: Env, module: str) {
+    let mods = read_loaded_modules(env)
+    if module != "zsh/main" && !vec_has(mods.clone(), module.clone()) {
+        mods.push(module.clone())
+    }
+    write_loaded_modules(mut env, mods)
+}
+
+pub fn remove_loaded_module(mut env: Env, module: str) {
+    if module == "zsh/main" { return }
+    let mods = read_loaded_modules(env)
+    let kept: Vec<str> = Vec.new<str>()
+    for m in mods {
+        if m != module { kept.push(m.clone()) }
+    }
+    write_loaded_modules(mut env, kept)
+}
+
+fn feature_states_key(module: str) -> str {
+    "__zshb_modfeat_${module}"
+}
+
+pub fn read_feature_states(env: Env, module: str) -> Map<str, str> {
+    match env.vars.lookup(feature_states_key(module.clone())) {
+        .Some(v) => match v {
+            .Assoc { entries, .. } => entries.clone(),
+            _ => Map.new<str, str>(),
+        },
+        .None => Map.new<str, str>(),
+    }
+}
+
+pub fn write_feature_states(mut env: Env, module: str, states: Map<str, str>) {
+    env.vars.insert(
+        feature_states_key(module.clone()),
+        Variable.Assoc { entries: states.clone(), exported: false, readonly: false },
+    )
+}
+
+/// Initialise a module's feature table. `all_on` is true for plain
+/// `zmodload module`, false for `zmodload -F module`.
+pub fn init_feature_states(mut env: Env, module: str, all_on: bool) {
+    let states = Map.new<str, str>()
+    let val = if all_on { "1" } else { "0" }
+    for f in module_features(module.clone()) {
+        states.insert(f.clone(), val.clone())
+    }
+    write_feature_states(mut env, module.clone(), states)
+}
+
+pub fn clear_feature_states(mut env: Env, module: str) {
+    let _ = env.vars.remove(feature_states_key(module.clone()))
+}
+
+/// Set one feature state. Returns false when the feature is unknown.
+pub fn set_feature_state(mut env: Env, module: str, feature: str, on: bool) -> bool {
+    if !feature_known(module.clone(), feature.clone()) { return false }
+    let states = read_feature_states(env, module.clone())
+    let val = if on { "1" } else { "0" }
+    states.insert(feature.clone(), val.clone())
+    write_feature_states(mut env, module.clone(), states)
+    true
+}
+
+/// True when the module is loaded and the feature is enabled.
+pub fn feature_enabled(env: Env, module: str, feature: str) -> bool {
+    if !module_is_loaded(env, module.clone()) { return false }
+    let states = read_feature_states(env, module.clone())
+    match states.lookup(feature) {
+        .Some(v) => v == "1",
+        .None => false,
+    }
+}
+
+pub fn feature_state(env: Env, module: str, feature: str) -> bool {
+    feature_enabled(env, module, feature)
+}
+
+// ---------------------------------------------------------------------------
+// Module aliases (`zmodload -A alias=module`, `-R alias`)
+// ---------------------------------------------------------------------------
+
+pub fn read_module_aliases(env: Env) -> Map<str, str> {
+    match env.vars.lookup(MOD_KEY_ALIASES.clone()) {
+        .Some(v) => match v {
+            .Assoc { entries, .. } => entries.clone(),
+            _ => Map.new<str, str>(),
+        },
+        .None => Map.new<str, str>(),
+    }
+}
+
+pub fn write_module_aliases(mut env: Env, entries: Map<str, str>) {
+    env.vars.insert(
+        MOD_KEY_ALIASES.clone(),
+        Variable.Assoc { entries: entries.clone(), exported: false, readonly: false },
+    )
+}
+
+/// Resolve an alias or `.so`-suffixed name to a module name.
+pub fn resolve_module_name(env: Env, raw: str) -> str {
+    let aliases = read_module_aliases(env)
+    match aliases.lookup(raw.clone()) {
+        .Some(v) => return v,
+        .None => {}
+    }
+    let stripped = module_strip_suffix(raw.clone())
+    if stripped != raw {
+        match aliases.lookup(stripped.clone()) {
+            .Some(v) => return v,
+            .None => {}
+        }
+    }
+    stripped
+}
+
+// ---------------------------------------------------------------------------
+// Feature autoload requests (`zmodload -Fa module feature...`)
+// ---------------------------------------------------------------------------
+
+pub fn read_feature_autoloads(env: Env) -> Vec<str> {
+    match env.vars.lookup(MOD_KEY_AUTOLOAD.clone()) {
+        .Some(v) => match v {
+            .Array { values, .. } => values.clone(),
+            _ => Vec.new<str>(),
+        },
+        .None => Vec.new<str>(),
+    }
+}
+
+pub fn write_feature_autoloads(mut env: Env, entries: Vec<str>) {
+    env.vars.insert(
+        MOD_KEY_AUTOLOAD.clone(),
+        Variable.Array { values: entries.clone(), exported: false, readonly: false },
+    )
+}

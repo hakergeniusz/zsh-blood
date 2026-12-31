@@ -1985,6 +1985,20 @@ fn pe_apply_subscript(mut env: core.Env, body_name: str, words: Vec<str>, is_arr
             }
             return ([v], false, false, true)
         }
+        // zsh `options` accepts any option spelling, including NO-prefixed
+        // and case/underscore-insensitive forms, as a lookup key.
+        if body_name == "options" {
+            match core.resolve_option_public(key.clone()) {
+                .Some((_canon, _neg)) => {
+                    let v = if env.option_enabled(key.clone()) { "on".clone() } else { "off".clone() }
+                    if outer_flags.keys_k && !outer_flags.values_v {
+                        return ([key], false, false, true)
+                    }
+                    return ([v], false, false, true)
+                }
+                .None => {}
+            }
+        }
         return ([], false, false, false)
     }
     // Indexed array
