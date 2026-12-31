@@ -7,28 +7,30 @@ pub struct ExecResult {
     pub return_func: bool
     pub break_flow: bool
     pub continue_flow: bool
+    pub break_count: u64
+    pub continue_count: u64
 }
 
 fn er(status: i32) -> ExecResult {
-    ExecResult { status, exit_shell: false, return_func: false, break_flow: false, continue_flow: false }
+    ExecResult { status, exit_shell: false, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0 }
 }
 
 fn er_exit(status: i32) -> ExecResult {
     let normalized = status % 256
     let code = if normalized < 0 { normalized + 256 } else { normalized }
-    ExecResult { status: code, exit_shell: true, return_func: false, break_flow: false, continue_flow: false }
+    ExecResult { status: code, exit_shell: true, return_func: false, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0 }
 }
 
 fn er_return(status: i32) -> ExecResult {
-    ExecResult { status, exit_shell: false, return_func: true, break_flow: false, continue_flow: false }
+    ExecResult { status, exit_shell: false, return_func: true, break_flow: false, continue_flow: false, break_count: 0, continue_count: 0 }
 }
 
-fn er_break() -> ExecResult {
-    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: true, continue_flow: false }
+fn er_break(count: u64) -> ExecResult {
+    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: true, continue_flow: false, break_count: count, continue_count: 0 }
 }
 
-fn er_continue() -> ExecResult {
-    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: false, continue_flow: true }
+fn er_continue(count: u64) -> ExecResult {
+    ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: false, continue_flow: true, break_count: 0, continue_count: count }
 }
 
 /// True for flow signals that must propagate through lists/conditions.
@@ -183,8 +185,18 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 last = br.status
                 env.status = last
                 if br.exit_shell || br.return_func { return br }
-                if br.break_flow { break }
-                if br.continue_flow { continue }
+                if br.break_flow {
+                    if br.break_count <= 1 { break }
+                    let out = br
+                    out.break_count = br.break_count - 1
+                    return out
+                }
+                if br.continue_flow {
+                    if br.continue_count <= 1 { continue }
+                    let out = br
+                    out.continue_count = br.continue_count - 1
+                    return out
+                }
             }
             er(last)
         },
@@ -207,8 +219,18 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 last = br.status
                 env.status = last
                 if br.exit_shell || br.return_func { return br }
-                if br.break_flow { break }
-                if br.continue_flow { continue }
+                if br.break_flow {
+                    if br.break_count <= 1 { break }
+                    let out = br
+                    out.break_count = br.break_count - 1
+                    return out
+                }
+                if br.continue_flow {
+                    if br.continue_count <= 1 { continue }
+                    let out = br
+                    out.continue_count = br.continue_count - 1
+                    return out
+                }
             }
             er(last)
         },
@@ -280,10 +302,20 @@ fn run_repeat(mut env: core.Env, words: Option<Vec<core.Word>>, body: core.Comma
         last = br.status
         env.status = last
         if br.exit_shell || br.return_func { return br }
-        if br.break_flow { break }
+        if br.break_flow {
+            if br.break_count <= 1 { break }
+            let out = br
+            out.break_count = br.break_count - 1
+            return out
+        }
         if br.continue_flow {
-            remaining = remaining - 1
-            continue
+            if br.continue_count <= 1 {
+                remaining = remaining - 1
+                continue
+            }
+            let out = br
+            out.continue_count = br.continue_count - 1
+            return out
         }
         remaining = remaining - 1
     }
@@ -350,8 +382,18 @@ fn run_select(mut env: core.Env, var_name: str, words: Option<Vec<core.Word>>, b
         last = br.status
         env.status = last
         if br.exit_shell || br.return_func { return br }
-        if br.break_flow { break }
-        if br.continue_flow { continue }
+        if br.break_flow {
+            if br.break_count <= 1 { break }
+            let out = br
+            out.break_count = br.break_count - 1
+            return out
+        }
+        if br.continue_flow {
+            if br.continue_count <= 1 { continue }
+            let out = br
+            out.continue_count = br.continue_count - 1
+            return out
+        }
         // The non-interactive corpus ends after one selection; stop reading.
         break
     }
@@ -1596,11 +1638,18 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
     zshb_xtrace(env, name.clone(), args.clone())
 
     // Loop control reserved words (must precede function/builtin dispatch).
-    if name == "break" {
-        return er_break()
-    }
-    if name == "continue" {
-        return er_continue()
+    if name == "break" || name == "continue" {
+        let is_break = name == "break"
+        let count: i64 = if args.len() > 0 {
+            std.num.parse_i64(args[0].clone()) catch { _ => 1 }
+        } else {
+            1
+        }
+        if count <= 0 {
+            std.sys.Stdio.eprintln("${name}: argument is not positive: ${count}")
+            return er_exit(1)
+        }
+        if is_break { return er_break(count.to_u64()) } else { return er_continue(count.to_u64()) }
     }
 
     // `exec` with only redirections applies them to the current shell

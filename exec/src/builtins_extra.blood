@@ -438,7 +438,7 @@ fn parse_print(args: Vec<str>) -> PrintParse {
             i += 1
             continue
         }
-        if a.len() >= 2 && a.byte(0) == 45 {
+        if a.len() >= 2 && a.byte(0) == 45 && !(a.byte(1) >= 48 && a.byte(1) <= 57) {
             let j: u64 = 1
             let advance: u64 = 1
             let delegate_echo = false
