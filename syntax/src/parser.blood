@@ -716,10 +716,15 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
         // `done`. The compound-list drivers stop on these words themselves
         // after the separating `;`/`&`/newline, so keeping them as arguments
         // here cannot swallow a real terminator in valid input.
+        if t.kind == .Word && t.text == "}" {
+            // `}` always closes a group even without a preceding separator
+            // (`() { print $# }`); a literal `echo }` is a parse error in zsh.
+            break
+        }
         if t.kind == .Word && !saw_cmd {
             let txt = t.text.clone()
             if txt == "then" || txt == "elif" || txt == "else" || txt == "fi"
-                || txt == "do" || txt == "done" || txt == "esac" || txt == "}"
+                || txt == "do" || txt == "done" || txt == "esac"
                 || txt == "]]" {
                 break
             }
