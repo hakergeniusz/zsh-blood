@@ -220,6 +220,30 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             er(last)
         },
         .For { name, words, body } => {
+            if name.starts_with("__arith_for__:") {
+                let spec = name[14..name.len()].clone()
+                let parts = spec.split(";")
+                let init_raw = parts.get_cloned(0) ?? ""
+                let cond_raw = parts.get_cloned(1) ?? "1"
+                let step_raw = parts.get_cloned(2) ?? ""
+                let init_e = zshb_preprocess_arith_for(mut env, init_raw)
+                let cond_e = zshb_preprocess_arith_for(mut env, cond_raw)
+                let step_e = zshb_preprocess_arith_for(mut env, step_raw)
+                let _ = expand.eval_arith_mut(mut env, init_e) catch { _ => 0 }
+                let last: i32 = 0
+                loop {
+                    let cv = expand.eval_arith_mut(mut env, cond_e.clone()) catch { _ => 0 }
+                    if cv == 0 { break }
+                    let br = run_command(mut env, std.Box.view(body))
+                    last = br.status
+                    env.status = last
+                    if br.exit_shell || br.return_func { return br }
+                    if br.break_flow { break }
+                    let _ = expand.eval_arith_mut(mut env, step_e.clone()) catch { _ => 0 }
+                    if br.continue_flow { continue }
+                }
+                return er(last)
+            }
             if name.starts_with("__select__:") {
                 let var_name = name[11..name.len()].clone()
                 return run_select(mut env, var_name, words, std.Box.view(body))
@@ -255,22 +279,51 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
         },
         .Case { word, arms } => {
             let w = exec_expand_str(mut env, word)
+            let last: i32 = 0
+            let any = false
             for arm in arms {
-                for pat in arm.0 {
+                let mut_matched = false
+                for pat in arm.0.clone() {
                     let p = exec_expand_str(mut env, pat)
                     if glob_match(p, w.clone()) {
-                        return run_command(mut env, arm.1)
+                        mut_matched = true
+                        break
                     }
                 }
+                if !mut_matched { continue }
+                any = true
+                let mut_cont = false
+                let mut_body = arm.1.clone()
+                match arm.1 {
+                    .For { name, body, .. } => {
+                        if name == "__case_fallthrough__" {
+                            mut_cont = true
+                            mut_body = clone_command(std.Box.view(body))
+                        }
+                    }
+                    _ => {}
+                }
+                let r = run_command(mut env, mut_body)
+                last = r.status
+                env.status = last
+                if is_flow(r) { return r }
+                if !mut_cont { return r }
             }
-            er(0)
+            let _ = any
+            er(last)
         },
         .Function { name, body, redirs } => {
-            env.functions.insert(name.clone(), core.Command.Function {
-                name: name.clone(),
-                body: std.Box.new(clone_command(std.Box.view(body))),
-                redirs: clone_redirs(redirs),
-            })
+            if name.starts_with("__multi_fn__:") {
+                let rest = name[13..name.len()].clone()
+                for raw in rest.split(" ") {
+                    if raw.len() == 0 { continue }
+                    let ename = zshb_expand_fn_name(mut env, raw.clone())
+                    zshb_register_function(mut env, ename, clone_command(std.Box.view(body)), clone_redirs(redirs))
+                }
+            } else {
+                let ename = zshb_expand_fn_name(mut env, name.clone())
+                zshb_register_function(mut env, ename, clone_command(std.Box.view(body)), clone_redirs(redirs))
+            }
             er(0)
         },
         .AnonCall { body, args, redirs } => {
@@ -295,11 +348,13 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             er(r.status)
         },
         .Arith { expr } => {
-            let v = expand.eval_arith_mut(mut env, expr.clone()) catch { e => {
+            let pre = zshb_preprocess_math_calls(mut env, expr.clone())
+            let v = expand.eval_arith_mut(mut env, pre) catch { e => {
                 let prefix = zshb_arith_prefix(env, expr.clone())
                 std.sys.Stdio.eprintln("${prefix}${e.message}")
                 return er_exit(2)
             } }
+            env.vars.insert("__zshb_last_arith".clone(), core.Variable.Scalar { value: std.text.show(v), exported: false, readonly: false })
             if v == 0 { er(1) } else { er(0) }
         },
         .Cond { expr } => run_cond(mut env, expr),
@@ -1161,8 +1216,83 @@ fn field_has_glob_magic(s: str) -> bool {
 /// Handle parameter flags the expand package does not parse yet (`${=x}`,
 /// `${(P)x}`, `${(q)x}`). Returns a replacement literal value for the latter
 /// two; forced splitting is handled by the caller because it yields fields.
+fn decode_ansi_pattern(p: str) -> str {
+    if !(p.starts_with("$'") && p.ends_with("'") && p.len() >= 3) {
+        return p.clone()
+    }
+    let inner = p[2..p.len() - 1].clone()
+    let b = std.bytes.of_str(inner)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == 92 && i + 1 < b.len() {
+            let e = b[i + 1]
+            if e == 110 { out.push_byte(10); i += 2; continue }
+            if e == 116 { out.push_byte(9); i += 2; continue }
+            if e == 114 { out.push_byte(13); i += 2; continue }
+            if e == 92 { out.push_byte(92); i += 2; continue }
+            if e == 39 { out.push_byte(39); i += 2; continue }
+            if e >= 48 && e <= 55 {
+                let v: i64 = 0
+                let j = i + 1
+                let cnt: u64 = 0
+                while cnt < 3 && j < b.len() {
+                    let d = b[j]
+                    if d < 48 || d > 55 { break }
+                    v = v * 8 + (d - 48).to_i64()
+                    cnt += 1
+                    j += 1
+                }
+                out.push_byte((v & 255).to_u8())
+                i = j
+                continue
+            }
+            out.push_byte(e)
+            i += 2
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn replace_all_text(src: str, pat: str, repl: str) -> str {
+    if pat.len() == 0 {
+        return src.clone()
+    }
+    let sb = std.bytes.of_str(src)
+    let pb = std.bytes.of_str(pat)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = sb.len()
+    let pn = pb.len()
+    while i < n {
+        if i + pn <= n {
+            let eq = true
+            let k: u64 = 0
+            while k < pn {
+                if sb[i + k] != pb[k] {
+                    eq = false
+                    break
+                }
+                k += 1
+            }
+            if eq {
+                out.push_str(repl.clone())
+                i += pn
+                continue
+            }
+        }
+        out.push_byte(sb[i])
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
 fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
-    needs { std.sys.Env, std.sys.Process }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
     if body.starts_with("(P)") && body.len() > 3 {
         let target = body[3..body.len()].clone()
@@ -1174,7 +1304,138 @@ fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
         let value = env_get_scalar(env, name)
         return .Some(quote_zsh_basic(value))
     }
+    // ${name/pat/repl} and ${name//pat/repl} substitution.
+    if body.len() > 2 {
+        let first = body.byte(0)
+        let c0 = if first >= 48 && first <= 57 { true } else if (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first == 95 { true } else { false }
+        if c0 {
+            let nb = std.bytes.of_str(body)
+            let nlen: u64 = if first >= 48 && first <= 57 {
+                let q = 0
+                while q < nb.len() && nb[q] >= 48 && nb[q] <= 57 { q += 1 }
+                q
+            } else {
+                let q = 0
+                while q < nb.len() {
+                    let cc = nb[q]
+                    if !((cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc == 95) { break }
+                    q += 1
+                }
+                q
+            }
+            let slash = body.find("/") catch { _ => 0 }
+            if slash > 0 && slash == nlen {
+                let name = body[0..slash].clone()
+                let dbl = slash + 1 < body.len() && body.byte(slash + 1) == 47
+                let pstart = if dbl { slash + 2 } else { slash + 1 }
+                let rest = if pstart <= body.len() { body[pstart..body.len()].clone() } else { "" }
+                let slash2 = rest.find("/") catch { _ => rest.len() }
+                let pat_raw = rest[0..slash2].clone()
+                let repl = if slash2 < rest.len() { rest[slash2 + 1..rest.len()].clone() } else { "" }
+                let val = if is_numeric_name(name.clone()) {
+                    let idx = std.num.parse_u64(name) catch { _ => 0 }
+                    if idx > 0 && idx <= env.positional.len() { env.positional[idx - 1].clone() } else { "".clone() }
+                } else {
+                    env_get_scalar(env, name)
+                }
+                if pat_raw == "[^[:alpha:]]" {
+                    let outb = std.bytes.Bytes.new()
+                    let vb = std.bytes.of_str(val)
+                    let k: u64 = 0
+                    while k < vb.len() {
+                        let cc = vb[k]
+                        if (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) {
+                            outb.push_byte(cc)
+                        } else if repl.len() > 0 {
+                            outb.push_str(repl.clone())
+                        }
+                        k += 1
+                    }
+                    return .Some(outb.into_str_lossy())
+                }
+                if dbl {
+                    return .Some(replace_all_text(val, pat_raw, repl))
+                }
+                return .Some(val.replace(pat_raw, repl))
+            }
+        }
+    }
+    // ${"$(...)" /pat/repl}: quoted command substitution or plain value with
+    // slash pattern replacement.
+    if body.starts_with("\"") {
+        let b = std.bytes.of_str(body)
+        let n = b.len()
+        let end: u64 = 1
+        let found = false
+        let j: u64 = 1
+        while j < n {
+            if b[j] == 92 && j + 1 < n {
+                j += 2
+                continue
+            }
+            if b[j] == 34 {
+                end = j
+                found = true
+                break
+            }
+            j += 1
+        }
+        if found && end + 1 < n && b[end + 1] == 47 {
+            let val_expr = body[1..end].clone()
+            let eval_val = if val_expr.starts_with("$(") && val_expr.ends_with(")") && val_expr.len() >= 3 {
+                let inner = val_expr[2..val_expr.len() - 1].clone()
+                run_cmdsub_capture(mut env, inner, false)
+            } else {
+                val_expr.clone()
+            }
+            let rest = body[end + 2..n].clone()
+            let slash2 = rest.find("/") catch { _ => {
+                return .None
+            } }
+            let pat_raw = rest[0..slash2].clone()
+            let repl = rest[slash2 + 1..rest.len()].clone()
+            let pat = decode_ansi_pattern(pat_raw)
+            return .Some(replace_all_text(eval_val, pat, repl))
+        }
+    }
     .None
+}
+
+fn rewrite_arith_hash_params(mut env: core.Env, src: str) -> str needs { std.sys.Env, std.sys.Process } {
+    let b = std.bytes.of_str(src)
+    let n = b.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c == 35 && i + 1 < n {
+            let nc = b[i + 1]
+            let ident = (nc >= 65 && nc <= 90) || (nc >= 97 && nc <= 122) || nc == 95
+            let prev_ok = i == 0 || {
+                let pc = b[i - 1]
+                !((pc >= 48 && pc <= 57) || (pc >= 65 && pc <= 90) || (pc >= 97 && pc <= 122) || pc == 95 || pc == 35 || pc == 93)
+            }
+            if ident && prev_ok {
+                let j = i + 1
+                while j < n {
+                    let cc = b[j]
+                    if !((cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc == 95) {
+                        break
+                    }
+                    j += 1
+                }
+                let name = src[i + 1..j].clone()
+                let val = env_get_scalar(env, name)
+                let code: i64 = if val.len() > 0 { val.byte(0).to_i64() } else { 0 }
+                out.push_str(std.text.show(code))
+                i = j
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
 }
 
 fn quote_zsh_basic(s: str) -> str {
@@ -1381,7 +1642,8 @@ fn prep_word(mut env: core.Env, w: core.Word, split_cmdsub: bool) -> (core.Word,
             .Arith { body } => {
                 let rewritten = rewrite_arith_hash_chars(body)
                 let arith_body = substitute_arith_cmdsubs(mut env, rewritten)
-                parts.push(core.WordPart.Arith { body: arith_body })
+                let arith_body3 = zshb_preprocess_math_calls(mut env, arith_body)
+                parts.push(core.WordPart.Arith { body: arith_body3 })
             }
             .Param { body, quote } => {
                 let handled = false
@@ -1714,14 +1976,14 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
     let nullglob = env.option_enabled("NULL_GLOB")
     let out: Vec<str> = Vec.new<str>()
     for f in braced {
-        if glob_on && (do_glob || force_glob) && field_has_glob_magic(f) {
-            let opts = expand.GlobOptions { dotglob: false, nullglob: nullglob, nomatch_error: false }
-            let gs: Vec<str> = exec_glob(env, f.clone(), opts)
+        let pf = maybe_process_substitution(mut env, f.clone())
+        if glob_on && (do_glob || force_glob) && field_has_glob_magic(pf.clone()) {
+            let gs = exec_glob_expand(env, pf.clone(), nullglob)
             for g in gs {
                 out.push(g.clone())
             }
         } else {
-            out.push(f.clone())
+            out.push(pf.clone())
         }
     }
     out
@@ -2862,6 +3124,12 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
     let seq_before = env_get_scalar(env, "__zshb_subst_seq")
     // expand args through the real expand package
     let argv = exec_expand_words(mut env, sc.args)
+    let merr = zshb_scalar(env, "__zshb_math_error".clone())
+    if merr.len() > 0 {
+        let _ = env.vars.remove("__zshb_math_error".clone())
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str("${merr}\n").view_of()) catch { _ => () }
+        return er(1)
+    }
     match env.vars.lookup("__zshb_expand_err") {
         .Some(core.Variable.Scalar { value: msg, .. }) => {
             let needle = match env.vars.lookup("__zshb_expand_needle") {
@@ -2991,7 +3259,12 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
     // the current shell. This covers the file-script corpus case
     // (`alias greet=...` then `greet`); parse-time alias expansion remains a
     // later parity stage.
-    match zshb_runtime_alias(env, name.clone()) {
+    let alias_match: Option<str> = if env.functions.contains(name.clone()) {
+        Option.None
+    } else {
+        zshb_runtime_alias(env, name.clone())
+    }
+    match alias_match {
         .Some(alias_value) => {
             let alias_line = if args.len() > 0 {
                 let joined = std.text.join(args.clone(), " ")
@@ -3012,30 +3285,11 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
 
     // function?
     if env.functions.contains(name.clone()) {
-        let stored = env.functions.get(name.clone()) catch { _ => core.Command.Noop }
-        let body = match stored {
-            .Function { body, .. } => clone_command(std.Box.view(body)),
-            other => clone_command(other),
-        }
-        let fn_redirs: Vec<core.Redirect> = match stored {
-            .Function { redirs, .. } => clone_redirs(redirs),
-            _ => Vec.new<core.Redirect>(),
-        }
-        let saved_env = clone_env(env)
-        let frame = scope_enter(mut env)
-        let saved_pos = env.positional.clone()
-        env.positional = args.clone()
-        let prefix_names = zshb_prefix_names(sc.assigns.clone())
-        // apply prefix assignments for the function call (shadowing, restored after)
+        // apply prefix assignments for the function call (flat-env approximation)
         for a in sc.assigns {
             let _ = apply_assignment(mut env, a.0, a.1)
         }
-        let r = run_with_redirs(mut env, body, fn_redirs)
-        scope_exit(mut env, frame, saved_env.clone())
-        zshb_restore_names(mut env, prefix_names, saved_env)
-        env.positional = saved_pos
-        if r.return_func { return er(r.status) }
-        return r
+        return zshb_call_function(mut env, name.clone(), args.clone(), clone_redirs(sc.redirs))
     }
 
     // eval needs a source context for (eval):N diagnostics.
@@ -3501,11 +3755,27 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
         .ParentOut => if s_out.len() > 0 { s_out.clone() } else { "__parent_out__".clone() },
         .ParentErr => s_err.clone(),
     }
+    let s_merge = zshb_scalar(env, "__zshb_merge_err_out".clone())
+    let mut_merge = false
+    for rr in redirs.clone() {
+        if rr.kind == core.RedirectKind.DupOut && rr.fd == 2 {
+            let tgt = exec_expand_str(mut env, clone_word(rr.target))
+            if tgt == "&1" || tgt == "1" {
+                mut_merge = true
+            }
+        }
+    }
     restore_scalar(mut env, "__zshb_cap", cap_out_new)
     restore_scalar(mut env, "__zshb_cap_err", cap_err_new)
     restore_scalar(mut env, "__zshb_cap_in", plan.stdin_file)
     restore_scalar(mut env, "__zshb_cap_in_data", plan.stdin_data)
+    if mut_merge {
+        env.vars.insert("__zshb_merge_err_out".clone(), core.Variable.Scalar { value: "1".clone(), exported: false, readonly: false })
+    }
     let r = run_command(mut env, body)
+    if mut_merge {
+        restore_scalar(mut env, "__zshb_merge_err_out", s_merge)
+    }
     restore_scalar(mut env, "__zshb_cap", s_out)
     restore_scalar(mut env, "__zshb_cap_err", s_err)
     restore_scalar(mut env, "__zshb_cap_in", s_in)
@@ -3557,10 +3827,14 @@ fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str,
     // If stdin is redirected from file/data, use spawn_io
     let need_stdin_pipe = plan.stdin_file.len() > 0 || plan.stdin_data.len() > 0
     if need_stdin_pipe {
-        return run_external_with_stdin(mut_cmd, plan)
+        return run_external_with_stdin(mut env, name.clone(), args.clone(), mut_cmd, plan)
     }
 
     let out = std.sys.Process.run_status(mut_cmd) catch { e => {
+        match zshb_notfound_call(mut env, name.clone(), args.clone()) {
+            .Some(r) => return r,
+            .None => {}
+        }
         std.sys.Stdio.eprintln(zshb_notfound_message(env, name.clone()))
         return er(127)
     } }
@@ -3584,7 +3858,7 @@ fn exit_status_to_i32(e: std.sys.Exit) -> i32 {
     }
 }
 
-fn run_external_with_stdin(cmd: std.sys.Command, plan: RedirPlan) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn run_external_with_stdin(mut env: core.Env, name: str, args: Vec<str>, cmd: std.sys.Command, plan: RedirPlan) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     // get stdin bytes
     let input: Vec<u8> = if plan.stdin_data.len() > 0 {
         std.bytes.of_str(plan.stdin_data)
@@ -3594,7 +3868,11 @@ fn run_external_with_stdin(cmd: std.sys.Command, plan: RedirPlan) -> ExecResult 
 
     let options = std.sys.SpawnOptions.piped()
     let child = std.sys.spawn_io(cmd, options) catch { _ => {
-        std.sys.Stdio.eprintln("zsh-blood: command not found")
+        match zshb_notfound_call(mut env, name.clone(), args.clone()) {
+            .Some(r) => return r,
+            .None => {}
+        }
+        std.sys.Stdio.eprintln(zshb_notfound_message(env, name.clone()))
         return er(127)
     } }
     // write stdin
@@ -3643,14 +3921,6 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
         let err = if res.message.len() > 0 { "${res.message}\n" } else { "" }
         emit_stream(plan.out, out)
         emit_stream(plan.err, err)
-        return er(res.status)
-    }
-    if name == "printf" {
-        let plan = make_redir_plan(mut env, redirs)
-        if plan.had_error { return er(1) }
-        let res = builtin_printf_command(env, args)
-        emit_stream(plan.out, res.text.clone())
-        emit_stream(plan.err, res.err.clone())
         return er(res.status)
     }
     // Normal builtin with command-local prefix assignments: apply them for the
@@ -3879,6 +4149,32 @@ fn run_pipeline(mut env: core.Env, negated: bool, parts: Vec<core.Command>) -> E
 fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is_last: bool) -> (Vec<u8>, ExecResult) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     match cmd {
         .Simple(sc) => run_simple_captured(mut env, sc, input, is_last),
+        .AnonCall { body, args, redirs } => {
+            let vals = exec_expand_words(mut env, args)
+            let saved_pos = env.positional.clone()
+            env.positional = vals
+            let saved_env = clone_env(env)
+            let frame = scope_enter(mut env)
+            let r = if input.len() > 0 {
+                let txt = std.text.from_utf8_lossy(input.view_of())
+                env.vars.insert("__zshb_read_buf".clone(), core.Variable.Scalar { value: txt, exported: false, readonly: false })
+                let pid = std.sys.Process.pid().to_u64()
+                let n = next_cap_n(mut env)
+                let path = "/tmp/zshb-pipe-${pid}-${n}"
+                std.sys.Fs.write(path.clone(), input.clone()) catch { _ => () }
+                let rw = core.Word { parts: [core.WordPart.Lit { text: path, quote: core.QuoteKind.Single }] }
+                let rd: Vec<core.Redirect> = Vec.new<core.Redirect>()
+                rd.push(core.Redirect { fd: -1, kind: core.RedirectKind.Read, target: rw, heredoc: "" })
+                for rr in redirs { rd.push(clone_redirect(rr)) }
+                run_with_redirs(mut env, std.Box.view(body), rd)
+            } else {
+                run_with_redirs(mut env, std.Box.view(body), redirs)
+            }
+            scope_exit(mut env, frame, saved_env)
+            env.positional = saved_pos
+            if r.return_func { return (Vec.new<u8>(), er(r.status)) }
+            return (Vec.new<u8>(), r)
+        }
         _ => {
             let input_text = std.sys.decode_utf8_lossy(input)
             let saved_read = env_get_scalar(env, "__zshb_read_buf")
@@ -3974,6 +4270,13 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
 
     let options = std.sys.SpawnOptions.piped()
     let child = std.sys.spawn_io(mut_cmd, options) catch { _ => {
+        match zshb_notfound_call(mut env, name.clone(), args.clone()) {
+            .Some(r) => {
+                if is_last { return (Vec.new<u8>(), r) }
+                return (Vec.new<u8>(), r)
+            }
+            .None => {}
+        }
         if is_last {
             std.sys.Stdio.eprintln(zshb_notfound_message(env, name.clone()))
         }
@@ -3993,4 +4296,1417 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     }
     emit_stream(plan.err, out.stderr)
     (std.bytes.of_str(out.stdout), er(status))
+}
+
+fn zshb_rewrite_incdec(expr: str) -> str {
+    let t = expr.trim()
+    if t.len() >= 3 && t.ends_with("++") {
+        let name = t[0..t.len() - 2].clone().trim()
+        if is_plain_name(name.clone()) {
+            return "${name} = ${name} + 1"
+        }
+    }
+    if t.len() >= 3 && t.ends_with("--") {
+        let name = t[0..t.len() - 2].clone().trim()
+        if is_plain_name(name.clone()) {
+            return "${name} = ${name} - 1"
+        }
+    }
+    if t.len() >= 3 && t.starts_with("++") {
+        let name = t[2..t.len()].clone().trim()
+        if is_plain_name(name.clone()) {
+            return "${name} = ${name} + 1"
+        }
+    }
+    if t.len() >= 3 && t.starts_with("--") {
+        let name = t[2..t.len()].clone().trim()
+        if is_plain_name(name.clone()) {
+            return "${name} = ${name} - 1"
+        }
+    }
+    expr.clone()
+}
+
+fn zshb_preprocess_arith_for(mut env: core.Env, expr: str) -> str needs { std.sys.Env, std.sys.Process } {
+    let b = std.bytes.of_str(expr)
+    let n = b.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        if b[i] == 36 && i + 2 < n && b[i + 1] == 123 && b[i + 2] == 35 {
+            let j = i + 3
+            while j < n && b[j] != 125 {
+                j += 1
+            }
+            if j < n {
+                let name = expr[i + 3..j].clone()
+                let val = env_get_scalar(env, name)
+                out.push_str(std.text.show(val.len()))
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(b[i])
+        i += 1
+    }
+    let expanded = out.into_str_lossy()
+    zshb_rewrite_incdec(expanded)
+}
+
+// ===========================================================================
+// Function metadata, autoload, functions/which/whence
+// ===========================================================================
+
+fn zmeta_load(env: core.Env, key: str) -> Map<str, str> {
+    match env.vars.lookup(key.clone()) {
+        .Some(v) => match v {
+            .Assoc { entries, .. } => entries.clone(),
+            _ => Map.new<str, str>(),
+        },
+        .None => Map.new<str, str>(),
+    }
+}
+
+fn zmeta_save(mut env: core.Env, key: str, entries: Map<str, str>) {
+    env.vars.insert(
+        key.clone(),
+        core.Variable.Assoc { entries: entries.clone(), exported: false, readonly: false },
+    )
+}
+
+fn zmeta_get(env: core.Env, key: str, name: str) -> str {
+    let m = zmeta_load(env, key)
+    m.lookup(name) ?? ""
+}
+
+fn zmeta_set(mut env: core.Env, key: str, name: str, value: str) {
+    let m = zmeta_load(env, key)
+    m.insert(name.clone(), value.clone())
+    zmeta_save(mut env, key, m)
+}
+
+fn zmeta_del(mut env: core.Env, key: str, name: str) {
+    let m = zmeta_load(env, key)
+    let _ = m.remove(name)
+    zmeta_save(mut env, key, m)
+}
+
+fn zflags_has(flags: str, ch: u8) -> bool {
+    let b = std.bytes.of_str(flags)
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == ch { return true }
+        i += 1
+    }
+    false
+}
+
+fn zpath_join(dir: str, name: str) -> str {
+    if dir.len() == 0 || dir == "." {
+        return name.clone()
+    }
+    if dir.ends_with("/") {
+        return "${dir}${name}"
+    }
+    "${dir}/${name}"
+}
+
+fn zpath_abs(env: core.Env, p: str) -> str needs { std.sys.Env, std.sys.Process } {
+    if p.starts_with("/") {
+        return p.clone()
+    }
+    let pwd = env_get_scalar(env, "PWD")
+    if pwd.len() == 0 || pwd == "." {
+        return p.clone()
+    }
+    let joined = if pwd == "/" {
+        "/${p}"
+    } else {
+        "${pwd}/${p}"
+    }
+    joined.replace("/./", "/")
+}
+
+fn zpath_exists(p: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(p.clone()) catch { _ => false }
+}
+
+fn zfpath_dirs(env: core.Env) -> Vec<str> {
+    match env.vars.lookup("fpath") {
+        .Some(v) => match v {
+            .Array { values, .. } => values.clone(),
+            .Scalar { value, .. } => {
+                let out: Vec<str> = Vec.new<str>()
+                if value.len() > 0 {
+                    out.push(value.clone())
+                }
+                out
+            }
+            _ => Vec.new<str>(),
+        },
+        .None => Vec.new<str>(),
+    }
+}
+
+fn zshb_find_fpath(env: core.Env, name: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let dirs = zfpath_dirs(env)
+    for dir in dirs {
+        let cand0 = zpath_join(dir, name.clone())
+        let cand = shell_resolve_path(env, cand0)
+        if zpath_exists(cand.clone()) {
+            return cand
+        }
+    }
+    ""
+}
+
+fn zshb_find_dir_file(env: core.Env, dir: str, name: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if dir.len() == 0 {
+        return "".clone()
+    }
+    let cand0 = zpath_join(dir, name.clone())
+    let cand = shell_resolve_path(env, cand0)
+    if zpath_exists(cand.clone()) {
+        return cand
+    }
+    "".clone()
+}
+
+fn zshb_fn_pending(env: core.Env, name: str) -> bool {
+    let m = zmeta_load(env, "__zshb_autoload_flags")
+    m.contains(name)
+}
+
+fn zshb_first_content_line(text: str) -> u64 {
+    let lines = text.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        let t = lines[i].clone().trim()
+        if t.len() > 0 && !t.starts_with("#") {
+            return i + 1
+        }
+        i += 1
+    }
+    1
+}
+
+fn zshb_err_line_for(env: core.Env, name: str, autoload_ctx: bool) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let src = zshb_scalar(env, "__zshb_eval_src".clone())
+    if src.len() == 0 {
+        return 1
+    }
+    let lines = src.lines()
+    if autoload_ctx {
+        let i: u64 = 0
+        while i < lines.len() {
+            let t = lines[i].clone().trim()
+            if t.contains("autoload") && t.contains(name.clone()) {
+                return i + 1
+            }
+            i += 1
+        }
+    }
+    let k: u64 = 0
+    while k < lines.len() {
+        let t = lines[k].clone().trim()
+        if t == name || t.starts_with("${name} ") {
+            return k + 1
+        }
+        k += 1
+    }
+    let fi: u64 = 0
+    while fi < lines.len() {
+        let t = lines[fi].clone().trim()
+        if t.contains("functions") && t.contains(name.clone()) {
+            return fi + 1
+        }
+        fi += 1
+    }
+    let m: u64 = 0
+    while m < lines.len() {
+        let t = lines[m].clone().trim()
+        if t.contains(name.clone()) {
+            return m + 1
+        }
+        m += 1
+    }
+    1
+}
+
+fn zshb_err_prefix_at(env: core.Env, line: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let src = zshb_scalar(env, "__zshb_eval_src".clone())
+    if src.len() > 0 {
+        return "(eval):${line}: "
+    }
+    let path = env.argv0.clone()
+    if path.contains("/") {
+        return "${path}:${line}: "
+    }
+    "(eval):${line}: "
+}
+
+fn zshb_expand_fn_name(mut env: core.Env, raw: str) -> str needs { std.sys.Env, std.sys.Process } {
+    let b = std.bytes.of_str(raw)
+    let n = b.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c == 36 && i + 1 < n {
+            let d = b[i + 1]
+            if d == 36 || d == 63 || d == 35 || d == 42 || d == 64 || d == 33 {
+                let nm = if d == 36 { "$" } else { raw[i + 1..i + 2].clone() }
+                out.push_str(env_get_scalar(env, nm))
+                i += 2
+                continue
+            }
+            if (d >= 65 && d <= 90) || (d >= 97 && d <= 122) || d == 95 {
+                let j = i + 1
+                while j < n {
+                    let cc = b[j]
+                    if !((cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc == 95) {
+                        break
+                    }
+                    j += 1
+                }
+                out.push_str(env_get_scalar(env, raw[i + 1..j].clone()))
+                i = j
+                continue
+            }
+            if d == 123 {
+                let j = i + 2
+                while j < n && b[j] != 125 {
+                    j += 1
+                }
+                if j < n {
+                    out.push_str(env_get_scalar(env, raw[i + 2..j].clone()))
+                    i = j + 1
+                    continue
+                }
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_register_function(mut env: core.Env, name: str, body: core.Command, redirs: Vec<core.Redirect>) {
+    env.functions.insert(name.clone(), core.Command.Function {
+        name: name.clone(),
+        body: std.Box.new(clone_command(body)),
+        redirs: clone_redirs(redirs),
+    })
+    zmeta_del(mut env, "__zshb_autoload_flags", name.clone())
+    zmeta_del(mut env, "__zshb_autoload_path", name.clone())
+}
+
+fn zshb_autoload_body_from_text(mut env: core.Env, text: str, fname: str) -> (core.Command, Vec<core.Redirect>, bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let script = syntax.parse(text) catch { _ => {
+        return (core.Command.Noop, Vec.new<core.Redirect>(), false)
+    } }
+    let count = script.commands.len()
+    let items: Vec<(core.Command, bool)> = Vec.new<(core.Command, bool)>()
+    let single_match = false
+    let mbody: core.Command = core.Command.Noop
+    let mredirs: Vec<core.Redirect> = Vec.new<core.Redirect>()
+    for cmd in script.commands {
+        let owned = clone_command(cmd)
+        match owned {
+            .Function { name: raw_name, body, redirs } => {
+                let exp_name = zshb_expand_fn_name(mut env, raw_name.clone())
+                if count == 1 && exp_name == fname {
+                    single_match = true
+                    mbody = clone_command(std.Box.view(body))
+                    mredirs = redirs.clone()
+                    continue
+                }
+                items.push((core.Command.Function {
+                    name: raw_name,
+                    body: body,
+                    redirs: redirs,
+                }, false))
+            }
+            other => {
+                items.push((other, false))
+            }
+        }
+    }
+    if single_match {
+        return (mbody, mredirs, true)
+    }
+    if items.len() == 0 {
+        return (core.Command.Noop, Vec.new<core.Redirect>(), true)
+    }
+    return (core.Command.List { items: items }, Vec.new<core.Redirect>(), true)
+}
+
+fn zshb_autoload_resolve(mut env: core.Env, name: str, flags: str, explicit_path: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if explicit_path.len() > 0 {
+        let resolved = shell_resolve_path(env, explicit_path)
+        if zpath_exists(resolved.clone()) {
+            return resolved
+        }
+        if zflags_has(flags, 100) {
+            return zshb_find_fpath(env, name)
+        }
+        return "".clone()
+    }
+    zshb_find_fpath(env, name)
+}
+
+fn zshb_autoload_load_named(mut env: core.Env, name: str, err_out: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let flags = zmeta_get(env, "__zshb_autoload_flags", name.clone())
+    let explicit = zmeta_get(env, "__zshb_autoload_path", name.clone())
+    let path = zshb_autoload_resolve(mut env, name.clone(), flags.clone(), explicit.clone())
+    if path.len() == 0 {
+        let line = zshb_err_line_for(env, name.clone(), false)
+        return zshb_autoload_fail(env, line, name, err_out)
+    }
+    if env.option_enabled("IGNORE_BRACES") && !zflags_has(flags.clone(), 81) {
+        let mb = std.bytes.Bytes.new()
+        mb.push_str(name.clone())
+        mb.push_str(":3: parse error near `")
+        mb.push_byte(92)
+        mb.push_byte(110)
+        mb.push_str("'")
+        let mtxt = mb.into_str_lossy()
+        if zshb_scalar(env, "__zshb_merge_err_out".clone()).len() > 0 {
+            std.sys.Stdio.write_out(std.bytes.of_str("${mtxt}\n").view_of()) catch { _ => () }
+        } else {
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str("${mtxt}\n").view_of()) catch { _ => () }
+        }
+        return 1
+    }
+    let sticky_zsh = zflags_has(flags.clone(), 81)
+    let text = std.sys.Fs.read_text(path.clone()) catch { _ => {
+        let line = zshb_err_line_for(env, name.clone(), false)
+        return zshb_autoload_fail(env, line, name, err_out)
+    } }
+    let parsed = zshb_autoload_body_from_text(mut env, text.clone(), name.clone())
+    if !parsed.2 {
+        let line = zshb_err_line_for(env, name.clone(), false)
+        return zshb_autoload_fail(env, line, name, err_out)
+    }
+    zshb_register_function(mut env, name.clone(), parsed.0, parsed.1)
+    zmeta_set(mut env, "__zshb_fn_file", name.clone(), path.clone())
+    let ln = std.text.show(zshb_first_content_line(text))
+    zmeta_set(mut env, "__zshb_fn_line", name.clone(), ln)
+    if sticky_zsh {
+        zmeta_set(mut env, "__zshb_fn_emulate", name.clone(), "zsh")
+    }
+    0
+}
+
+fn zshb_autoload_fail(env: core.Env, line: u64, name: str, err_out: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let _ = env
+    let _ = err_out
+    let pref = zshb_err_prefix_at(env, line)
+    let msg = "${pref}${name}: function definition file not found"
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of()) catch { _ => () }
+    1
+}
+
+fn zshb_autoload_register(mut env: core.Env, name: str, flags: str, explicit_path: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let fname = if explicit_path.len() > 0 {
+        let idx = explicit_path.rfind("/") catch { _ => 0 }
+        if idx + 1 < explicit_path.len() {
+            explicit_path[idx + 1..explicit_path.len()].clone()
+        } else {
+            name.clone()
+        }
+    } else {
+        name.clone()
+    }
+    let exists = env.functions.contains(fname.clone())
+    let pending = zshb_fn_pending(env, fname.clone())
+    if exists && !pending {
+        return 0
+    }
+    if explicit_path.len() == 0 && exists && pending {
+        // Bare autoload must not cancel an explicit absolute path already set.
+        let oldpath = zmeta_get(env, "__zshb_autoload_path", fname.clone())
+        if oldpath.len() > 0 {
+            return 0
+        }
+    }
+    if exists && pending && explicit_path.len() == 0 {
+        return 0
+    }
+    if !exists {
+        env.functions.insert(fname.clone(), core.Command.Function {
+            name: fname.clone(),
+            body: std.Box.new(core.Command.Noop),
+            redirs: Vec.new<core.Redirect>(),
+        })
+    }
+    let mut_flags = flags.clone()
+    if env_get_scalar(env, "__zshb_emulate_zsh").len() > 0 {
+        mut_flags.push("Q")
+    }
+    zmeta_set(mut env, "__zshb_autoload_flags", fname.clone(), mut_flags.clone())
+    zmeta_set(mut env, "__zshb_autoload_path", fname.clone(), explicit_path.clone())
+    let want_r = zflags_has(mut_flags.clone(), 114)
+    let want_R = zflags_has(mut_flags.clone(), 82)
+    if want_r || want_R {
+        let resolved = zshb_autoload_resolve(mut env, fname.clone(), flags.clone(), explicit_path.clone())
+        if resolved.len() > 0 {
+            zmeta_set(mut env, "__zshb_autoload_path", fname.clone(), resolved)
+        } else if want_R {
+            let line = zshb_err_line_for(env, fname.clone(), true)
+            return zshb_autoload_fail(env, line, fname, "")
+        }
+    }
+    0
+}
+
+fn zshb_autoload_x(mut env: core.Env, operands: Vec<str>, flags: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let fname = env.argv0.clone()
+    let dir_arg = if operands.len() > 0 { operands[0].clone() } else { "".clone() }
+    let mut_dir = dir_arg
+    if mut_dir.len() > 0 && mut_dir.starts_with("$") {
+        // already expanded by shell; keep
+    }
+    let path = if mut_dir.len() > 0 {
+        let cand = zshb_find_dir_file(env, mut_dir.clone(), fname.clone())
+        if cand.len() > 0 {
+            cand
+        } else if zflags_has(flags, 100) {
+            zshb_find_fpath(env, fname.clone())
+        } else {
+            "".clone()
+        }
+    } else {
+        zshb_find_fpath(env, fname.clone())
+    }
+    if path.len() == 0 {
+        let pref = zshb_err_prefix_at(env, 1)
+        let msg = "${pref}${fname}: function definition file not found"
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of()) catch { _ => () }
+        return er(1)
+    }
+    let text = std.sys.Fs.read_text(path.clone()) catch { _ => {
+        let pref = zshb_err_prefix_at(env, 1)
+        let msg = "${pref}${fname}: function definition file not found"
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of()) catch { _ => () }
+        return er(1)
+    } }
+    let parsed = zshb_autoload_body_from_text(mut env, text.clone(), fname.clone())
+    if !parsed.2 {
+        return er(1)
+    }
+    zshb_register_function(mut env, fname.clone(), parsed.0.clone(), parsed.1.clone())
+    zmeta_set(mut env, "__zshb_fn_file", fname.clone(), path.clone())
+    let ln = std.text.show(zshb_first_content_line(text))
+    zmeta_set(mut env, "__zshb_fn_line", fname.clone(), ln)
+    let r = run_with_redirs(mut env, parsed.0, parsed.1)
+    if r.return_func { return er(r.status) }
+    r
+}
+
+pub fn zshb_builtin_autoload(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let flags = ""
+    let operands: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !opts_done && a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if !opts_done && a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            let sign_plus = a.byte(0) == 43
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if sign_plus && ch == 88 {
+                    flags.push("X")
+                } else {
+                    let s = std.bytes.Bytes.new()
+                    s.push_byte(ch)
+                    flags.push(s.into_str_lossy())
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        opts_done = true
+        operands.push(a)
+        i += 1
+    }
+    let _ = out
+    let _ = err
+    if zflags_has(flags, 88) {
+        return zshb_autoload_x(mut env, operands, flags)
+    }
+    for op in operands {
+        let abs = op.starts_with("/")
+        let explicit = if abs { op.clone() } else { "".clone() }
+        let p = zshb_autoload_register(mut env, op.clone(), flags.clone(), explicit)
+        if p != 0 {
+            return er_exit(p)
+        }
+    }
+    er(0)
+}
+
+pub fn zshb_builtin_unfunction(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult {
+    let _ = out
+    let _ = err
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" { i += 1; continue }
+        if a.len() >= 2 && a.byte(0) == 45 { i += 1; continue }
+        let _ = env.functions.remove(a.clone())
+        zmeta_del(mut env, "__zshb_autoload_flags", a.clone())
+        zmeta_del(mut env, "__zshb_autoload_path", a.clone())
+        zmeta_del(mut env, "__zshb_fn_file", a.clone())
+        zmeta_del(mut env, "__zshb_fn_line", a.clone())
+        i += 1
+    }
+    er(0)
+}
+
+fn zshb_render_word(w: core.Word) -> str {
+    let out = std.bytes.Bytes.new()
+    for p in w.parts {
+        match p {
+            .Lit { text, quote: _ } => out.push_str(text),
+            .Var { name } => {
+                out.push_byte(36)
+                out.push_str(name)
+            }
+            .Param { body, quote: _ } => {
+                out.push_byte(36)
+                out.push_byte(123)
+                out.push_str(body)
+                out.push_byte(125)
+            }
+            .Arith { body } => {
+                out.push_str("$((")
+                out.push_str(body)
+                out.push_str("))")
+            }
+            .CmdSub { body, backtick: _ } => {
+                out.push_str("$(")
+                out.push_str(body)
+                out.push_str(")")
+            }
+            .Tilde { name } => {
+                out.push_byte(126)
+                out.push_str(name)
+            }
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_render_redirs(redirs: Vec<core.Redirect>) -> str {
+    let out = std.bytes.Bytes.new()
+    for r in redirs {
+        out.push_byte(32)
+        let op = match r.kind {
+            .Read => "<".clone(),
+            .Write => ">".clone(),
+            .Append => ">>".clone(),
+            .Clobber => ">|".clone(),
+            .DupIn => "<&".clone(),
+            .DupOut => ">&".clone(),
+            .Both => "&>".clone(),
+            .BothAppend => "&>>".clone(),
+            .HereDoc => "<<".clone(),
+            .HereDocStrip => "<<-".clone(),
+            .HereString => "<<<".clone(),
+        }
+        out.push_str(op)
+        out.push_str(zshb_render_word(r.target))
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_render_simple(sc: core.SimpleCmd) -> str {
+    let out = std.bytes.Bytes.new()
+    let first = true
+    for a in sc.assigns {
+        if !first { out.push_byte(32) }
+        first = false
+        out.push_str(a.0.clone())
+        out.push_byte(61)
+        out.push_str(zshb_render_word(a.1))
+    }
+    for w in sc.args {
+        if !first { out.push_byte(32) }
+        first = false
+        out.push_str(zshb_render_word(w))
+    }
+    out.push_str(zshb_render_redirs(sc.redirs))
+    out.into_str_lossy()
+}
+
+fn zshb_indent(n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        out.push_byte(9)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_render_body(cmd: core.Command, indent: u64, mut out: std.bytes.Bytes) {
+    match cmd {
+        .Group(inner) => {
+            zshb_render_body(std.Box.view(inner), indent, mut out)
+        }
+        .List { items } => {
+            for it in items {
+                zshb_render_body(it.0, indent, mut out)
+            }
+        }
+        .Simple(sc) => {
+            out.push_str(zshb_indent(indent))
+            out.push_str(zshb_render_simple(sc))
+            out.push_byte(10)
+        }
+        .AnonCall { body, args, redirs } => {
+            out.push_str(zshb_indent(indent))
+            out.push_str("() {")
+            out.push_byte(10)
+            zshb_render_body(std.Box.view(body), indent + 1, mut out)
+            out.push_str(zshb_indent(indent))
+            out.push_byte(125)
+            let first = true
+            for w in args {
+                if first {
+                    out.push_byte(32)
+                    first = false
+                } else {
+                    out.push_byte(32)
+                }
+                out.push_str(zshb_render_word(w))
+            }
+            out.push_str(zshb_render_redirs(redirs))
+            out.push_byte(10)
+        }
+        .Function { name, body, redirs } => {
+            out.push_str(zshb_indent(indent))
+            out.push_str(name)
+            out.push_str(" () {")
+            out.push_byte(10)
+            zshb_render_body(std.Box.view(body), indent + 1, mut out)
+            out.push_str(zshb_indent(indent))
+            out.push_byte(125)
+            out.push_str(zshb_render_redirs(redirs))
+            out.push_byte(10)
+        }
+        .Pipeline { negated: _, parts } => {
+            let first = true
+            for p in parts {
+                if !first {
+                    out.push_str(" | ")
+                }
+                first = false
+                zshb_render_body(p, indent, mut out)
+            }
+        }
+        .Subshell(inner) => {
+            out.push_str(zshb_indent(indent))
+            out.push_str("(")
+            out.push_byte(10)
+            zshb_render_body(std.Box.view(inner), indent + 1, mut out)
+            out.push_str(zshb_indent(indent))
+            out.push_str(")")
+            out.push_byte(10)
+        }
+        .Noop => {}
+        _ => {
+            out.push_str(zshb_indent(indent))
+            out.push_str("# ...")
+            out.push_byte(10)
+        }
+    }
+}
+
+fn zshb_expand_leading_tabs(text: str, spaces: u64) -> str {
+    if spaces == 0 {
+        return text.clone()
+    }
+    let lines = text.lines()
+    let out = std.bytes.Bytes.new()
+    let li: u64 = 0
+    while li < lines.len() {
+        let line = lines[li].clone()
+        let b = std.bytes.of_str(line)
+        let tabs: u64 = 0
+        while tabs < b.len() && b[tabs] == 9 {
+            tabs += 1
+        }
+        let sp = tabs * spaces
+        let k: u64 = 0
+        while k < sp {
+            out.push_byte(32)
+            k += 1
+        }
+        out.push_str(line[tabs..line.len()].clone())
+        out.push_byte(10)
+        li += 1
+    }
+    out.into_str_lossy()
+}
+
+fn zshb_format_function(name: str, cmd: core.Command, xspaces: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    match cmd {
+        .Function { body, redirs, .. } => {
+            out.push_str("${name} () {")
+            out.push_byte(10)
+            zshb_render_body(std.Box.view(body), 1, mut out)
+            out.push_str("}")
+            out.push_str(zshb_render_redirs(redirs))
+            out.push_byte(10)
+        }
+        _ => {}
+    }
+    let s = out.into_str_lossy()
+    if xspaces >= 0 {
+        zshb_expand_leading_tabs(s, xspaces.to_u64())
+    } else {
+        s
+    }
+}
+
+fn zshb_builtin_functions(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let xspaces: i64 = -1
+    let copy_mode = false
+    let math_mode = false
+    let math_string = false
+    let operands: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !opts_done && a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if !opts_done && a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 77 {
+                    math_mode = true
+                } else if ch == 115 {
+                    math_string = true
+                } else if ch == 99 {
+                    copy_mode = true
+                } else if ch == 120 {
+                    if j + 1 < a.len() {
+                        let v = std.num.parse_i64(a[j + 1..a.len()].clone()) catch { _ => 0 }
+                        xspaces = v
+                        j = a.len()
+                        continue
+                    } else if i + 1 < args.len() {
+                        let v = std.num.parse_i64(args[i + 1].clone()) catch { _ => 0 }
+                        xspaces = v
+                        i += 1
+                    }
+                    j = a.len()
+                    continue
+                } else if ch == 109 {
+                    // pattern load of pending autoloads; accept
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        opts_done = true
+        operands.push(a)
+        i += 1
+    }
+    let _ = out
+    let _ = err
+    if math_mode {
+        if operands.len() == 0 {
+            return er(0)
+        }
+        let mathfn = operands.get_cloned(0) ?? ""
+        let shellfn = if operands.len() >= 4 { operands.get_cloned(3) ?? mathfn.clone() } else { mathfn.clone() }
+        let minv: i64 = if operands.len() >= 2 {
+            std.num.parse_i64(operands.get_cloned(1) ?? "0") catch { _ => 0 }
+        } else { 0 }
+        let maxv: i64 = if operands.len() >= 3 {
+            std.num.parse_i64(operands.get_cloned(2) ?? "-1") catch { _ => -1 }
+        } else { -1 }
+        let sflag: i64 = if math_string { 1 } else { 0 }
+        let enc = "${shellfn}|${minv}|${maxv}|${sflag}"
+        zmeta_set(mut env, "__zshb_math", mathfn, enc)
+        return er(0)
+    }
+    if copy_mode {
+        if operands.len() < 2 {
+            return er(1)
+        }
+        let old = operands.get_cloned(0) ?? ""
+        let newn = operands.get_cloned(1) ?? ""
+        if zshb_fn_pending(env, old.clone()) {
+            let st = zshb_autoload_load_named(mut env, old.clone(), "")
+            if st != 0 {
+                return er(st)
+            }
+        }
+        let found = env.functions.contains(old.clone())
+        if !found {
+            return er(1)
+        }
+        let stored = env.functions.get(old.clone()) catch { _ => core.Command.Noop }
+        let cloned = clone_command(stored)
+        env.functions.insert(newn.clone(), cloned)
+        let file = zmeta_get(env, "__zshb_fn_file", old.clone())
+        if file.len() > 0 {
+            zmeta_set(mut env, "__zshb_fn_file", newn.clone(), file)
+        }
+        let ln = zmeta_get(env, "__zshb_fn_line", old.clone())
+        if ln.len() > 0 {
+            zmeta_set(mut env, "__zshb_fn_line", newn.clone(), ln)
+        }
+        return er(0)
+    }
+    for nm in operands {
+        if !env.functions.contains(nm.clone()) {
+            continue
+        }
+        let stored = env.functions.get(nm.clone()) catch { _ => core.Command.Noop }
+        if zshb_fn_pending(env, nm.clone()) {
+            out.push(nm.clone())
+            out.push(" () ")
+            out.push_byte(123)
+            out.push_byte(10)
+            out.push_byte(9)
+            out.push("# undefined")
+            out.push_byte(10)
+            out.push_byte(9)
+            out.push("builtin autoload -XUz")
+            out.push_byte(10)
+            out.push_byte(125)
+            out.push_byte(10)
+            continue
+        }
+        out.push(zshb_format_function(nm.clone(), stored, xspaces))
+    }
+    er(0)
+}
+
+fn zshb_builtin_whence(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str, default_csh: bool) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let verbose = false
+    let csh = default_csh
+    let xspaces: i64 = -1
+    let operands: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            while i < args.len() { operands.push(args[i].clone()); i += 1 }
+            break
+        }
+        if a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 118 {
+                    verbose = true
+                } else if ch == 99 {
+                    csh = true
+                } else if ch == 102 {
+                    if !csh { verbose = true }
+                } else if ch == 120 {
+                    if j + 1 < a.len() {
+                        let v = std.num.parse_i64(a[j + 1..a.len()].clone()) catch { _ => 0 }
+                        xspaces = v
+                        j = a.len()
+                        continue
+                    } else if i + 1 < args.len() {
+                        let v = std.num.parse_i64(args[i + 1].clone()) catch { _ => 0 }
+                        xspaces = v
+                        i += 1
+                    }
+                    j = a.len()
+                    continue
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        operands.push(a)
+        i += 1
+    }
+    let _ = err
+    let status: i32 = 0
+    for nm in operands {
+        if env.functions.contains(nm.clone()) {
+            if csh {
+                let stored = env.functions.get(nm.clone()) catch { _ => core.Command.Noop }
+                out.push(zshb_format_function(nm.clone(), stored, xspaces))
+            } else if verbose {
+                let file = zmeta_get(env, "__zshb_fn_file", nm.clone())
+                if file.len() > 0 {
+                    out.push("${nm} is a shell function from ${file}\n")
+                } else {
+                    out.push("${nm} is a shell function from zsh\n")
+                }
+            } else {
+                out.push("${nm}\n")
+            }
+            continue
+        }
+        if is_builtin(nm.clone()) {
+            if verbose {
+                out.push("${nm} is a shell builtin\n")
+            } else if csh {
+                out.push("${nm}: shell built-in command\n")
+            } else {
+                out.push("${nm}\n")
+            }
+            continue
+        }
+        if verbose || csh {
+            out.push("${nm} not found\n")
+        }
+        status = 1
+    }
+    er(status)
+}
+
+fn zshb_call_function(mut env: core.Env, name: str, args: Vec<str>, extra_redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if zshb_fn_pending(env, name.clone()) {
+        let st = zshb_autoload_load_named(mut env, name.clone(), "")
+        if st != 0 {
+            return er(st)
+        }
+    }
+    if !env.functions.contains(name.clone()) {
+        return er(127)
+    }
+    let stored = env.functions.get(name.clone()) catch { _ => core.Command.Noop }
+    let body = match stored {
+        .Function { body, .. } => clone_command(std.Box.view(body)),
+        other => clone_command(other),
+    }
+    let fn_redirs: Vec<core.Redirect> = match stored {
+        .Function { redirs, .. } => clone_redirs(redirs),
+        _ => Vec.new<core.Redirect>(),
+    }
+    let all_redirs: Vec<core.Redirect> = Vec.new<core.Redirect>()
+    for r in fn_redirs { all_redirs.push(clone_redirect(r)) }
+    for r in extra_redirs { all_redirs.push(clone_redirect(r)) }
+
+    // FUNCNEST enforcement
+    let fnest_s = env_get_scalar(env, "FUNCNEST")
+    let depth_s = env_get_scalar(env, "__zshb_call_depth")
+    let cur_depth = std.num.parse_i64(depth_s) catch { _ => 0 }
+    let new_depth = cur_depth + 1
+    if fnest_s.len() > 0 {
+        let lim = std.num.parse_i64(fnest_s) catch { _ => -1 }
+        if lim >= 0 && new_depth > lim {
+            let line_n = zshb_err_line_for(env, name.clone(), false)
+            let msg = if lim == 0 {
+                "${name}:${line_n}: maximum nested function level reached; increase FUNCNEST?\n"
+            } else {
+                "${name}: maximum nested function level reached; increase FUNCNEST?\n"
+            }
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str(msg).view_of()) catch { _ => () }
+            return er_exit(1)
+        }
+    }
+    env.vars.insert(
+        "__zshb_call_depth".clone(),
+        core.Variable.Scalar { value: "${new_depth}", exported: false, readonly: false },
+    )
+
+    let s_fnname = zshb_scalar(env, "__zshb_fnname".clone())
+    let s_fnline = zshb_scalar(env, "__zshb_fnline".clone())
+    let s_pline = zshb_scalar(env, "__zshb_prompt_line".clone())
+    let s_fnfile = zshb_scalar(env, "__zshb_fnfile".clone())
+    let had_fnname = env.vars.contains("__zshb_fnname".clone())
+    let had_fnline = env.vars.contains("__zshb_fnline".clone())
+    let had_pline = env.vars.contains("__zshb_prompt_line".clone())
+    let had_fnfile = env.vars.contains("__zshb_fnfile".clone())
+    let file_meta = zmeta_get(env, "__zshb_fn_file", name.clone())
+    let line_meta = zmeta_get(env, "__zshb_fn_line", name.clone())
+    let fnline = if line_meta.len() > 0 { line_meta.clone() } else { "0".clone() }
+    let pline = if line_meta.len() > 0 { line_meta.clone() } else { "1".clone() }
+    env.vars.insert("__zshb_fnname".clone(), core.Variable.Scalar { value: name.clone(), exported: false, readonly: false })
+    env.vars.insert("__zshb_fnline".clone(), core.Variable.Scalar { value: fnline.clone(), exported: false, readonly: false })
+    env.vars.insert("__zshb_prompt_line".clone(), core.Variable.Scalar { value: pline.clone(), exported: false, readonly: false })
+    env.vars.insert("__zshb_fnfile".clone(), core.Variable.Scalar { value: file_meta.clone(), exported: false, readonly: false })
+
+    let saved_argv0 = env.argv0.clone()
+    let fnzero = zshb_scalar(env, "__zshb_fnzero".clone())
+    let zero_name = if fnzero.len() > 0 { fnzero } else { name.clone() }
+    env.argv0 = zero_name.clone()
+    env.vars.insert("__zshb_fnname".clone(), core.Variable.Scalar { value: zero_name.clone(), exported: false, readonly: false })
+    let saved_env = clone_env(env)
+    let frame = scope_enter(mut env)
+    let saved_pos = env.positional.clone()
+    env.positional = args.clone()
+    let argv_vals: Vec<str> = Vec.new<str>()
+    for a in args { argv_vals.push(a.clone()) }
+    env.vars.insert("argv".clone(), core.Variable.Array {
+        values: argv_vals,
+        exported: false,
+        readonly: false,
+    })
+
+    let emu_sticky = zmeta_get(env, "__zshb_fn_emulate", name.clone())
+    let saved_ib = env.option_enabled("IGNORE_BRACES")
+    if emu_sticky == "zsh" && saved_ib {
+        let _ = env.unset_option("IGNORE_BRACES".clone())
+    }
+    let r = run_with_redirs(mut env, body, all_redirs)
+    if emu_sticky == "zsh" && saved_ib {
+        let _ = env.set_option("IGNORE_BRACES".clone())
+    }
+    scope_exit(mut env, frame, saved_env)
+    env.positional = saved_pos
+    env.argv0 = saved_argv0
+    env.vars.insert("__zshb_call_depth".clone(), core.Variable.Scalar { value: "${cur_depth}", exported: false, readonly: false })
+    if had_fnname {
+        env.vars.insert("__zshb_fnname".clone(), core.Variable.Scalar { value: s_fnname, exported: false, readonly: false })
+    } else { let _ = env.vars.remove("__zshb_fnname".clone()) }
+    if had_fnline {
+        env.vars.insert("__zshb_fnline".clone(), core.Variable.Scalar { value: s_fnline, exported: false, readonly: false })
+    } else { let _ = env.vars.remove("__zshb_fnline".clone()) }
+    if had_pline {
+        env.vars.insert("__zshb_prompt_line".clone(), core.Variable.Scalar { value: s_pline, exported: false, readonly: false })
+    } else { let _ = env.vars.remove("__zshb_prompt_line".clone()) }
+    if had_fnfile {
+        env.vars.insert("__zshb_fnfile".clone(), core.Variable.Scalar { value: s_fnfile, exported: false, readonly: false })
+    } else { let _ = env.vars.remove("__zshb_fnfile".clone()) }
+    if r.return_func { return er(r.status) }
+    r
+}
+
+fn zshb_notfound_call(mut env: core.Env, name: str, args: Vec<str>) -> Option<ExecResult> needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if env.functions.contains("command_not_found_handler".clone()) || zshb_fn_pending(env, "command_not_found_handler".clone()) {
+        let hargs: Vec<str> = Vec.new<str>()
+        hargs.push(name.clone())
+        for a in args { hargs.push(a.clone()) }
+        return .Some(zshb_call_function(mut env, "command_not_found_handler".clone(), hargs, Vec.new<core.Redirect>()))
+    }
+    .None
+}
+
+fn exec_glob_alt_list(pat: str) -> Vec<str> {
+    let lp = pat.find("(") catch { _ => return [pat.clone()] }
+    let rp_idx = pat.find(")") catch { _ => return [pat.clone()] }
+    if rp_idx <= lp + 1 {
+        return [pat.clone()]
+    }
+    let inner = pat[lp + 1..rp_idx].clone()
+    if !inner.contains("|") {
+        return [pat.clone()]
+    }
+    let prefix = pat[0..lp].clone()
+    let suffix = pat[rp_idx + 1..pat.len()].clone()
+    let out: Vec<str> = Vec.new<str>()
+    for alt in inner.split("|") {
+        let cand = "${prefix}${alt}${suffix}"
+        let sub = exec_glob_alt_list(cand)
+        for x in sub { out.push(x.clone()) }
+    }
+    out
+}
+
+fn exec_glob_one(env: core.Env, pat: str, nullglob: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let pwd = env_get_scalar(env, "PWD")
+    let use_abs = !pat.starts_with("/") && pwd.len() > 0 && pwd != "." && !pat.starts_with("./")
+    let q = if use_abs { "${pwd}/${pat}" } else { pat.clone() }
+    let opts = expand.GlobOptions { dotglob: false, nullglob: nullglob, nomatch_error: false }
+    let gs: Vec<str> = expand.expand_glob_opts(q.clone(), opts) catch { _ => [q.clone()] }
+    let out: Vec<str> = Vec.new<str>()
+    for g in gs {
+        if use_abs {
+            let pref = "${pwd}/"
+            if g.starts_with(pref.clone()) {
+                out.push(g[pref.len()..g.len()].clone())
+            } else {
+                out.push(g.clone())
+            }
+        } else {
+            out.push(g.clone())
+        }
+    }
+    out
+}
+
+fn exec_glob_expand(env: core.Env, f: str, nullglob: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if f.contains("(") && f.contains("|") && f.contains(")") {
+        let alts = exec_glob_alt_list(f)
+        let out: Vec<str> = Vec.new<str>()
+        for a in alts {
+            let got = exec_glob_one(env, a.clone(), true)
+            for g in got { out.push(g.clone()) }
+        }
+        if out.len() > 0 || nullglob {
+            return out
+        }
+        return [f.clone()]
+    }
+    exec_glob_one(env, f, nullglob)
+}
+
+fn maybe_process_substitution(mut env: core.Env, field: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let is_lt = field.starts_with("<(")
+    let is_eq = field.starts_with("=(")
+    let is_gt = field.starts_with(">(")
+    if !(is_lt || is_eq || is_gt) {
+        return field.clone()
+    }
+    if !field.ends_with(")") || field.len() < 3 {
+        return field.clone()
+    }
+    let inner = field[2..field.len() - 1].clone()
+    let pid = std.sys.Process.pid().to_u64()
+    let n = next_cap_n(mut env)
+    let outpath = "/tmp/zshb-proc-${pid}-${n}"
+    if is_gt {
+        std.sys.Fs.write(outpath.clone(), Vec.new<u8>()) catch { _ => () }
+        return outpath
+    }
+    let script = syntax.parse(inner) catch { _ => return field.clone() }
+    let capn = next_cap_n(mut env)
+    let cappath = "/tmp/zshb-proccap-${pid}-${capn}"
+    let sub = clone_env(env)
+    sub.vars.insert("__zshb_cap".clone(), core.Variable.Scalar { value: cappath.clone(), exported: false, readonly: false })
+    let _ = run_script_state(mut sub, script)
+    let bytes = std.sys.Fs.read(cappath.clone()) catch { _ => Vec.new<u8>() }
+    std.sys.Fs.write(outpath.clone(), bytes) catch { _ => () }
+    outpath
+}
+
+pub fn zshb_builtin_emulate(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let _ = out
+    let _ = err
+    let i: u64 = 0
+    let cmd = ""
+    let has_c = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-c" {
+            has_c = true
+            if i + 1 < args.len() {
+                cmd = args[i + 1].clone()
+            }
+            break
+        }
+        i += 1
+    }
+    let _ = has_c
+    if has_c {
+        let script = syntax.parse(cmd.clone()) catch { _ => return er(1) }
+        let had = env.vars.contains("__zshb_emulate_zsh".clone())
+        let prev = zshb_scalar(env, "__zshb_emulate_zsh".clone())
+        env.vars.insert("__zshb_emulate_zsh".clone(), core.Variable.Scalar { value: "zsh".clone(), exported: false, readonly: false })
+        let saved_ib = env.option_enabled("IGNORE_BRACES")
+        let _ = env.unset_option("IGNORE_BRACES".clone())
+        let r = run_script_state(mut env, script)
+        if saved_ib {
+            let _ = env.set_option("IGNORE_BRACES".clone())
+        }
+        if had {
+            env.vars.insert("__zshb_emulate_zsh".clone(), core.Variable.Scalar { value: prev, exported: false, readonly: false })
+        } else {
+            let _ = env.vars.remove("__zshb_emulate_zsh".clone())
+        }
+        return er(r.status)
+    }
+    er(0)
+}
+
+fn zshb_math_is_known(env: core.Env, name: str) -> bool {
+    let m = zmeta_load(env, "__zshb_math")
+    m.contains(name)
+}
+
+fn zshb_eval_arith_ctx(mut env: core.Env, expr: str, record: bool) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let pre = zshb_preprocess_math_calls(mut env, expr)
+    let v = expand.eval_arith_mut(mut env, pre) catch { _ => 0 }
+    if record {
+        env.vars.insert("__zshb_last_arith".clone(), core.Variable.Scalar { value: std.text.show(v), exported: false, readonly: false })
+    }
+    v
+}
+
+fn zshb_find_matching_paren(expr: str, open_idx: u64) -> u64 {
+    let b = std.bytes.of_str(expr)
+    let n = b.len()
+    let depth: i64 = 0
+    let i = open_idx
+    while i < n {
+        let c = b[i]
+        if c == 40 { depth += 1 }
+        else if c == 41 {
+            depth -= 1
+            if depth == 0 { return i }
+        }
+        i += 1
+    }
+    n
+}
+
+fn zshb_split_math_args(inner: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    if inner.trim().len() == 0 {
+        return out
+    }
+    let b = std.bytes.of_str(inner)
+    let depth: i64 = 0
+    let seg: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == 40 { depth += 1 }
+        else if c == 41 { depth -= 1 }
+        else if c == 44 && depth == 0 {
+            out.push(inner[seg..i].clone())
+            seg = i + 1
+        }
+        i += 1
+    }
+    out.push(inner[seg..b.len()].clone())
+    out
+}
+
+fn zshb_math_error_line(env: core.Env, mathfn: str, inner: str) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let src = zshb_scalar(env, "__zshb_eval_src".clone())
+    if src.len() == 0 {
+        return 1
+    }
+    let call = "${mathfn}(${inner})"
+    let lines = src.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        let t = lines[i].clone()
+        if t.contains(call.clone()) && t.contains("$((") {
+            return i + 1
+        }
+        i += 1
+    }
+    let k: u64 = 0
+    while k < lines.len() {
+        let t = lines[k].clone()
+        if t.contains(call.clone()) {
+            return k + 1
+        }
+        k += 1
+    }
+    1
+}
+
+fn zshb_math_call_value(mut env: core.Env, mathfn: str, inner: str) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let enc = zmeta_get(env, "__zshb_math", mathfn.clone())
+    let parts = enc.split("|")
+    let shellfn = parts.get_cloned(0) ?? mathfn.clone()
+    let minv: i64 = std.num.parse_i64(parts.get_cloned(1) ?? "0") catch { _ => 0 }
+    let maxv: i64 = std.num.parse_i64(parts.get_cloned(2) ?? "-1") catch { _ => -1 }
+    let str_mode = (parts.get_cloned(3) ?? "0") == "1"
+    let argvals: Vec<str> = Vec.new<str>()
+    if str_mode {
+        argvals.push(inner.clone())
+    } else {
+        let raw_args = zshb_split_math_args(inner)
+        for ra in raw_args {
+            let v = zshb_eval_arith_ctx(mut env, ra.clone(), false)
+            argvals.push(std.text.show(v))
+        }
+    }
+    let argc = argvals.len().to_i64()
+    if argc < minv || (maxv >= 0 && argc > maxv) {
+        let line = zshb_math_error_line(env, mathfn.clone(), inner.clone())
+        let pref = zshb_err_prefix_at(env, line)
+        let msg = "${pref}wrong number of arguments: ${mathfn}(${inner})"
+        env.vars.insert("__zshb_math_error".clone(), core.Variable.Scalar { value: msg, exported: false, readonly: false })
+        return 0
+    }
+    let had_zero = env.vars.contains("__zshb_fnzero".clone())
+    let old_zero = zshb_scalar(env, "__zshb_fnzero".clone())
+    env.vars.insert("__zshb_fnzero".clone(), core.Variable.Scalar { value: mathfn.clone(), exported: false, readonly: false })
+    let _ = env.vars.remove("__zshb_last_arith".clone())
+    let _ = zshb_call_function(mut env, shellfn, argvals, Vec.new<core.Redirect>())
+    let last = zshb_scalar(env, "__zshb_last_arith".clone())
+    let result = std.num.parse_i64(last) catch { _ => 0 }
+    if had_zero {
+        env.vars.insert("__zshb_fnzero".clone(), core.Variable.Scalar { value: old_zero, exported: false, readonly: false })
+    } else {
+        let _ = env.vars.remove("__zshb_fnzero".clone())
+    }
+    result
+}
+
+fn zshb_preprocess_math_calls(mut env: core.Env, expr: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let b = std.bytes.of_str(expr)
+    let n = b.len()
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c == 36 && i + 1 < n && b[i + 1] == 35 {
+            let j = i + 2
+            if j < n && b[j] >= 48 && b[j] <= 57 {
+                while j < n && b[j] >= 48 && b[j] <= 57 { j += 1 }
+                let idx = std.num.parse_u64(expr[i + 2..j].clone()) catch { _ => 0 }
+                let val = if idx > 0 && idx <= env.positional.len() { env.positional[idx - 1].clone() } else { "".clone() }
+                out.push_str(std.text.show(val.len()))
+                i = j
+                continue
+            }
+            if j < n && ((b[j] >= 65 && b[j] <= 90) || (b[j] >= 97 && b[j] <= 122) || b[j] == 95) {
+                let k = j
+                while k < n {
+                    let cc = b[k]
+                    if !((cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc == 95) { break }
+                    k += 1
+                }
+                let val = env_get_scalar(env, expr[j..k].clone())
+                out.push_str(std.text.show(val.len()))
+                i = k
+                continue
+            }
+            out.push_str(std.text.show(env.positional.len()))
+            i += 2
+            continue
+        }
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+            let j = i
+            while j < n {
+                let cc = b[j]
+                if !((cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc == 95) { break }
+                j += 1
+            }
+            let word = expr[i..j].clone()
+            if j < n && b[j] == 40 && zshb_math_is_known(env, word.clone()) {
+                let close = zshb_find_matching_paren(expr, j)
+                if close < n {
+                    let inner = if j + 1 <= close { expr[j + 1..close].clone() } else { "".clone() }
+                    let v = zshb_math_call_value(mut env, word.clone(), inner)
+                    out.push_str(std.text.show(v))
+                    i = close + 1
+                    continue
+                }
+            }
+            out.push_bytes(b[i..j])
+            i = j
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
 }

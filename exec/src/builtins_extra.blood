@@ -11,22 +11,24 @@
 namespace exec
 
 // ===========================================================================
-// print / echo
+// print / echo / printf
 // ===========================================================================
 
-/// Result of formatting a `print` or `echo` invocation.
+/// Result of formatting a `print`, `echo` or `printf` invocation.
 ///
 /// `text` is the lossy-UTF-8 rendering of `bytes` (exact for the ASCII/common
 /// corpus; raw escape bytes above 127 are preserved exactly in `bytes` and
 /// become U+00xx in `text`). `fd` is the `-u` target (default 1). `status` is
-/// 0 on success and 1 for an option/format error, whose message is in `err`
-/// (without the `zsh:print:N:` prefix the execution layer adds).
+/// 0 on success and 1 for an option/format error, whose message is in `err`.
+/// `err_kind` is 1 for an arithmetic evaluation error (reported without the
+/// builtin name in zsh's diagnostic prefix).
 pub struct PrintPlan {
     pub text: str
     pub bytes: Vec<u8>
     pub fd: i32
     pub status: i32
     pub err: str
+    pub err_kind: i32
 }
 
 priv struct PConf {
@@ -39,6 +41,17 @@ priv struct PConf {
     format: str
     reuse: bool
     echo_octal: bool
+    replace_dirs: bool
+    sort_mode: i32
+    sort_fold: bool
+    has_pattern: bool
+    expand_tabs: i32
+    tab_width: u64
+    columns: i64
+    columns_mode: i32
+    has_var: bool
+    var_name: str
+    prompt: bool
 }
 
 priv struct PrintParse {
@@ -59,26 +72,10 @@ priv struct Rendered {
     stop: bool
 }
 
-@derive(Copy)
-priv struct Spec {
-    next: u64
-    left: bool
-    zero: bool
-    width: u64
-    precision: i64
-    has_precision: bool
-    conv: u8
-}
-
-priv struct ArgTake {
-    value: str
-    ai: u64
-}
-
-priv struct PassOut {
-    data: Vec<u8>
-    ai: u64
-    stop: bool
+priv struct FVal {
+    kind: i32
+    value: f64
+    neg: bool
 }
 
 fn byte_vec(b: u8) -> Vec<u8> {
@@ -94,6 +91,7 @@ fn print_error(msg: str) -> PrintPlan {
         fd: 1,
         status: 1,
         err: msg.clone(),
+        err_kind: 0,
     }
 }
 
@@ -106,6 +104,15 @@ fn bad_option(ch: u8) -> PrintParse {
         rest: Vec.new<str>(),
         status: 1,
         err: mb.into_str_lossy(),
+    }
+}
+
+fn opt_error(msg: str) -> PrintParse {
+    PrintParse {
+        conf: default_print_conf(),
+        rest: Vec.new<str>(),
+        status: 1,
+        err: msg.clone(),
     }
 }
 
@@ -267,7 +274,7 @@ fn escape_one(bytes: [u8], i: u64, echo_octal: bool) -> EscOut {
         return EscOut { next: j, stop: false, data: ub.into_vec() }
     }
     if oct_digit(e) >= 0 {
-        // Print: \NNN up to 3 octal digits from e. Echo: \0NNN marker form.
+        // Print: \NNN up to 3 octal digits from e. Echo/%b: \0NNN marker form.
         let v: i64 = 0
         let cnt: u64 = 0
         let j = i + 1
@@ -347,21 +354,25 @@ fn default_print_conf() -> PConf {
         format: "",
         reuse: true,
         echo_octal: false,
+        replace_dirs: false,
+        sort_mode: 0,
+        sort_fold: false,
+        has_pattern: false,
+        expand_tabs: 0,
+        tab_width: 8,
+        columns: 0,
+        columns_mode: 0,
+        has_var: false,
+        var_name: "",
+        prompt: false,
     }
 }
 
 fn default_echo_conf(escapes: bool) -> PConf {
-    PConf {
-        newline: true,
-        escapes: escapes,
-        join_lines: false,
-        null_sep: false,
-        fd: 1,
-        has_format: false,
-        format: "",
-        reuse: true,
-        echo_octal: true,
-    }
+    let conf = default_print_conf()
+    conf.escapes = escapes
+    conf.echo_octal = true
+    conf
 }
 
 fn echo_cluster_ok(a: str) -> bool {
@@ -419,7 +430,19 @@ fn substr(s: str, lo: u64, hi: u64) -> str {
     b.into_str_lossy()
 }
 
-/// Parse print-style options: -n -r -R -l -N -u[n] -f[fmt], plus `--`/`-`.
+fn parse_positive_int(s: str) -> i64 {
+    if !is_all_decimal(s) {
+        return -1
+    }
+    let v = parse_decimal(s)
+    if v <= 0 {
+        return -1
+    }
+    v
+}
+
+/// Parse print-style options: -n -r -R -l -N -u[n] -f[fmt] -D -o -O -i -m
+/// -C[n] -c -v[var] -x[n] -X[n] -P, plus `--`/`-`.
 fn parse_print(args: Vec<str>) -> PrintParse {
     let conf = default_print_conf()
     let rest = Vec.new<str>()
@@ -458,19 +481,43 @@ fn parse_print(args: Vec<str>) -> PrintParse {
                 } else if ch == 78 {
                     conf.null_sep = true
                     j += 1
+                } else if ch == 68 {
+                    conf.replace_dirs = true
+                    j += 1
+                } else if ch == 111 {
+                    conf.sort_mode = 1
+                    j += 1
+                } else if ch == 79 {
+                    conf.sort_mode = 2
+                    j += 1
+                } else if ch == 105 {
+                    conf.sort_fold = true
+                    j += 1
+                } else if ch == 109 {
+                    conf.has_pattern = true
+                    j += 1
+                } else if ch == 80 {
+                    conf.prompt = true
+                    j += 1
+                } else if ch == 99 {
+                    conf.columns_mode = 1
+                    j += 1
+                } else if ch == 112 {
+                    // coprocess output; no coprocess in non-interactive shell
+                    j += 1
                 } else if ch == 82 {
                     delegate_echo = true
                     echo_default_esc = false
                     j += 1
                 } else if ch == 117 {
-                    let val: str = ""
+                    let val = ""
                     if j + 1 < a.len() {
                         val = substr(a, j + 1, a.len())
                     } else if i + 1 < n {
                         val = args[i + 1].clone()
                         advance = 2
                     } else {
-                        return bad_option(117)
+                        return opt_error("argument expected: -u")
                     }
                     if !is_all_decimal(val) {
                         conf.fd = -1
@@ -487,8 +534,66 @@ fn parse_print(args: Vec<str>) -> PrintParse {
                         conf.format = args[i + 1].clone()
                         advance = 2
                     } else {
-                        return bad_option(102)
+                        return opt_error("argument expected: -f")
                     }
+                    j = a.len()
+                } else if ch == 67 {
+                    let val = ""
+                    if j + 1 < a.len() {
+                        val = substr(a, j + 1, a.len())
+                    } else if i + 1 < n {
+                        val = args[i + 1].clone()
+                        advance = 2
+                    } else {
+                        return opt_error("argument expected: -C")
+                    }
+                    let cv = parse_positive_int(val)
+                    if cv < 0 {
+                        let mb = std.bytes.Bytes.new()
+                        mb.push_str("number expected after -C: ")
+                        mb.push_str(val)
+                        return opt_error(mb.into_str_lossy())
+                    }
+                    conf.columns_mode = 2
+                    conf.columns = cv
+                    j = a.len()
+                } else if ch == 118 {
+                    let val = ""
+                    if j + 1 < a.len() {
+                        val = substr(a, j + 1, a.len())
+                    } else if i + 1 < n {
+                        val = args[i + 1].clone()
+                        advance = 2
+                    } else {
+                        return opt_error("argument expected: -v")
+                    }
+                    conf.has_var = true
+                    conf.var_name = val
+                    j = a.len()
+                } else if ch == 120 || ch == 88 {
+                    let val = ""
+                    if j + 1 < a.len() {
+                        val = substr(a, j + 1, a.len())
+                    } else if i + 1 < n {
+                        val = args[i + 1].clone()
+                        advance = 2
+                    } else {
+                        let mb = std.bytes.Bytes.new()
+                        mb.push_str("positive integer expected after -")
+                        mb.push_byte(ch)
+                        return opt_error(mb.into_str_lossy())
+                    }
+                    let tv = parse_positive_int(val)
+                    if tv < 0 {
+                        let mb = std.bytes.Bytes.new()
+                        mb.push_str("positive integer expected after -")
+                        mb.push_byte(ch)
+                        mb.push_str(": ")
+                        mb.push_str(val)
+                        return opt_error(mb.into_str_lossy())
+                    }
+                    conf.expand_tabs = if ch == 88 { 2 } else { 1 }
+                    conf.tab_width = tv.to_u64()
                     j = a.len()
                 } else {
                     return bad_option(ch)
@@ -517,338 +622,1634 @@ fn parse_print(args: Vec<str>) -> PrintParse {
     PrintParse { conf: conf, rest: rest, status: 0, err: "" }
 }
 
-fn finalize(move out: std.bytes.Bytes, fd: i32) -> PrintPlan {
+fn latin1_text(b: [u8]) -> str {
+    let s = ""
+    let i: u64 = 0
+    while i < b.len() {
+        std.text.push_scalar(mut s, b[i].to_u32())
+        i += 1
+    }
+    s
+}
+
+fn finalize_plan(move out: std.bytes.Bytes, fd: i32, status: i32, err: str, err_kind: i32) -> PrintPlan {
     let bytes = out.into_vec()
-    let text = std.text.from_utf8_lossy(bytes.view_of())
-    PrintPlan { text: text, bytes: bytes, fd: fd, status: 0, err: "" }
+    let text = latin1_text(bytes.view_of())
+    PrintPlan { text: text, bytes: bytes, fd: fd, status: status, err: err.clone(), err_kind: err_kind }
 }
 
-// ---- printf-style (-f) formatting ---------------------------------------
-
-fn parse_spec(fb: [u8], p: u64) -> Spec {
-    let n = fb.len()
-    let j = p + 1
-    let left = false
-    let zero = false
-    let flags = true
-    while flags && j < n {
-        let c = fb[j]
-        if c == 45 {
-            left = true
-            j += 1
-        } else if c == 48 {
-            zero = true
-            j += 1
-        } else {
-            flags = false
-        }
-    }
-    let width: u64 = 0
-    while j < n && fb[j] >= 48 && fb[j] <= 57 {
-        width = width * 10 + (fb[j] - 48).to_u64()
-        j += 1
-    }
-    let has_precision = false
-    let precision: i64 = 0
-    if j < n && fb[j] == 46 {
-        has_precision = true
-        j += 1
-        while j < n && fb[j] >= 48 && fb[j] <= 57 {
-            precision = precision * 10 + (fb[j] - 48).to_i64()
-            j += 1
-        }
-    }
-    let conv: u8 = if j < n { fb[j] } else { 37 }
-    let next = if j < n { j + 1 } else { j }
-    Spec {
-        next: next,
-        left: left,
-        zero: zero,
-        width: width,
-        precision: precision,
-        has_precision: has_precision,
-        conv: conv,
-    }
+fn finalize(move out: std.bytes.Bytes, fd: i32) -> PrintPlan {
+    finalize_plan(move out, fd, 0, "", 0)
 }
 
-fn next_arg(args: Vec<str>, ai: u64) -> ArgTake {
-    if ai < args.len() {
-        ArgTake { value: args[ai].clone(), ai: ai + 1 }
+// ---- sorting / pattern helpers -------------------------------------------
+
+fn ascii_lower_byte(c: u8) -> u8 {
+    if c >= 65 && c <= 90 {
+        c + 32
     } else {
-        ArgTake { value: "", ai: ai }
+        c
     }
 }
 
-fn format_integer(arg: str) -> i64 {
-    if is_all_decimal(arg) {
-        return parse_decimal(arg)
+fn str_compare(a: str, b: str, fold: bool) -> i64 {
+    let ab = std.bytes.of_str(a)
+    let bb = std.bytes.of_str(b)
+    let an = ab.len()
+    let bn = bb.len()
+    let n = if an < bn { an } else { bn }
+    let i: u64 = 0
+    while i < n {
+        let ac = if fold { ascii_lower_byte(ab[i]) } else { ab[i] }
+        let bc = if fold { ascii_lower_byte(bb[i]) } else { bb[i] }
+        if ac < bc {
+            return -1
+        }
+        if ac > bc {
+            return 1
+        }
+        i += 1
     }
-    // zsh printf evaluates arithmetic; this helper accepts plain integers and
-    // otherwise mirrors arithmetic evaluation of a bare unset name: 0.
+    if an < bn {
+        return -1
+    }
+    if an > bn {
+        return 1
+    }
     0
 }
 
-fn hex_bytes(v: i64, upper: bool) -> Vec<u8> {
+/// Stable insertion sort matching zsh's -o/-O/-i argument ordering.
+fn sort_args(items: Vec<str>, fold: bool, reverse: bool) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < items.len() {
+        let cur = items.get_cloned(i) ?? ""
+        let res = Vec.new<str>()
+        let inserted = false
+        let k: u64 = 0
+        while k < out.len() {
+            let old = out.get_cloned(k) ?? ""
+            let c = str_compare(cur.clone(), old.clone(), fold)
+            let less = if reverse { c > 0 } else { c < 0 }
+            if !inserted && less {
+                res.push(cur.clone())
+                inserted = true
+            }
+            res.push(old)
+            k += 1
+        }
+        if !inserted {
+            res.push(cur)
+        }
+        out = res
+        i += 1
+    }
+    out
+}
+
+fn filter_pattern(items: Vec<str>, pat: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for a in items {
+        if glob_match(pat.clone(), a.clone()) {
+            out.push(a.clone())
+        }
+    }
+    out
+}
+
+// ---- directory replacement (-D) ------------------------------------------
+
+fn replace_dir_prefix_bytes(data: Vec<u8>, home: str) -> Vec<u8> {
+    if home.len() == 0 {
+        return data.clone()
+    }
+    let hb = std.bytes.of_str(home)
+    let hn = hb.len()
+    let n = data.len()
+    if n < hn {
+        return data.clone()
+    }
+    let i: u64 = 0
+    while i < hn {
+        if data[i] != hb[i] {
+            return data.clone()
+        }
+        i += 1
+    }
+    if n > hn && data[hn] != 47 {
+        return data.clone()
+    }
     let out = std.bytes.Bytes.new()
-    let x = v
-    if x < 0 {
-        out.push_byte(45)
+    out.push_byte(126)
+    if n > hn {
+        out.push_bytes(data[hn..n])
     }
-    let av = if x < 0 { -x } else { x }
-    if av == 0 {
+    out.into_vec()
+}
+
+// ---- tab expansion (-x/-X) -----------------------------------------------
+
+fn expand_tabs_arg(data: Vec<u8>, width: u64, all: bool, startpos_in: u64, mut out: std.bytes.Bytes) -> u64 {
+    let startpos = startpos_in
+    let at_start = true
+    let i: u64 = 0
+    let n = data.len()
+    while i < n {
+        let c = data[i]
+        if c == 9 {
+            if all || at_start {
+                if width <= 0 || startpos % width == 0 {
+                    out.push_byte(32)
+                    startpos += 1
+                }
+                if width > 0 {
+                    while startpos % width != 0 {
+                        out.push_byte(32)
+                        startpos += 1
+                    }
+                }
+            } else {
+                if width > 0 {
+                    startpos += width - startpos % width
+                }
+                out.push_byte(9)
+            }
+            i += 1
+            continue
+        }
+        if c == 10 || c == 13 {
+            out.push_byte(c)
+            startpos = 0
+            at_start = true
+            i += 1
+            continue
+        }
+        at_start = false
+        out.push_byte(c)
+        startpos += 1
+        i += 1
+    }
+    startpos
+}
+
+// ---- prompt expansion (-P) -----------------------------------------------
+
+fn prompt_expand(env: core.Env, s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bytes = std.bytes.of_str(s)
+    let n = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        if bytes[i] != 37 {
+            out.push_byte(bytes[i])
+            i += 1
+            continue
+        }
+        if i + 1 >= n {
+            out.push_byte(37)
+            i += 1
+            continue
+        }
+        let c = bytes[i + 1]
+        if c == 37 {
+            out.push_byte(37)
+            i += 2
+            continue
+        }
+        let fnname = match env.vars.lookup("__zshb_fnname") {
+            .Some(v) => match v { .Scalar { value, .. } => value.clone(), _ => "" },
+            .None => "",
+        }
+        if c == 78 {
+            if fnname.len() > 0 {
+                out.push_str(fnname)
+            } else {
+                out.push_str(env.argv0.clone())
+            }
+            i += 2
+            continue
+        }
+        if c == 105 {
+            let line = match env.vars.lookup("__zshb_fnline") {
+                .Some(v) => match v { .Scalar { value, .. } => value.clone(), _ => "0" },
+                .None => "0",
+            }
+            out.push_str(line)
+            i += 2
+            continue
+        }
+        if c == 73 {
+            let line = match env.vars.lookup("__zshb_prompt_line") {
+                .Some(v) => match v { .Scalar { value, .. } => value.clone(), _ => "" },
+                .None => "",
+            }
+            let v = if line.len() > 0 { line.clone() } else { "1".clone() }
+            out.push_str(v)
+            i += 2
+            continue
+        }
+        if c >= 49 && c <= 57 {
+            let j = i + 1
+            while j < n && bytes[j] >= 48 && bytes[j] <= 57 {
+                j += 1
+            }
+            if j < n && bytes[j] == 120 {
+                let want = std.num.parse_u64(substr(s, i + 1, j)) catch { _ => 1 }
+                let fpath = match env.vars.lookup("__zshb_fnfile") {
+                    .Some(v) => match v { .Scalar { value, .. } => value.clone(), _ => "" },
+                    .None => "",
+                }
+                let path = if fpath.len() > 0 { fpath } else { env.argv0.clone() }
+                let parts = path.split("/")
+                let kept: Vec<str> = Vec.new<str>()
+                let start = if parts.len() > want { parts.len() - want } else { 0 }
+                let k: u64 = start
+                while k < parts.len() {
+                    let comp = parts.get_cloned(k) ?? ""
+                    if comp.len() > 0 {
+                        kept.push(comp.clone())
+                    }
+                    k += 1
+                }
+                out.push_str(std.text.join(kept, "/"))
+                i = j + 1
+                continue
+            }
+        }
+        if c == 120 {
+            let fpath = match env.vars.lookup("__zshb_fnfile") {
+                .Some(v) => match v { .Scalar { value, .. } => value.clone(), _ => "" },
+                .None => "",
+            }
+            if fpath.len() > 0 {
+                out.push_str(fpath)
+            } else if fnname.len() > 0 {
+                out.push_str(fnname)
+            } else {
+                out.push_str(env.argv0.clone())
+            }
+            i += 2
+            continue
+        }
+        out.push_byte(37)
+        out.push_byte(c)
+        i += 2
+    }
+    out.into_str_lossy()
+}
+
+// ---- arithmetic / conversion helpers ------------------------------------
+
+fn char_quote_value(s: str) -> i64 {
+    let b = std.bytes.of_str(s)
+    let n = b.len()
+    if n < 2 {
+        if n == 1 && b[0] != 39 && b[0] != 34 {
+            return b[0].to_i64()
+        }
+        return 0
+    }
+    let i = if b[0] == 39 || b[0] == 34 { 1u64 } else { 0u64 }
+    if i >= n {
+        return 0
+    }
+    let c0 = b[i]
+    if c0 < 128 {
+        return c0.to_i64()
+    }
+    if c0 >= 240 && i + 3 < n {
+        let cp = ((c0 & 7).to_i64() << 18) | ((b[i + 1] & 63).to_i64() << 12) |
+            ((b[i + 2] & 63).to_i64() << 6) | (b[i + 3] & 63).to_i64()
+        return cp
+    }
+    if c0 >= 224 && i + 2 < n {
+        let cp = ((c0 & 15).to_i64() << 12) | ((b[i + 1] & 63).to_i64() << 6) |
+            (b[i + 2] & 63).to_i64()
+        return cp
+    }
+    if c0 >= 192 && i + 1 < n {
+        let cp = ((c0 & 31).to_i64() << 6) | (b[i + 1] & 63).to_i64()
+        return cp
+    }
+    c0.to_i64()
+}
+
+fn find_float_literal(s: str) -> i64 {
+    // -2 not float, -1 not float, 0 no dot, 1 float, 2 malformed
+    let b = std.bytes.of_str(s)
+    let n = b.len()
+    if n == 0 {
+        return 0
+    }
+    let i: u64 = 0
+    if b[0] == 43 || b[0] == 45 {
+        i = 1
+        if i >= n {
+            return 0
+        }
+    }
+    let digits: u64 = 0
+    while i < n && b[i] >= 48 && b[i] <= 57 {
+        digits += 1
+        i += 1
+    }
+    if i >= n || b[i] != 46 {
+        return 0
+    }
+    i += 1
+    let frac: u64 = 0
+    while i < n && b[i] >= 48 && b[i] <= 57 {
+        frac += 1
+        i += 1
+    }
+    if digits == 0 && frac == 0 {
+        return 2
+    }
+    if i < n && (b[i] == 101 || b[i] == 69) {
+        i += 1
+        if i < n && (b[i] == 43 || b[i] == 45) {
+            i += 1
+        }
+        let ed: u64 = 0
+        while i < n && b[i] >= 48 && b[i] <= 57 {
+            ed += 1
+            i += 1
+        }
+        if ed == 0 {
+            return 2
+        }
+    }
+    if i != n {
+        return 2
+    }
+    1
+}
+
+fn parse_fval(s: str) -> FVal {
+    let b = std.bytes.of_str(s)
+    let n = b.len()
+    let i: u64 = 0
+    while i < n && (b[i] == 32 || b[i] == 9) {
+        i += 1
+    }
+    let neg = false
+    if i < n && b[i] == 45 {
+        neg = true
+        i += 1
+    } else if i < n && b[i] == 43 {
+        i += 1
+    }
+    // inf / infinity / nan
+    let rest = if i < n { substr(s, i, n) } else { "" }
+    let low = std.text.ascii_lower_str(rest)
+    if low == "inf" || low == "infinity" {
+        let v = std.f64.INFINITY
+        return FVal { kind: if neg { 2 } else { 1 }, value: v, neg: neg }
+    }
+    if low == "nan" {
+        return FVal { kind: 3, value: std.f64.NAN, neg: false }
+    }
+    // decimal literal
+    let val: f64 = 0.0
+    let digits: u64 = 0
+    while i < n && b[i] >= 48 && b[i] <= 57 {
+        val = val * 10.0 + (b[i] - 48).to_f64()
+        digits += 1
+        i += 1
+    }
+    if i < n && b[i] == 46 {
+        i += 1
+        let scale: f64 = 0.1
+        while i < n && b[i] >= 48 && b[i] <= 57 {
+            val = val + (b[i] - 48).to_f64() * scale
+            scale = scale * 0.1
+            digits += 1
+            i += 1
+        }
+    }
+    if digits == 0 {
+        // try arithmetic expression
+        let tmp_env = core.Env.new()
+        let av = eval_num_arithmetic(mut tmp_env, s.clone())
+        return FVal { kind: 0, value: av.value.to_f64(), neg: false }
+    }
+    if i < n && (b[i] == 101 || b[i] == 69) {
+        let ei = i + 1
+        let eneg = false
+        if ei < n && (b[ei] == 45 || b[ei] == 43) {
+            eneg = b[ei] == 45
+            ei += 1
+        }
+        let exp: i64 = 0
+        while ei < n && b[ei] >= 48 && b[ei] <= 57 {
+            exp = exp * 10 + (b[ei] - 48).to_i64()
+            ei += 1
+        }
+        if eneg {
+            exp = -exp
+        }
+        let k: i64 = 0
+        while k < exp {
+            val = val * 10.0
+            k += 1
+        }
+        while k > exp {
+            val = val / 10.0
+            k -= 1
+        }
+        i = ei
+    }
+    while i < n && (b[i] == 32 || b[i] == 9) {
+        i += 1
+    }
+    if i < n {
+        // prefix stopped early: let arithmetic parse expressions like 1+2
+        let tmp_env = core.Env.new()
+        let av = eval_num_arithmetic(mut tmp_env, s.clone())
+        return FVal { kind: 0, value: av.value.to_f64(), neg: false }
+    }
+    if neg {
+        val = -val
+    }
+    FVal { kind: 0, value: val, neg: neg }
+}
+
+priv struct MathOut {
+    value: i64
+    ok: bool
+    msg: str
+}
+
+fn bad_math_message(arg: str) -> str {
+    let b = std.bytes.of_str(arg)
+    let n = b.len()
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+            if i > 0 {
+                let p = b[i - 1]
+                if p >= 48 && p <= 57 {
+                    let tail = substr(arg, i, n)
+                    return "bad math expression: operator expected at `${tail}'"
+                }
+            }
+        }
+        i += 1
+    }
+    "bad math expression: operator expected"
+}
+
+fn eval_num_arithmetic(mut env: core.Env, arg: str) -> MathOut {
+    let ok = true
+    let msg = ""
+    let v = expand.eval_arith_mut(mut env, arg.clone()) catch { e => {
+        ok = false
+        msg = bad_math_message(arg.clone())
+        let _ = e
+        0
+    } }
+    MathOut { value: v, ok: ok, msg: msg }
+}
+
+fn eval_int_arg(mut env: core.Env, arg: str) -> MathOut {
+    let b = std.bytes.of_str(arg)
+    if b.len() > 0 && (b[0] == 39 || b[0] == 34) {
+        return MathOut { value: char_quote_value(arg), ok: true, msg: "" }
+    }
+    if find_float_literal(arg.clone()) == 1 {
+        let fv = parse_fval(arg.clone())
+        if fv.kind == 3 {
+            return MathOut { value: 0, ok: true, msg: "" }
+        }
+        if fv.kind == 1 {
+            return MathOut { value: 0, ok: false, msg: "bad math expression: invalid float" }
+        }
+        if fv.kind == 2 {
+            return MathOut { value: 0, ok: false, msg: "bad math expression: invalid float" }
+        }
+        return MathOut { value: fv.value.to_i64(), ok: true, msg: "" }
+    }
+    eval_num_arithmetic(mut env, arg)
+}
+
+fn eval_uint_arg(mut env: core.Env, arg: str) -> MathOut {
+    let b = std.bytes.of_str(arg)
+    if b.len() > 0 && (b[0] == 39 || b[0] == 34) {
+        return MathOut { value: char_quote_value(arg), ok: true, msg: "" }
+    }
+    if is_all_decimal(arg.clone()) {
+        return MathOut { value: parse_decimal(arg), ok: true, msg: "" }
+    }
+    eval_num_arithmetic(mut env, arg)
+}
+
+// ---- integer/float formatting -------------------------------------------
+
+fn uint_digits(v: u64, base: u64, upper: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    if v == 0 {
         out.push_byte(48)
-        return out.into_vec()
-    }
-    let digits: [u8; 16] = if upper {
-        b"0123456789ABCDEF"
-    } else {
-        b"0123456789abcdef"
+        return out.into_str_lossy()
     }
     let tmp = Vec.new<u8>()
-    let y = av.to_u64()
+    let y = v
     while y > 0 {
-        tmp.push(digits[y % 16])
-        y /= 16
+        let d = (y % base).to_u8()
+        let ch: u8 = if d < 10 {
+            48 + d
+        } else if upper {
+            55 + d
+        } else {
+            87 + d
+        }
+        tmp.push(ch)
+        y /= base
     }
     let k = tmp.len()
     while k > 0 {
         k -= 1
         out.push_byte(tmp[k])
     }
-    out.into_vec()
+    out.into_str_lossy()
 }
 
-/// One pass of a printf format over args starting at cursor `ai`.
-fn printf_pass(fmt: str, args: Vec<str>, ai_in: u64) -> PassOut {
-    let out = std.bytes.Bytes.new()
-    let fb = std.bytes.of_str(fmt)
-    let n = fb.len()
+fn push_repeat(mut out: std.bytes.Bytes, ch: u8, count: u64) {
     let i: u64 = 0
-    let seg: u64 = 0
-    let ai = ai_in
-    while i < n {
-        let c = fb[i]
-        if c == 92 {
-            out.push_bytes(fb[seg..i])
-            let step = escape_one(fb.view_of(), i, false)
-            out.push_bytes(step.data.view_of())
-            if step.stop {
-                return PassOut { data: out.into_vec(), ai: ai, stop: true }
-            }
-            i = step.next
-            seg = i
-            continue
+    while i < count {
+        out.push_byte(ch)
+        i += 1
+    }
+}
+
+fn pad_formatted(mut out: std.bytes.Bytes, sign: str, prefix: str, digits: str,
+                 width: u64, left: bool, zero: bool, zero_ok: bool) {
+    let total = sign.len() + prefix.len() + digits.len()
+    if left {
+        out.push_str(sign)
+        out.push_str(prefix)
+        out.push_str(digits)
+        if width > total {
+            push_repeat(mut out, 32, width - total)
         }
-        if c == 37 {
-            out.push_bytes(fb[seg..i])
-            if i + 1 < n && fb[i + 1] == 37 {
-                out.push_byte(37)
-                i += 2
-                seg = i
-                continue
+        return
+    }
+    if zero && zero_ok && width > total {
+        out.push_str(sign)
+        out.push_str(prefix)
+        push_repeat(mut out, 48, width - total)
+        out.push_str(digits)
+        return
+    }
+    if width > total {
+        push_repeat(mut out, 32, width - total)
+    }
+    out.push_str(sign)
+    out.push_str(prefix)
+    out.push_str(digits)
+}
+
+fn format_int_spec(mut out: std.bytes.Bytes, val: i64, signed: bool, base: u64, upper: bool,
+                   alt: bool, plus: bool, space: bool, left: bool, zero: bool,
+                   width: u64, has_prec: bool, prec: i64) {
+    let sign = ""
+    let uv: u64 = if val < 0 { val.to_u64() } else { val.to_u64() }
+    if signed {
+        if val < 0 {
+            sign = "-"
+        } else if plus {
+            sign = "+"
+        } else if space {
+            sign = " "
+        }
+    }
+    let mag: u64 = if signed {
+        if val < 0 {
+            0u64 - uv
+        } else {
+            uv
+        }
+    } else {
+        uv
+    }
+    let prefix = ""
+    if alt && base == 16 && mag != 0 {
+        prefix = if upper { "0X" } else { "0x" }
+    }
+    if alt && base == 8 && mag != 0 {
+        prefix = "0"
+    }
+    let digits = if has_prec && prec == 0 && mag == 0 {
+        "".clone()
+    } else {
+        let d = uint_digits(mag, base, upper)
+        if has_prec && prec > d.len().to_i64() {
+            let z = (prec - d.len().to_i64()).to_u64()
+            let b = std.bytes.Bytes.new()
+            push_repeat(mut b, 48, z)
+            b.push_str(d)
+            b.into_str_lossy()
+        } else {
+            d
+        }
+    }
+    let zero_ok = !has_prec
+    pad_formatted(mut out, sign, prefix, digits, width, left, zero, zero_ok)
+}
+
+fn trim_float_tail(s: str) -> str {
+    // Strip trailing zeros after a decimal point, and a bare trailing dot.
+    if s.contains(".") && !s.contains("e") && !s.contains("E") {
+        let b = std.bytes.of_str(s)
+        let mut_end = b.len()
+        while mut_end > 0 && b[mut_end - 1] == 48 {
+            mut_end -= 1
+        }
+        if mut_end > 0 && b[mut_end - 1] == 46 {
+            mut_end -= 1
+        }
+        return substr(s, 0, mut_end)
+    }
+    s.clone()
+}
+
+fn format_float_special(mut out: std.bytes.Bytes, fv: FVal, conv: u8,
+                        plus: bool, space: bool, left: bool, zero: bool, width: u64) {
+    let body = if fv.kind == 3 {
+        "nan".clone()
+    } else if fv.kind == 2 {
+        "-inf".clone()
+    } else if fv.kind == 1 {
+        if plus {
+            "+inf".clone()
+        } else if space {
+            " inf".clone()
+        } else {
+            "inf".clone()
+        }
+    } else {
+        "".clone()
+    }
+    let _ = conv
+    pad_formatted(mut out, "", "", body, width, left, zero, false)
+}
+
+fn format_float_spec(mut out: std.bytes.Bytes, fv: FVal, conv: u8,
+                     plus: bool, space: bool, left: bool, zero: bool,
+                     width: u64, has_prec: bool, prec_in: i64) {
+    if fv.kind != 0 {
+        format_float_special(mut out, fv, conv, plus, space, left, zero, width)
+        return
+    }
+    let prec: i64 = if has_prec && prec_in >= 0 { prec_in } else { 6 }
+    let x = fv.value
+    let sign = ""
+    if x < 0.0 || fv.neg {
+        sign = "-"
+    } else if plus {
+        sign = "+"
+    } else if space {
+        sign = " "
+    }
+    let ax = if fv.neg && x == 0.0 { 0.0 } else if x < 0.0 { -x } else { x }
+    let body = if conv == 102 {
+        // %f
+        std.text.fmt_f64_fixed(ax, prec.to_u64())
+    } else if conv == 101 || conv == 69 {
+        // %e / %E
+        let sci = std.text.fmt_f64_sci(ax, prec.to_u64())
+        if conv == 69 {
+            std.text.ascii_upper_str(sci)
+        } else {
+            sci
+        }
+    } else {
+        // %g / %G
+        let p = if prec <= 0 { 1 } else { prec }
+        let exp: i64 = if ax == 0.0 {
+            0
+        } else {
+            let e: i64 = 0
+            let y = ax
+            if y >= 1.0 {
+                let t = y
+                loop {
+                    if t < 10.0 {
+                        break
+                    }
+                    t = t / 10.0
+                    e += 1
+                }
+            } else {
+                let t = y
+                loop {
+                    if t >= 1.0 {
+                        break
+                    }
+                    t = t * 10.0
+                    e -= 1
+                }
             }
-            let sp = parse_spec(fb.view_of(), i)
-            i = sp.next
-            seg = i
-            let conv = sp.conv
-            if conv == 115 || conv == 98 {
-                let t = next_arg(args, ai)
-                ai = t.ai
-                let r = render_escaped(t.value, conv == 98, true)
-                if r.stop {
-                    out.push_bytes(r.data.view_of())
-                    return PassOut { data: out.into_vec(), ai: ai, stop: true }
-                }
-                let rb = r.data
-                if sp.has_precision && sp.precision >= 0 {
-                    let p = sp.precision.to_u64()
-                    if p < rb.len() {
-                        let truncated = rb.slice(0, p)
-                        rb = truncated
-                    }
-                }
-                let used = rb.len()
-                if !sp.left && sp.width > used {
-                    let pad = sp.width - used
-                    let pc: u8 = if sp.zero { 48 } else { 32 }
-                    let z: u64 = 0
-                    while z < pad {
-                        out.push_byte(pc)
-                        z += 1
-                    }
-                }
-                out.push_bytes(rb.view_of())
-                if sp.left && sp.width > used {
-                    let pad = sp.width - used
-                    let z: u64 = 0
-                    while z < pad {
-                        out.push_byte(32)
-                        z += 1
-                    }
-                }
-                continue
+            e
+        }
+        let body_g = if exp < -4 || exp >= p {
+            let decimals = if p - 1 < 0 { 0 } else { p - 1 }
+            let sci = std.text.fmt_f64_sci(ax, decimals.to_u64())
+            let mant = if sci.contains("e") {
+                let idx = sci.find("e") catch { _ => sci.len() }
+                substr(sci, 0, idx)
+            } else {
+                sci.clone()
             }
-            if conv == 100 || conv == 105 {
-                let t = next_arg(args, ai)
-                ai = t.ai
-                let val = format_integer(t.value)
-                let nb = std.bytes.Bytes.new()
-                nb.push_i64(val)
-                let rb = nb.into_vec()
-                let used = rb.len()
-                if !sp.left && sp.width > used {
-                    let pad = sp.width - used
-                    let pc: u8 = if sp.zero { 48 } else { 32 }
-                    let z: u64 = 0
-                    while z < pad {
-                        out.push_byte(pc)
-                        z += 1
-                    }
-                }
-                out.push_bytes(rb.view_of())
-                if sp.left && sp.width > used {
-                    let pad = sp.width - used
-                    let z: u64 = 0
-                    while z < pad {
-                        out.push_byte(32)
-                        z += 1
-                    }
-                }
-                continue
+            let exp_part = if sci.contains("e") {
+                let idx = sci.find("e") catch { _ => sci.len() }
+                substr(sci, idx, sci.len())
+            } else {
+                "".clone()
             }
-            if conv == 120 || conv == 88 {
-                let t = next_arg(args, ai)
-                ai = t.ai
-                let val = format_integer(t.value)
-                let rb = hex_bytes(val, conv == 88)
-                let used = rb.len()
-                if !sp.left && sp.width > used {
-                    let pad = sp.width - used
-                    let pc: u8 = if sp.zero { 48 } else { 32 }
-                    let z: u64 = 0
-                    while z < pad {
-                        out.push_byte(pc)
-                        z += 1
-                    }
-                }
-                out.push_bytes(rb.view_of())
-                if sp.left && sp.width > used {
-                    let pad = sp.width - used
-                    let z: u64 = 0
-                    while z < pad {
-                        out.push_byte(32)
-                        z += 1
-                    }
-                }
-                continue
-            }
-            if conv == 99 {
-                let t = next_arg(args, ai)
-                ai = t.ai
-                let ab = std.bytes.of_str(t.value)
-                if ab.len() > 0 {
-                    out.push_byte(ab[0])
-                }
-                continue
-            }
-            // Unsupported conversion: emit `%c` literally, consume an arg.
-            let t = next_arg(args, ai)
-            ai = t.ai
-            out.push_byte(37)
-            out.push_byte(conv)
-            continue
+            "${trim_float_tail(mant)}${exp_part}"
+        } else {
+            let decimals = p - 1 - exp
+            let d = if decimals < 0 { 0 } else { decimals }
+            trim_float_tail(std.text.fmt_f64_fixed(ax, d.to_u64()))
+        }
+        if conv == 71 {
+            std.text.ascii_upper_str(body_g)
+        } else {
+            body_g
+        }
+    }
+    let signed_body = if sign.len() > 0 { "${sign}${body}" } else { body }
+    let total = signed_body.len()
+    if left {
+        out.push_str(signed_body)
+        if width > total {
+            push_repeat(mut out, 32, width - total)
+        }
+    } else if zero && width > total {
+        out.push_str(sign)
+        push_repeat(mut out, 48, width - total)
+        out.push_str(body)
+    } else {
+        if width > total {
+            push_repeat(mut out, 32, width - total)
+        }
+        out.push_str(signed_body)
+    }
+}
+
+/// zsh's `%q` backslash quoting (QT_BACKSLASH_SHOWNULL).
+fn quote_q(arg: str) -> str {
+    let b = std.bytes.of_str(arg)
+    let n = b.len()
+    if n == 0 {
+        return "''".clone()
+    }
+    // Control characters switch to $'...' form.
+    let need_ansi = false
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c < 32 || c == 127 {
+            need_ansi = true
         }
         i += 1
     }
-    out.push_bytes(fb[seg..n])
-    PassOut { data: out.into_vec(), ai: ai, stop: false }
+    let out = std.bytes.Bytes.new()
+    if need_ansi {
+        out.push_byte(36)
+        out.push_byte(39)
+        let j: u64 = 0
+        while j < n {
+            let c = b[j]
+            if c == 10 {
+                out.push_str("\\n")
+            } else if c == 9 {
+                out.push_str("\\t")
+            } else if c == 13 {
+                out.push_str("\\r")
+            } else if c == 0 {
+                out.push_str("\\0")
+            } else if c == 39 {
+                out.push_str("\\'")
+            } else if c == 92 {
+                out.push_str("\\\\")
+            } else if c < 32 || c == 127 {
+                out.push_str("\\C-")
+                if c >= 1 && c <= 26 {
+                    out.push_byte(64 + c)
+                } else {
+                    out.push_byte(63)
+                }
+            } else {
+                out.push_byte(c)
+            }
+            j += 1
+        }
+        out.push_byte(39)
+        return out.into_str_lossy()
+    }
+    let k: u64 = 0
+    while k < n {
+        let c = b[k]
+        let special = c == 32 || c == 9 || c == 10 || c == 59 || c == 38 ||
+            c == 124 || c == 40 || c == 41 || c == 60 || c == 62 ||
+            c == 91 || c == 93 || c == 123 || c == 125 || c == 42 ||
+            c == 63 || c == 36 || c == 34 || c == 39 || c == 96 ||
+            c == 92 || c == 35 || c == 94
+        let eqtilde = (c == 61 || c == 126) && k == 0
+        if special || eqtilde {
+            out.push_byte(92)
+        }
+        out.push_byte(c)
+        k += 1
+    }
+    out.into_str_lossy()
 }
 
-fn render_format(conf: PConf, args: Vec<str>) -> PrintPlan {
+fn format_str_body(mut out: std.bytes.Bytes, data: Vec<u8>, left: bool, width: u64,
+                   has_prec: bool, prec: i64) {
+    let rb = data.clone()
+    if has_prec && prec >= 0 {
+        let p = prec.to_u64()
+        if p < rb.len() {
+            rb = rb.slice(0, p)
+        }
+    }
+    let used = rb.len()
+    let w: u64 = if left { width } else { width }
+    if left {
+        out.push_bytes(rb.view_of())
+        if w > used {
+            push_repeat(mut out, 32, w - used)
+        }
+    } else {
+        if w > used {
+            push_repeat(mut out, 32, w - used)
+        }
+        out.push_bytes(rb.view_of())
+    }
+}
+
+/// Render a printf-style format with full positional/dynamic argument rules.
+fn preprocess_printf_format(raw: str) -> (Vec<u8>, bool) {
+    let src = std.bytes.of_str(raw)
+    let in_n = src.len()
+    // Input C strings stop at an actual NUL byte before escape processing.
+    let mut_n = in_n
+    let z: u64 = 0
+    while z < mut_n {
+        if src[z] == 0 {
+            mut_n = z
+            break
+        }
+        z += 1
+    }
     let out = std.bytes.Bytes.new()
-    let ai: u64 = 0
+    let i: u64 = 0
+    let truncated = false
+    while i < mut_n {
+        let c = src[i]
+        if c != 92 {
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if i + 1 >= mut_n {
+            out.push_byte(92)
+            i += 1
+            continue
+        }
+        let e = src[i + 1]
+        if e == 99 {
+            truncated = true
+            break
+        }
+        if e == 97 { out.push_byte(7); i += 2; continue }
+        if e == 98 { out.push_byte(8); i += 2; continue }
+        if e == 102 { out.push_byte(12); i += 2; continue }
+        if e == 110 { out.push_byte(10); i += 2; continue }
+        if e == 114 { out.push_byte(13); i += 2; continue }
+        if e == 116 { out.push_byte(9); i += 2; continue }
+        if e == 118 { out.push_byte(11); i += 2; continue }
+        if e == 101 || e == 69 { out.push_byte(27); i += 2; continue }
+        if e == 92 {
+            out.push_byte(92)
+            i += 2
+            continue
+        }
+        if e == 120 {
+            let v: i64 = 0
+            let cnt: u64 = 0
+            let j = i + 2
+            while cnt < 2 && j < mut_n {
+                let d = hex_digit(src[j])
+                if d < 0 { break }
+                v = v * 16 + d
+                cnt += 1
+                j += 1
+            }
+            if cnt == 0 {
+                out.push_byte(92)
+                out.push_byte(120)
+                i += 2
+            } else {
+                let b = (v & 255).to_u8()
+                if b == 37 {
+                    out.push_byte(37)
+                    out.push_byte(37)
+                } else {
+                    out.push_byte(b)
+                }
+                i = j
+            }
+            continue
+        }
+        if e == 117 || e == 85 {
+            let want: u64 = if e == 117 { 4 } else { 8 }
+            let v: i64 = 0
+            let cnt: u64 = 0
+            let j = i + 2
+            while cnt < want && j < mut_n {
+                let d = hex_digit(src[j])
+                if d < 0 { break }
+                v = v * 16 + d
+                cnt += 1
+                j += 1
+            }
+            if cnt == 0 {
+                out.push_byte(92)
+                out.push_byte(e)
+                i += 2
+            } else {
+                let ub = std.bytes.Bytes.new()
+                ub.push_scalar(v.to_u32())
+                out.push_bytes(ub.into_vec().view_of())
+                i = j
+            }
+            continue
+        }
+        if oct_digit(e) >= 0 {
+            let v: i64 = 0
+            let cnt: u64 = 0
+            let j = i + 1
+            while cnt < 3 && j < mut_n {
+                let d = oct_digit(src[j])
+                if d < 0 { break }
+                v = v * 8 + d
+                cnt += 1
+                j += 1
+            }
+            let b = (v & 255).to_u8()
+            if b == 37 {
+                out.push_byte(37)
+                out.push_byte(37)
+            } else {
+                out.push_byte(b)
+            }
+            i = j
+            continue
+        }
+        // Unknown escape: printf formats keep the backslash.
+        out.push_byte(92)
+        out.push_byte(e)
+        i += 2
+    }
+    (out.into_vec(), truncated)
+}
+
+fn render_format_env(mut env: core.Env, conf: PConf, args_in: Vec<str>) -> PrintPlan {
+    let args = args_in
+    let out = std.bytes.Bytes.new()
+    let pre = preprocess_printf_format(conf.format.clone())
+    let fb = pre.0
+    let fmt_len = fb.len()
+    let init_trunc = pre.1
+    let visarr = if conf.has_var {
+        match env.vars.lookup(conf.var_name.clone()) {
+            .Some(.Array { .. }) => true,
+            _ => false,
+        }
+    } else {
+        false
+    }
+    let pass_starts = Vec.new<u64>()
+    let first = 0
+    let argp: u64 = 0
+    let argc = args.len()
+    let maxarg: u64 = 0
+    let status: i32 = 0
+    let err_msg = ""
+    let err_kind: i32 = 0
+    let aborted = false
+    let stopped = false
+    let fmttrunc = init_trunc
     let passes: u64 = 0
+
     loop {
-        let r = printf_pass(conf.format, args, ai)
-        out.push_bytes(r.data.view_of())
-        ai = r.ai
-        if r.stop {
+        if visarr && passes > 0 && argp > 0 {
+            pass_starts.push(out.len())
+        }
+        let pass_start = out.len()
+        if maxarg > 0 {
+            first += maxarg
+            if argc >= maxarg {
+                argc -= maxarg
+            } else {
+                argc = 0
+            }
+            argp = first
+            maxarg = 0
+        }
+        // Process one pass.
+        let ci: u64 = 0
+        while ci < fmt_len {
+            if aborted {
+                break
+            }
+            let c = fb[ci]
+            if c != 37 {
+                out.push_byte(c)
+                ci += 1
+                continue
+            }
+            let start_idx = ci
+            ci += 1
+            if ci < fmt_len && fb[ci] == 37 {
+                out.push_byte(37)
+                ci += 1
+                continue
+            }
+            let cur_present = false
+            let curarg = ""
+            // positional argument selector %N$
+            if ci < fmt_len && fb[ci] >= 49 && fb[ci] <= 57 {
+                let narg: u64 = 0
+                let q = ci
+                while q < fmt_len && fb[q] >= 48 && fb[q] <= 57 {
+                    narg = narg * 10 + (fb[q] - 48).to_u64()
+                    q += 1
+                }
+                if q < fmt_len && fb[q] == 36 {
+                    ci = q + 1
+                    if narg <= 0 || narg > argc {
+                        let mb = std.bytes.Bytes.new()
+                        mb.push_str("${narg}")
+                        mb.push_str(": argument specifier out of range")
+                        err_msg = mb.into_str_lossy()
+                        status = 1
+                        aborted = true
+                        break
+                    }
+                    if narg > maxarg {
+                        maxarg = narg
+                    }
+                    curarg = args[first + narg - 1].clone()
+                    cur_present = true
+                }
+            }
+            // flags
+            let f_left = false
+            let f_zero = false
+            let f_plus = false
+            let f_space = false
+            let f_alt = false
+            let flags_on = true
+            while flags_on && ci < fmt_len {
+                let fc = fb[ci]
+                if fc == 45 {
+                    f_left = true
+                    ci += 1
+                } else if fc == 48 {
+                    f_zero = true
+                    ci += 1
+                } else if fc == 43 {
+                    f_plus = true
+                    ci += 1
+                } else if fc == 32 {
+                    f_space = true
+                    ci += 1
+                } else if fc == 35 {
+                    f_alt = true
+                    ci += 1
+                } else if fc == 39 {
+                    ci += 1
+                } else {
+                    flags_on = false
+                }
+            }
+            // width
+            let width_i: i64 = 0
+            if ci < fmt_len && fb[ci] >= 48 && fb[ci] <= 57 {
+                let wv: u64 = 0
+                while ci < fmt_len && fb[ci] >= 48 && fb[ci] <= 57 {
+                    wv = wv * 10 + (fb[ci] - 48).to_u64()
+                    ci += 1
+                }
+                width_i = wv.to_i64()
+            } else if ci < fmt_len && fb[ci] == 42 {
+                ci += 1
+                // optional positional selector after *
+                if ci < fmt_len && fb[ci] >= 48 && fb[ci] <= 57 {
+                    let narg: u64 = 0
+                    let q = ci
+                    while q < fmt_len && fb[q] >= 48 && fb[q] <= 57 {
+                        narg = narg * 10 + (fb[q] - 48).to_u64()
+                        q += 1
+                    }
+                    if q < fmt_len && fb[q] == 36 {
+                        ci = q + 1
+                        if narg <= 0 || narg > argc {
+                            let mb = std.bytes.Bytes.new()
+                            mb.push_str("${narg}")
+                            mb.push_str(": argument specifier out of range")
+                            err_msg = mb.into_str_lossy()
+                            status = 1
+                            aborted = true
+                            break
+                        }
+                        if narg > maxarg {
+                            maxarg = narg
+                        }
+                        argp = first + narg - 1
+                    }
+                }
+                if argp < args.len() {
+                    let mv = eval_int_arg(mut env, args[argp].clone())
+                    argp += 1
+                    if !mv.ok {
+                        if err_msg.len() == 0 {
+                            err_msg = mv.msg.clone()
+                            err_kind = 1
+                        }
+                        status = 1
+                        width_i = 0
+                    } else {
+                        width_i = mv.value
+                    }
+                }
+            }
+            let mut_left = f_left
+            let mut_width: u64 = if width_i < 0 {
+                mut_left = true
+                (0 - width_i).to_u64()
+            } else {
+                width_i.to_u64()
+            }
+            // precision
+            let has_prec = false
+            let prec: i64 = -1
+            if ci < fmt_len && fb[ci] == 46 {
+                ci += 1
+                if ci < fmt_len && fb[ci] == 42 {
+                    ci += 1
+                    if ci < fmt_len && fb[ci] >= 48 && fb[ci] <= 57 {
+                        let narg: u64 = 0
+                        let q = ci
+                        while q < fmt_len && fb[q] >= 48 && fb[q] <= 57 {
+                            narg = narg * 10 + (fb[q] - 48).to_u64()
+                            q += 1
+                        }
+                        if q < fmt_len && fb[q] == 36 {
+                            ci = q + 1
+                            if narg <= 0 || narg > argc {
+                                let mb = std.bytes.Bytes.new()
+                                mb.push_str("${narg}")
+                                mb.push_str(": argument specifier out of range")
+                                err_msg = mb.into_str_lossy()
+                                status = 1
+                                aborted = true
+                                break
+                            }
+                            if narg > maxarg {
+                                maxarg = narg
+                            }
+                            argp = first + narg - 1
+                        }
+                    }
+                    if argp < args.len() {
+                        let mv = eval_int_arg(mut env, args[argp].clone())
+                        argp += 1
+                        if !mv.ok {
+                            if err_msg.len() == 0 {
+                                err_msg = mv.msg.clone()
+                                err_kind = 1
+                            }
+                            status = 1
+                        } else {
+                            prec = mv.value
+                            has_prec = prec >= 0
+                        }
+                    }
+                } else if ci < fmt_len && fb[ci] >= 48 && fb[ci] <= 57 {
+                    let pv: i64 = 0
+                    while ci < fmt_len && fb[ci] >= 48 && fb[ci] <= 57 {
+                        pv = pv * 10 + (fb[ci] - 48).to_i64()
+                        ci += 1
+                    }
+                    prec = pv
+                    has_prec = true
+                } else {
+                    prec = 0
+                    has_prec = true
+                }
+            }
+            if aborted {
+                break
+            }
+            // ignore length modifiers
+            if ci < fmt_len {
+                let lc = fb[ci]
+                if lc == 108 || lc == 76 || lc == 104 {
+                    ci += 1
+                }
+            }
+            if !cur_present && argp < args.len() {
+                curarg = args[argp].clone()
+                cur_present = true
+                argp += 1
+            }
+            let conv: u8 = if ci < fmt_len { fb[ci] } else { 0 }
+            if ci < fmt_len {
+                ci += 1
+            }
+            if conv == 115 {
+                // %s
+                let data = if cur_present {
+                    std.bytes.of_str(curarg.clone())
+                } else {
+                    Vec.new<u8>()
+                }
+                if !cur_present && mut_width > 0 {
+                    push_repeat(mut out, 32, mut_width)
+                } else if cur_present {
+                    format_str_body(mut out, data, mut_left, mut_width, has_prec, prec)
+                }
+            } else if conv == 98 {
+                // %b
+                if cur_present {
+                    let r = render_escaped(curarg.clone(), true, true)
+                    let mut_data = r.data
+                    let mut_stop = r.stop
+                    if mut_stop {
+                        stopped = true
+                        fmttrunc = true
+                    }
+                    if mut_data.len() > 0 || mut_width > 0 || has_prec {
+                        format_str_body(mut out, mut_data, mut_left, mut_width, has_prec, prec)
+                    }
+                    if stopped {
+                        break
+                    }
+                } else if mut_width > 0 {
+                    push_repeat(mut out, 32, mut_width)
+                }
+            } else if conv == 113 {
+                // %q
+                let qv = if cur_present { quote_q(curarg.clone()) } else { "''".clone() }
+                let data = std.bytes.of_str(qv)
+                format_str_body(mut out, data, mut_left, mut_width, has_prec, prec)
+            } else if conv == 99 {
+                // %c
+                let iv: u8 = if cur_present {
+                    let cb = std.bytes.of_str(curarg.clone())
+                    if cb.len() > 0 { cb[0] } else { 0 }
+                } else {
+                    0
+                }
+                if cur_present || mut_width > 0 {
+                    let one = std.bytes.Bytes.new()
+                    if cur_present {
+                        one.push_byte(iv)
+                    }
+                    format_str_body(mut out, one.into_vec(), mut_left, mut_width, false, -1)
+                }
+            } else if conv == 100 || conv == 105 {
+                let mv = if cur_present {
+                    eval_int_arg(mut env, curarg.clone())
+                } else {
+                    MathOut { value: 0, ok: true, msg: "" }
+                }
+                if !mv.ok {
+                    if err_msg.len() == 0 {
+                        err_msg = mv.msg.clone()
+                        err_kind = 1
+                    }
+                    status = 1
+                }
+                format_int_spec(mut out, mv.value, true, 10, false, f_alt, f_plus, f_space,
+                                mut_left, f_zero, mut_width, has_prec, prec)
+            } else if conv == 111 || conv == 117 || conv == 120 || conv == 88 {
+                let mv = if cur_present {
+                    eval_uint_arg(mut env, curarg.clone())
+                } else {
+                    MathOut { value: 0, ok: true, msg: "" }
+                }
+                if !mv.ok {
+                    if err_msg.len() == 0 {
+                        err_msg = mv.msg.clone()
+                        err_kind = 1
+                    }
+                    status = 1
+                }
+                let base: u64 = if conv == 111 { 8 } else if conv == 117 { 10 } else { 16 }
+                let upper = conv == 88
+                format_int_spec(mut out, mv.value, false, base, upper, f_alt, false, false,
+                                mut_left, f_zero, mut_width, has_prec, prec)
+            } else if conv == 101 || conv == 69 || conv == 102 || conv == 103 || conv == 71 {
+                let fv = if cur_present {
+                    let cb = std.bytes.of_str(curarg.clone())
+                    if cb.len() > 0 && (cb[0] == 39 || cb[0] == 34) {
+                        FVal { kind: 0, value: char_quote_value(curarg.clone()).to_f64(), neg: false }
+                    } else {
+                        parse_fval(curarg.clone())
+                    }
+                } else {
+                    FVal { kind: 0, value: 0.0, neg: false }
+                }
+                format_float_spec(mut out, fv, conv, f_plus, f_space, mut_left, f_zero,
+                                  mut_width, has_prec, prec)
+            } else if conv == 110 {
+                // %n: store characters emitted so far in this pass.
+                if cur_present {
+                    let count_now = out.len() - pass_start
+                    let name = curarg.clone()
+                    let exported = false
+                    let readonly = false
+                    let _ = exported
+                    let _ = readonly
+                    env.vars.insert(name.clone(), core.Variable.Scalar {
+                        value: "${count_now}",
+                        exported: false,
+                        readonly: false,
+                    })
+                }
+            } else {
+                // invalid directive
+                let end_i = if ci <= fmt_len { ci } else { fmt_len }
+                let dir_text = if end_i > start_idx {
+                    substr(conf.format, start_idx, end_i)
+                } else {
+                    "%".clone()
+                }
+                err_msg = "${dir_text}: invalid directive"
+                status = 1
+                err_kind = 0
+                aborted = true
+                break
+            }
+            if maxarg > 0 && argp > first && (argp - first) > maxarg {
+                maxarg = argp - first
+            }
+        }
+        if aborted || stopped {
+            break
+        }
+        if maxarg > 0 {
+            argp = first + maxarg
+        }
+        let reuse = !fmttrunc && conf.reuse && argp < args.len() && argp != first
+        if !reuse {
             break
         }
         passes += 1
-        if !conf.reuse || ai >= args.len() || passes > args.len() {
-            break
-        }
-        if ai == 0 && args.len() > 0 {
-            break
-        }
     }
-    finalize(move out, conf.fd)
+    // Assign into variable if requested.
+    if conf.has_var {
+        if visarr && pass_starts.len() > 0 {
+            let bytes = out.into_vec()
+            let vals = Vec.new<str>()
+            let segs = pass_starts.len() + 1
+            let si: u64 = 0
+            while si < segs {
+                let lo = if si == 0 { 0 } else { pass_starts.get_cloned(si - 1) ?? 0 }
+                let hi = if si + 1 < segs { pass_starts.get_cloned(si) ?? bytes.len() } else { bytes.len() }
+                vals.push(std.text.from_utf8_lossy(bytes[lo..hi]))
+                si += 1
+            }
+            let exported = false
+            let readonly = false
+            match env.vars.lookup(conf.var_name.clone()) {
+                .Some(.Array { exported: ex, readonly: ro, .. }) => {
+                    exported = ex
+                    readonly = ro
+                }
+                .Some(.Scalar { exported: ex, readonly: ro }) => {
+                    exported = ex
+                    readonly = ro
+                }
+                _ => {}
+            }
+            env.vars.insert(conf.var_name.clone(), core.Variable.Array {
+                values: vals,
+                exported: exported,
+                readonly: readonly,
+            })
+            let empty = std.bytes.Bytes.new()
+            return finalize_plan(move empty, conf.fd, status, err_msg, err_kind)
+        }
+        let bytes = out.into_vec()
+        let value = std.text.from_utf8_lossy(bytes.view_of())
+        let exported = false
+        let readonly = false
+        match env.vars.lookup(conf.var_name.clone()) {
+            .Some(.Array { exported: ex, readonly: ro, .. }) => {
+                exported = ex
+                readonly = ro
+            }
+            .Some(.Scalar { exported: ex, readonly: ro }) => {
+                exported = ex
+                readonly = ro
+            }
+            _ => {}
+        }
+        env.vars.insert(conf.var_name.clone(), core.Variable.Scalar {
+            value: value,
+            exported: exported,
+            readonly: readonly,
+        })
+        let empty = std.bytes.Bytes.new()
+        return finalize_plan(move empty, conf.fd, status, err_msg, err_kind)
+    }
+    finalize_plan(move out, conf.fd, status, err_msg, err_kind)
 }
 
-fn render_plain(conf: PConf, rest: Vec<str>) -> PrintPlan {
+fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintPlan {
+    let rest = rest_in
     if conf.has_format {
-        return render_format(conf, rest)
+        return render_format_env(mut env, conf, rest)
     }
+    let home = env.get_scalar("HOME") ?? ""
     let out = std.bytes.Bytes.new()
     let n = rest.len()
-    if conf.null_sep {
-        let k: u64 = 0
-        while k < n {
-            let r = render_escaped(rest[k].clone(), conf.escapes, conf.echo_octal)
-            out.push_bytes(r.data.view_of())
-            if r.stop {
-                break
-            }
-            out.push_byte(0)
-            k += 1
-        }
-        return finalize(move out, conf.fd)
-    }
-    if conf.join_lines {
-        if n == 0 {
-            out.push_byte(10)
-            return finalize(move out, conf.fd)
-        }
-        let k: u64 = 0
-        while k < n {
-            let r = render_escaped(rest[k].clone(), conf.escapes, conf.echo_octal)
-            out.push_bytes(r.data.view_of())
-            if r.stop {
-                break
-            }
-            out.push_byte(10)
-            k += 1
+    let startpos: u64 = 0
+    if n == 0 {
+        if conf.newline {
+            out.push_byte(if conf.null_sep { 0 } else { 10 })
         }
         return finalize(move out, conf.fd)
     }
     let k: u64 = 0
     let stopped = false
     while k < n {
-        if k > 0 {
-            out.push_byte(32)
+        let raw = rest[k].clone()
+        let mut_val = raw
+        if conf.prompt {
+            mut_val = prompt_expand(env, mut_val)
         }
-        let r = render_escaped(rest[k].clone(), conf.escapes, conf.echo_octal)
-        out.push_bytes(r.data.view_of())
+        let r = render_escaped(mut_val, conf.escapes, conf.echo_octal)
+        let data = r.data
+        if conf.replace_dirs {
+            data = replace_dir_prefix_bytes(data, home.clone())
+        }
+        if conf.expand_tabs > 0 {
+            startpos = expand_tabs_arg(data, conf.tab_width, conf.expand_tabs == 2, startpos, mut out)
+        } else {
+            out.push_bytes(data.view_of())
+            startpos += data.len()
+        }
         if r.stop {
             stopped = true
             break
         }
         k += 1
+        if k < n {
+            if conf.join_lines {
+                out.push_byte(10)
+                startpos = 0
+            } else if conf.null_sep {
+                out.push_byte(0)
+            } else {
+                out.push_byte(32)
+                startpos += 1
+            }
+        }
     }
     if !stopped && conf.newline {
-        out.push_byte(10)
+        if conf.null_sep {
+            if !(conf.has_var && !conf.join_lines) {
+                out.push_byte(0)
+            }
+        } else if !(conf.has_var && !conf.join_lines) {
+            out.push_byte(10)
+        }
+    }
+    if conf.has_var {
+        let bytes = out.into_vec()
+        let value = std.text.from_utf8_lossy(bytes.view_of())
+        let exported = false
+        let readonly = false
+        match env.vars.lookup(conf.var_name.clone()) {
+            .Some(.Array { exported: ex, readonly: ro, .. }) => {
+                exported = ex
+                readonly = ro
+            }
+            .Some(.Scalar { exported: ex, readonly: ro }) => {
+                exported = ex
+                readonly = ro
+            }
+            _ => {}
+        }
+        env.vars.insert(conf.var_name.clone(), core.Variable.Scalar {
+            value: value,
+            exported: exported,
+            readonly: readonly,
+        })
+        let empty = std.bytes.Bytes.new()
+        return finalize_plan(move empty, conf.fd, 0, "", 0)
     }
     finalize(move out, conf.fd)
 }
 
-/// zsh-compatible `print` argument formatter (structured result).
-pub fn builtin_print_args(args: Vec<str>) -> PrintPlan {
+/// zsh-compatible `print` argument formatter using an environment (for -D, -v).
+pub fn plan_print_env(mut env: core.Env, args: Vec<str>) -> PrintPlan {
     let parsed = parse_print(args)
     if parsed.status != 0 {
         return print_error(parsed.err)
     }
-    render_plain(parsed.conf, parsed.rest)
+    let conf = parsed.conf
+    let items = parsed.rest
+    if conf.has_pattern {
+        if items.len() == 0 {
+            return print_error("no pattern specified")
+        }
+        let pat = items.get_cloned(0) ?? ""
+        let tail = items.slice(1, items.len())
+        items = filter_pattern(tail, pat)
+        if conf.has_format && items.len() == 0 {
+            let empty = std.bytes.Bytes.new()
+            return finalize(move empty, conf.fd)
+        }
+    }
+    if conf.sort_mode > 0 && items.len() > 0 {
+        items = sort_args(items, conf.sort_fold, conf.sort_mode == 2)
+        if conf.has_format && items.len() == 0 {
+            let empty = std.bytes.Bytes.new()
+            return finalize(move empty, conf.fd)
+        }
+    }
+    if conf.has_format && !conf.reuse {
+        // -r only affects reuse; render_format_env reads conf.reuse.
+    }
+    render_plain_env(mut env, conf, items)
+}
+
+/// zsh-compatible `printf` builtin implementation.
+pub fn builtin_printf_env(mut env: core.Env, args: Vec<str>) -> PrintPlan {
+    let conf = default_print_conf()
+    conf.has_format = true
+    let i: u64 = 0
+    let n = args.len()
+    let opts_done = false
+    while i < n {
+        let a = args[i].clone()
+        if opts_done {
+            break
+        }
+        if a == "--" {
+            i += 1
+            if i >= n {
+                return print_error("not enough arguments")
+            }
+            opts_done = true
+            break
+        }
+        if a == "-v" {
+            if i + 1 >= n {
+                return print_error("argument expected: -v")
+            }
+            conf.has_var = true
+            conf.var_name = args[i + 1].clone()
+            i += 2
+            continue
+        }
+        if a.len() > 2 && a.starts_with("-v") {
+            conf.has_var = true
+            conf.var_name = substr(a, 2, a.len())
+            i += 1
+            continue
+        }
+        break
+    }
+    if i >= n {
+        return print_error("not enough arguments")
+    }
+    conf.format = args[i].clone()
+    i += 1
+    let rest = Vec.new<str>()
+    while i < n {
+        rest.push(args[i].clone())
+        i += 1
+    }
+    // printf never auto-adds a newline; format reuse governed by conf.reuse.
+    render_format_env(mut env, conf, rest)
+}
+
+/// zsh-compatible `print` argument formatter (structured result).
+pub fn builtin_print_args(args: Vec<str>) -> PrintPlan {
+    let env = core.Env.new()
+    plan_print_env(mut env, args)
 }
 
 /// Alias for [`builtin_print_args`].
@@ -859,7 +2260,8 @@ pub fn plan_print(args: Vec<str>) -> PrintPlan {
 /// zsh-compatible `echo` argument formatter (structured result).
 pub fn plan_echo(args: Vec<str>) -> PrintPlan {
     let parsed = parse_echo(args, true)
-    render_plain(parsed.conf, parsed.rest)
+    let env = core.Env.new()
+    render_plain_env(mut env, parsed.conf, parsed.rest)
 }
 
 /// Convenience: exact stdout text `print` emits (use `plan_print` for fd/errors).
@@ -873,8 +2275,7 @@ pub fn format_echo(args: Vec<str>) -> str {
 }
 
 /// Name-based dispatcher for the execution agent: routes `echo` to echo
-/// option rules and everything else (`print`) to print rules. Returns the
-/// structured plan including target fd and any option error.
+/// option rules and everything else (`print`) to print rules.
 pub fn builtin_print_named(name: str, args: Vec<str>) -> PrintPlan {
     if name == "echo" {
         plan_echo(args)
@@ -890,7 +2291,7 @@ pub fn builtin_print_named(name: str, args: Vec<str>) -> PrintPlan {
 pub fn builtin_printf_command(env: core.Env, args: Vec<str>) -> PrintPlan {
     let out = std.bytes.Bytes.new()
     if args.len() == 0 {
-        return PrintPlan { text: "", bytes: Vec.new<u8>(), fd: 1, status: 0, err: "" }
+        return PrintPlan { text: "", bytes: Vec.new<u8>(), fd: 1, status: 0, err: "", err_kind: 0 }
     }
     let fmt = args[0].clone()
     let data = args.slice(1, args.len())
@@ -984,7 +2385,7 @@ pub fn builtin_printf_command(env: core.Env, args: Vec<str>) -> PrintPlan {
     }
     let bytes = out.into_vec()
     let text = std.text.from_utf8_lossy(bytes.view_of())
-    PrintPlan { text: text, bytes: bytes, fd: 1, status: 0, err: "" }
+    PrintPlan { text: text, bytes: bytes, fd: 1, status: 0, err: "", err_kind: 0 }
 }
 
 // typeset / export / readonly / local / unset / set / shift
@@ -3139,3 +4540,204 @@ pub fn regex_match_basic(pattern: str, text: str) -> bool {
     false
 }
 
+
+// ===========================================================================
+// typeset -p printing helpers
+// ===========================================================================
+
+fn env_scalar_pure(env: core.Env, name: str) -> str {
+    match env.vars.lookup(name) {
+        .Some(v) => match v {
+            .Scalar { value, .. } => value.clone(),
+            _ => "".clone(),
+        },
+        .None => "".clone(),
+    }
+}
+
+fn quote_p_safe(b: [u8]) -> bool {
+    if b.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) ||
+            (c >= 97 && c <= 122) || c == 95 || c == 45 || c == 46 ||
+            c == 47 || c == 58 || c == 64 || c == 37 || c == 43 ||
+            c == 44 || c == 61
+        if !ok {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn quote_typeset_value(v: str) -> str {
+    let b = std.bytes.of_str(v)
+    let n = b.len()
+    if n == 0 {
+        return "''".clone()
+    }
+    let need_ansi = false
+    let i: u64 = 0
+    while i < n {
+        let c = b[i]
+        if c < 32 || c == 127 {
+            need_ansi = true
+        }
+        i += 1
+    }
+    let out = std.bytes.Bytes.new()
+    if need_ansi {
+        out.push_byte(36)
+        out.push_byte(39)
+        let j: u64 = 0
+        while j < n {
+            let c = b[j]
+            if c == 0 {
+                out.push_str("\\C-@")
+            } else if c == 10 {
+                out.push_str("\\n")
+            } else if c == 9 {
+                out.push_str("\\t")
+            } else if c == 13 {
+                out.push_str("\\r")
+            } else if c == 39 {
+                out.push_str("\\'")
+            } else if c == 92 {
+                out.push_str("\\\\")
+            } else if c < 32 || c == 127 {
+                out.push_str("\\C-")
+                let ch: u8 = if c < 32 { 64 + c } else { 63 }
+                out.push_byte(ch)
+            } else {
+                out.push_byte(c)
+            }
+            j += 1
+        }
+        out.push_byte(39)
+        return out.into_str_lossy()
+    }
+    if quote_p_safe(b.view_of()) {
+        return v.clone()
+    }
+    out.push_byte(39)
+    let k: u64 = 0
+    while k < n {
+        let c = b[k]
+        if c == 39 {
+            out.push_str("'\\''")
+        } else {
+            out.push_byte(c)
+        }
+        k += 1
+    }
+    out.push_byte(39)
+    out.into_str_lossy()
+}
+
+fn name_in_locals(env: core.Env, name: str) -> bool {
+    let depth_s = env_scalar_pure(env, "__zshb_depth")
+    let depth = std.num.parse_u64(depth_s) catch { _ => 0 }
+    if depth == 0 {
+        return false
+    }
+    let frame = depth - 1
+    let list = env_scalar_pure(env, "__zshb_locals_${frame}")
+    if list.len() == 0 {
+        return false
+    }
+    let wrapped = " ${list} "
+    wrapped.contains(" ${name} ")
+}
+
+/// Format `typeset -p NAME...` output for the declaration builtins.
+pub fn builtin_typeset_p(env: core.Env, args: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !opts_done && a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if !opts_done && a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            i += 1
+            continue
+        }
+        opts_done = true
+        let name = a
+        i += 1
+        let depth_s = env_scalar_pure(env, "__zshb_depth")
+        let depth = std.num.parse_u64(depth_s) catch { _ => 0 }
+        let is_local = name_in_locals(env, name.clone())
+        let global = depth > 0 && !is_local
+        match env.vars.lookup(name.clone()) {
+            .Some(v) => match v {
+                .Scalar { value, exported, .. } => {
+                    if exported {
+                        out.push_str("export ")
+                        if global {
+                            out.push_str("-g ")
+                        }
+                    } else {
+                        out.push_str("typeset ")
+                        if global {
+                            out.push_str("-g ")
+                        }
+                    }
+                    out.push_str(name.clone())
+                    out.push_byte(61)
+                    out.push_str(quote_typeset_value(value))
+                    out.push_byte(10)
+                }
+                .Array { values, exported, .. } => {
+                    let _ = exported
+                    out.push_str("typeset -a ")
+                    out.push_str(name.clone())
+                    out.push_str("=(")
+                    if values.len() == 0 {
+                        out.push_str("  )")
+                    } else {
+                        out.push_byte(32)
+                        let vi: u64 = 0
+                        while vi < values.len() {
+                            if vi > 0 {
+                                out.push_byte(32)
+                            }
+                            let item = values.get_cloned(vi) ?? ""
+                            out.push_str(quote_typeset_value(item))
+                            vi += 1
+                        }
+                        out.push_str(" )")
+                    }
+                    out.push_byte(10)
+                }
+                .Assoc { entries, .. } => {
+                    out.push_str("typeset -A ")
+                    out.push_str(name.clone())
+                    out.push_str("=(")
+                    let keys = entries.keys()
+                    let ki: u64 = 0
+                    while ki < keys.len() {
+                        let k = keys.get_cloned(ki) ?? ""
+                        let val = entries.lookup(k.clone()) ?? ""
+                        out.push_byte(32)
+                        out.push_str(quote_typeset_value(k))
+                        out.push_byte(32)
+                        out.push_str(quote_typeset_value(val))
+                        ki += 1
+                    }
+                    out.push_str(" )")
+                    out.push_byte(10)
+                }
+            },
+            .None => {}
+        }
+    }
+    out.into_str_lossy()
+}

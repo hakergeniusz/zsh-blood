@@ -741,6 +741,13 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
         }
         let b = l.peek()
         if is_word_break(b) {
+            // =(...) is output process substitution
+            if b == 40 && out == "=" {
+                saw_any = true
+                all_digits = false
+                out = l.lex_cmdsub_paren(move out)?
+                continue
+            }
             // but <( and >( can be process subst start
             if (b == 60 || b == 62) && l.peek_at(1) == 40 {
                 // consume as process substitution word part

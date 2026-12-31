@@ -6,6 +6,7 @@ struct Parser {
     pos: u64
     heredoc_bodies: Map<u64, str>
     heredoc_body_positions: Vec<u64>
+    brace_depth: u64
 }
 
 fn make_word_token(move text: str, line: u64) -> core.Token {
@@ -107,6 +108,7 @@ fn Parser.new(move tokens: Vec<core.Token>) -> Parser {
         pos: 0,
         heredoc_bodies: paired.0,
         heredoc_body_positions: paired.1,
+        brace_depth: 0,
     }
 }
 
@@ -478,6 +480,20 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
             j = j + 1
         }
         let name = text[i + 1..j].clone()
+        if j < n && text.byte(j) == 91 {
+            // Unbraced subscript `$name[sub]`: hand the whole parameter body
+            // to the expander as if it were `${name[sub]}`.
+            let k = j + 1
+            loop {
+                if k >= n { break }
+                if text.byte(k) == 93 { break }
+                k = k + 1
+            }
+            if k < n && text.byte(k) == 93 {
+                let body = text[i + 1..k + 1].clone()
+                return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: k + 1 }
+            }
+        }
         return PartResult { part: core.WordPart.Var { name: name }, next: j }
     }
     // bare $
@@ -850,6 +866,12 @@ fn Parser.parse_call_tail(mut p: Parser) -> (Vec<core.Word>, Vec<core.Redirect>)
             continue
         }
         if t.kind == .Word {
+            let wtxt0 = t.text.clone()
+            if wtxt0 == "then" || wtxt0 == "elif" || wtxt0 == "else" || wtxt0 == "fi"
+                || wtxt0 == "do" || wtxt0 == "done" || wtxt0 == "esac"
+                || wtxt0 == "}" || wtxt0 == "]]" {
+                break
+            }
             let wt = p.bump()
             args.push(parse_word_text(wt.text.clone(), wt.line)?)
             continue
@@ -857,6 +879,42 @@ fn Parser.parse_call_tail(mut p: Parser) -> (Vec<core.Word>, Vec<core.Redirect>)
         if t.kind == .Assign {
             let at = p.bump()
             args.push(parse_word_text(at.text.clone(), at.line)?)
+            continue
+        }
+        if t.kind == .Lparen {
+            // Parenthesized glob alternative such as `(y|z)*` passed as a
+            // call argument. Rebuild the token text as one word.
+            let start_line = t.line
+            let raw = ""
+            let depth: i64 = 0
+            loop {
+                let pt = p.peek()
+                if pt.kind == .Eof || pt.kind == .Newline || pt.kind == .Semi { break }
+                let tk = pt.kind
+                let txt = pt.text.clone()
+                let _ = p.bump()
+                raw.push(txt)
+                if tk == .Lparen { depth += 1 }
+                else if tk == .Rparen {
+                    depth -= 1
+                    if depth <= 0 { break }
+                }
+                if depth == 0 && (tk == .Word || tk == .Pipe) {
+                    if tk == .Word && !txt.starts_with("*") && !txt.starts_with("?") && !txt.starts_with("[") {
+                        break
+                    }
+                }
+            }
+            // Consume a trailing glob suffix token (e.g. `*`).
+            if p.at(.Word) {
+                let tail = p.peek()
+                let tx = tail.text.clone()
+                if tx.starts_with("*") || tx.starts_with("?") {
+                    let _ = p.bump()
+                    raw.push(tx)
+                }
+            }
+            args.push(parse_word_text(raw, start_line)?)
             continue
         }
         break
@@ -868,6 +926,7 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
     let assigns: Vec<(str, core.Word)> = []
     let args: Vec<core.Word> = []
     let redirs: Vec<core.Redirect> = []
+    let leading_texts: Vec<str> = []
     let saw_cmd = false
 
     loop {
@@ -884,17 +943,17 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
         // `done`. The compound-list drivers stop on these words themselves
         // after the separating `;`/`&`/newline, so keeping them as arguments
         // here cannot swallow a real terminator in valid input.
-        if t.kind == .Word && t.text == "}" {
-            // `}` always closes a group even without a preceding separator
-            // (`() { print $# }`); a literal `echo }` is a parse error in zsh.
-            break
-        }
-        if t.kind == .Word && !saw_cmd {
+        if t.kind == .Word {
             let txt = t.text.clone()
-            if txt == "then" || txt == "elif" || txt == "else" || txt == "fi"
-                || txt == "do" || txt == "done" || txt == "esac"
-                || txt == "]]" {
+            if saw_cmd && p.brace_depth > 0 && txt == "}" {
                 break
+            }
+            if !saw_cmd {
+                if txt == "then" || txt == "elif" || txt == "else" || txt == "fi"
+                    || txt == "do" || txt == "done" || txt == "esac" || txt == "}"
+                    || txt == "]]" {
+                    break
+                }
             }
         }
 
@@ -935,8 +994,8 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
         if t.kind == .Word {
             let wtok = p.bump()
             let wtxt = wtok.text.clone()
-            // function def: name() { ... }
-            if !saw_cmd && args.len() == 0 && assigns.len() == 0 && p.at(.Lparen) {
+            // function def: name() { ... } or name1 name2 ... nameN() { ... }
+            if p.at(.Lparen) && assigns.len() == 0 && redirs.len() == 0 {
                 let save = p.pos
                 let lp = p.bump()
                 let adjacent_params = lp.text == "()"
@@ -947,13 +1006,29 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
                     p.skip_newlines()
                     let body = p.parse_command()?
                     let (_tail_args, tail_redirs) = p.parse_call_tail()?
-                    return core.Command.Function { name: wtxt, body: Box.new(body), redirs: tail_redirs }
+                    let names: Vec<str> = Vec.new<str>()
+                    let k: u64 = 0
+                    while k < leading_texts.len() {
+                        names.push(leading_texts.get_cloned(k) ?? "")
+                        k += 1
+                    }
+                    names.push(wtxt.clone())
+                    let fname = if names.len() == 1 {
+                        wtxt.clone()
+                    } else {
+                        let joined = std.text.join(names, " ")
+                        "__multi_fn__:${joined}"
+                    }
+                    return core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs }
                 }
                 p.pos = save
             }
             // [[ keyword
             if !saw_cmd && wtxt == "[[" {
                 return p.parse_cond_command()?
+            }
+            if !saw_cmd {
+                leading_texts.push(wtxt.clone())
             }
             saw_cmd = true
             args.push(parse_word_text(wtxt, wtok.line)?)
@@ -1069,10 +1144,33 @@ fn Parser.parse_arith_command(mut p: Parser) -> core.Command fails { core.ParseE
     core.Command.Arith { expr: expr }
 }
 
+fn Parser.parse_redirs_after_compound(mut p: Parser) -> Vec<core.Redirect> fails { core.ParseError } {
+    let redirs: Vec<core.Redirect> = Vec.new<core.Redirect>()
+    loop {
+        let t = p.peek()
+        if t.kind == .IoNumber || is_redirect_kind(t.kind) {
+            redirs.push(p.parse_redirect()?)
+            continue
+        }
+        break
+    }
+    redirs
+}
+
 fn Parser.parse_group(mut p: Parser) -> core.Command fails { core.ParseError } {
     let _ = p.expect(.Word, "expected '{'")? // {
     p.skip_newlines()
+    p.brace_depth = p.brace_depth + 1
     let body = p.parse_compound_list_until_brace()?
+    p.brace_depth = p.brace_depth - 1
+    let tail_redirs = p.parse_redirs_after_compound()?
+    if tail_redirs.len() > 0 {
+        return core.Command.AnonCall {
+            body: Box.new(core.Command.Group(Box.new(body))),
+            args: Vec.new<core.Word>(),
+            redirs: tail_redirs,
+        }
+    }
     core.Command.Group(Box.new(body))
 }
 
@@ -1080,6 +1178,14 @@ fn Parser.parse_subshell(mut p: Parser) -> core.Command fails { core.ParseError 
     let _ = p.expect(.Lparen, "expected '('")?
     p.skip_newlines()
     let body = p.parse_compound_list_until_rparen()?
+    let tail_redirs = p.parse_redirs_after_compound()?
+    if tail_redirs.len() > 0 {
+        return core.Command.AnonCall {
+            body: Box.new(core.Command.Subshell(Box.new(body))),
+            args: Vec.new<core.Word>(),
+            redirs: tail_redirs,
+        }
+    }
     core.Command.Subshell(Box.new(body))
 }
 
@@ -1130,6 +1236,10 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
 
     if t.kind == .Word {
         let txt = t.text.clone()
+        if txt == "{}" {
+            let _ = p.bump()
+            return core.Command.Group(Box.new(core.Command.Noop))
+        }
         if txt == "{" {
             let cmd = p.parse_group()?
             let rs = p.parse_trailing_redirs()?
@@ -1188,12 +1298,33 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
         let (tail_args, tail_redirs) = p.parse_call_tail()?
         return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs }
     }
-    let name_tok = p.peek()
-    if name_tok.kind != .Word && name_tok.kind != .Assign {
+    let names: Vec<str> = Vec.new<str>()
+    let saw_params = false
+    loop {
+        let t = p.peek()
+        if t.kind == .Word && t.text.clone() != "{" && t.text.clone() != "(" {
+            let nm = p.bump().text.clone()
+            names.push(nm)
+            if p.at(.Lparen) {
+                let params = p.bump()
+                if params.text != "()" {
+                    if p.at(.Rparen) {
+                        let _ = p.bump()
+                    } else {
+                        fail core.ParseError { message: "expected ')' after function name", line: p.peek_line() }
+                    }
+                }
+                saw_params = true
+                break
+            }
+            continue
+        }
+        break
+    }
+    if names.len() == 0 {
         fail core.ParseError { message: "expected function name", line: p.peek_line() }
     }
-    let name = p.bump().text.clone()
-    if p.at(.Lparen) {
+    if !saw_params && p.at(.Lparen) {
         let params = p.bump()
         if params.text != "()" {
             if p.at(.Rparen) {
@@ -1206,7 +1337,13 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
     p.skip_newlines()
     let body = p.parse_command()?
     let (_tail_args, tail_redirs) = p.parse_call_tail()?
-    core.Command.Function { name: name, body: Box.new(body), redirs: tail_redirs }
+    let fname = if names.len() == 1 {
+        names.get_cloned(0) ?? ""
+    } else {
+        let joined = std.text.join(names, " ")
+        "__multi_fn__:${joined}"
+    }
+    core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs }
 }
 
 fn Parser.parse_if(mut p: Parser) -> core.Command fails { core.ParseError } {
@@ -1268,7 +1405,7 @@ fn Parser.parse_for(mut p: Parser) -> core.Command fails { core.ParseError } {
         let _ = p.bump()
         p.skip_newlines()
         let body = p.parse_compound_list_until_done()?
-        return core.Command.For { name: arith_expr, words: .None, body: Box.new(body) }
+        return core.Command.For { name: "__arith_for__:${arith_expr}", words: .None, body: Box.new(body) }
     }
     let name_tok = p.peek()
     if name_tok.kind != .Word {
@@ -1440,24 +1577,40 @@ fn Parser.parse_case(mut p: Parser) -> core.Command fails { core.ParseError } {
         p.skip_newlines()
 
         // body until ;; or ;& or ;| or esac
-        let body = p.parse_compound_list_until_case_terminator()?
-        arms.push((patterns, body))
+        let body_raw = p.parse_compound_list_until_case_terminator()?
+        let mut_body = body_raw
+        let mut_term_pipe = false
 
         // consume terminator
         if p.at(.Semi) {
-            // ;;
             if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Semi {
                 let _ = p.bump(); let _ = p.bump()
-                continue
+            } else if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Pipe {
+                let _ = p.bump(); let _ = p.bump()
+                mut_term_pipe = true
+            } else if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Amp {
+                let _ = p.bump(); let _ = p.bump()
+                mut_term_pipe = false
+            } else {
+                let _ = p.bump()
             }
-            // ;& or ;| not tokenized specially; treat single ; as terminator in simple case
+        } else if p.at(.Word) && p.peek_text() == "esac" {
             let _ = p.bump()
-            continue
-        }
-        if p.at(.Word) && p.peek_text() == "esac" {
-            let _ = p.bump()
+            if mut_term_pipe {
+                let wrapped = core.Command.For { name: "__case_fallthrough__", words: .None, body: Box.new(mut_body) }
+                arms.push((patterns, wrapped))
+            } else {
+                arms.push((patterns, mut_body))
+            }
             break
         }
+        if mut_term_pipe {
+            let wrapped = core.Command.For { name: "__case_fallthrough__", words: .None, body: Box.new(mut_body) }
+            arms.push((patterns, wrapped))
+        } else {
+            arms.push((patterns, mut_body))
+        }
+        continue
         // maybe newline before esac
     }
 
@@ -1471,8 +1624,11 @@ fn Parser.parse_compound_list_until_case_terminator(mut p: Parser) -> core.Comma
         if p.at_eof() { break }
         if p.at(.Word) && p.peek_text() == "esac" { break }
         if p.at(.Semi) {
-            if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Semi {
-                break
+            if p.pos + 1 < p.tokens.len() {
+                let nk = p.tokens[p.pos + 1].kind
+                if nk == .Semi || nk == .Pipe || nk == .Amp {
+                    break
+                }
             }
             // single ; - consume as separator/terminator
             let _ = p.bump()
@@ -1487,9 +1643,12 @@ fn Parser.parse_compound_list_until_case_terminator(mut p: Parser) -> core.Comma
         let bg = false
         if p.at(.Amp) { let _ = p.bump(); bg = true }
         else if p.at(.Semi) {
-            if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Semi {
-                items.push((cmd, false))
-                break
+            if p.pos + 1 < p.tokens.len() {
+                let nk = p.tokens[p.pos + 1].kind
+                if nk == .Semi || nk == .Pipe || nk == .Amp {
+                    items.push((cmd, false))
+                    break
+                }
             }
             let _ = p.bump()
         }
