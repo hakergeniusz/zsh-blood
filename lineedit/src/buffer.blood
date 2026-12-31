@@ -43,6 +43,13 @@ pub fn LineBuffer.set_text(mut buf: LineBuffer, text: str) {
     buf.cursor = buf.text.len()
 }
 
+/// Moves the cursor to `pos` (must be a scalar boundary within the line).
+pub fn LineBuffer.set_cursor(mut buf: LineBuffer, pos: u64)
+    requires pos <= buf.text.len() && buf.text.is_char_boundary(pos)
+{
+    buf.cursor = pos
+}
+
 /// Byte offset one scalar before `at` (`at` must be a scalar boundary).
 priv fn prev_boundary(text: str, at: u64) -> u64 {
     if at == 0u64 {
@@ -178,6 +185,130 @@ pub fn LineBuffer.kill_word(mut buf: LineBuffer) -> str {
     removed
 }
 
+/// Moves the cursor to the start of the previous whitespace-delimited word.
+pub fn LineBuffer.word_left(mut buf: LineBuffer) {
+    let p: u64 = buf.cursor
+    while p > 0u64 {
+        let prev: u64 = prev_boundary(buf.text, p)
+        if is_space_byte(buf.text.byte(prev)) {
+            p = prev
+        } else {
+            break
+        }
+    }
+    while p > 0u64 {
+        let prev: u64 = prev_boundary(buf.text, p)
+        if is_space_byte(buf.text.byte(prev)) {
+            break
+        } else {
+            p = prev
+        }
+    }
+    buf.cursor = p
+}
+
+/// Moves the cursor to the end of the next whitespace-delimited word.
+pub fn LineBuffer.word_right(mut buf: LineBuffer) {
+    let len: u64 = buf.text.len()
+    let p: u64 = buf.cursor
+    while p < len {
+        let b: u8 = buf.text.byte(p)
+        if is_space_byte(b) {
+            p = next_boundary(buf.text, p)
+        } else {
+            break
+        }
+    }
+    while p < len {
+        let b: u8 = buf.text.byte(p)
+        if is_space_byte(b) {
+            break
+        } else {
+            p = next_boundary(buf.text, p)
+        }
+    }
+    buf.cursor = p
+}
+
+/// Deletes from the cursor through the end of the next whitespace-delimited word
+/// and returns the removed text.
+pub fn LineBuffer.kill_word_forward(mut buf: LineBuffer) -> str {
+    let len: u64 = buf.text.len()
+    let start: u64 = buf.cursor
+    let p: u64 = start
+    while p < len {
+        let b: u8 = buf.text.byte(p)
+        if is_space_byte(b) {
+            p = next_boundary(buf.text, p)
+        } else {
+            break
+        }
+    }
+    while p < len {
+        let b: u8 = buf.text.byte(p)
+        if is_space_byte(b) {
+            break
+        } else {
+            p = next_boundary(buf.text, p)
+        }
+    }
+    let removed: str = buf.text[start..p].clone()
+    if p > start {
+        buf.replace_range(start, p, "")
+    }
+    removed
+}
+
+/// Swaps the scalar before the cursor with the scalar at the cursor, advancing
+/// past both when in the middle of the line; at the end it swaps the last two.
+pub fn LineBuffer.transpose(mut buf: LineBuffer) {
+    let len: u64 = buf.text.len()
+    let cursor: u64 = buf.cursor
+    if len == 0u64 || cursor == 0u64 {
+        return
+    }
+    if cursor < len {
+        let prev: u64 = prev_boundary(buf.text, cursor)
+        let next: u64 = next_boundary(buf.text, cursor)
+        let left: str = buf.text[prev..cursor].clone()
+        let right: str = buf.text[cursor..next].clone()
+        let out = std.text.with_capacity(len)
+        out.push(buf.text[0u64..prev])
+        out.push(right)
+        out.push(left)
+        out.push(buf.text[next..len])
+        buf.text = out
+        buf.cursor = next
+    } else {
+        let prev1: u64 = prev_boundary(buf.text, cursor)
+        if prev1 == 0u64 {
+            return
+        }
+        let prev2: u64 = prev_boundary(buf.text, prev1)
+        let left: str = buf.text[prev2..prev1].clone()
+        let right: str = buf.text[prev1..cursor].clone()
+        let out = std.text.with_capacity(len)
+        out.push(buf.text[0u64..prev2])
+        out.push(right)
+        out.push(left)
+        buf.text = out
+        buf.cursor = len
+    }
+}
+
+/// Inserts one scalar, replacing the scalar under the cursor in overwrite mode.
+pub fn LineBuffer.insert_scalar_overwrite(mut buf: LineBuffer, c: u32) {
+    if buf.cursor >= buf.text.len() {
+        buf.insert_scalar(c)
+        return
+    }
+    let next: u64 = next_boundary(buf.text, buf.cursor)
+    let cur: u64 = buf.cursor
+    let piece = std.text.with_capacity(4u64)
+    std.text.push_scalar(mut piece, c)
+    buf.replace_range(cur, next, piece)
+}
+
 /// First byte offset of the shell word containing `cursor`, splitting on ASCII
 /// whitespace and the common unquoted shell metacharacters.
 pub fn word_start(text: str, cursor: u64) -> u64 {
@@ -219,17 +350,100 @@ pub enum KeyOutcome {
     NextHistory
     Complete
     ClearScreen
+    ReverseSearch
 }
 
-/// Pure editing state: the line buffer plus key handling (history and completion
-/// are coordinated by the driver so this part stays free of services).
+/// History of killed text entries, oldest first. Consecutive kills merge into
+/// the newest entry; Ctrl-Y yanks the newest entry and Alt-Y cycles older ones.
+pub struct KillRing {
+    entries: Vec<str>
+}
+
+/// An empty kill ring.
+pub fn KillRing.new() -> KillRing {
+    KillRing { entries: [] }
+}
+
+/// Number of kill-ring entries.
+pub fn KillRing.len(kr: KillRing) -> u64 {
+    kr.entries.len()
+}
+
+/// Whether the kill ring is empty.
+pub fn KillRing.is_empty(kr: KillRing) -> bool {
+    kr.entries.is_empty()
+}
+
+/// Entry at `index` (oldest is 0), as a copy.
+pub fn KillRing.get(kr: KillRing, index: u64) -> Option<str> {
+    match kr.entries.get_cloned(index) {
+        .Some(v) => .Some(v),
+        .None => .None,
+    }
+}
+
+/// Copies all kill-ring entries, oldest first.
+pub fn KillRing.entries_snapshot(kr: KillRing) -> Vec<str> {
+    let out: Vec<str> = Vec.with_capacity(kr.entries.len())
+    for e in kr.entries {
+        out.push(e.clone())
+    }
+    out
+}
+
+priv fn KillRing.record(mut kr: KillRing, text: str, prepend: bool, merge: bool) {
+    if merge && !kr.entries.is_empty() {
+        let last_index: u64 = kr.entries.len() - 1u64
+        let old: str = kr.entries[last_index].clone()
+        let out = std.text.with_capacity(old.len() + text.len())
+        if prepend {
+            out.push(text.clone())
+            out.push(old)
+        } else {
+            out.push(old)
+            out.push(text.clone())
+        }
+        let next: Vec<str> = Vec.with_capacity(kr.entries.len())
+        let i: u64 = 0u64
+        while i + 1u64 < kr.entries.len() {
+            next.push(kr.entries[i].clone())
+            i = i + 1u64
+        }
+        next.push(out)
+        kr.entries = next
+    } else {
+        kr.entries.push(text.clone())
+    }
+}
+
+/// Pure editing state: line buffer, kill ring, yank/overwrite/quoted-insert
+/// flags, and key handling (history, search and completion are driven by the
+/// caller so this part stays free of services).
 pub struct LineState {
     buffer: LineBuffer
+    kills: KillRing
+    quoted: bool
+    overwrite: bool
+    yank_active: bool
+    yank_start: u64
+    yank_end: u64
+    yank_index: u64
+    last_was_kill: bool
 }
 
 /// An empty editor state.
 pub fn LineState.new() -> LineState {
-    LineState { buffer: LineBuffer.new() }
+    LineState {
+        buffer: LineBuffer.new(),
+        kills: KillRing.new(),
+        quoted: false,
+        overwrite: false,
+        yank_active: false,
+        yank_start: 0u64,
+        yank_end: 0u64,
+        yank_index: 0u64,
+        last_was_kill: false,
+    }
 }
 
 /// A copy of the current line text.
@@ -252,9 +466,39 @@ pub fn LineState.is_empty(st: LineState) -> bool {
     st.buffer.is_empty()
 }
 
+/// Whether overwrite mode is enabled.
+pub fn LineState.overwrite(st: LineState) -> bool {
+    st.overwrite
+}
+
+/// Enables or disables overwrite mode.
+pub fn LineState.set_overwrite(mut st: LineState, on: bool) {
+    st.overwrite = on
+}
+
+/// Whether the next key will be quoted (after Ctrl-V).
+pub fn LineState.is_quoted(st: LineState) -> bool {
+    st.quoted
+}
+
+/// A copy of the kill ring.
+pub fn LineState.kill_ring(st: LineState) -> KillRing {
+    st.kills.clone()
+}
+
 /// Replaces the line and moves the cursor to its end (history recall).
 pub fn LineState.set_text(mut st: LineState, text: str) {
     st.buffer.set_text(text)
+    st.yank_active = false
+    st.last_was_kill = false
+    st.quoted = false
+}
+
+/// Moves the cursor to a byte offset within the current line.
+pub fn LineState.set_cursor(mut st: LineState, pos: u64) {
+    st.buffer.set_cursor(pos)
+    st.yank_active = false
+    st.last_was_kill = false
 }
 
 /// Replaces bytes `[start, end)` and leaves the cursor after the insertion (completion).
@@ -262,11 +506,129 @@ pub fn LineState.replace_range(mut st: LineState, start: u64, end: u64, insert: 
     st.buffer.replace_range(start, end, insert)
 }
 
+/// Inserts pasted/quoted text literally at the cursor without interpreting keys.
+pub fn LineState.insert_paste(mut st: LineState, text: str) {
+    st.buffer.insert_str(text)
+    st.yank_active = false
+    st.last_was_kill = false
+    st.quoted = false
+}
+
+priv fn quoted_scalar(key: Key) -> Option<u32> {
+    match key {
+        Key.Char(c) => .Some(c),
+        Key.Enter => .Some(13u32),
+        Key.Tab => .Some(9u32),
+        Key.Backspace => .Some(127u32),
+        Key.Esc => .Some(27u32),
+        Key.CtrlC => .Some(3u32),
+        Key.CtrlD => .Some(4u32),
+        Key.CtrlG => .Some(7u32),
+        Key.CtrlU => .Some(21u32),
+        Key.CtrlK => .Some(11u32),
+        Key.CtrlW => .Some(23u32),
+        Key.CtrlL => .Some(12u32),
+        Key.CtrlR => .Some(18u32),
+        Key.CtrlT => .Some(20u32),
+        Key.CtrlV => .Some(22u32),
+        Key.CtrlY => .Some(25u32),
+        _ => .None,
+    }
+}
+
+priv fn is_kill_key(key: Key) -> bool {
+    match key {
+        Key.CtrlU => true,
+        Key.CtrlK => true,
+        Key.CtrlW => true,
+        Key.AltBackspace => true,
+        Key.AltD => true,
+        _ => false,
+    }
+}
+
+priv fn LineState.record_kill(mut st: LineState, text: str, prepend: bool) {
+    if text.is_empty() {
+        return
+    }
+    st.kills.record(text, prepend, st.last_was_kill)
+    st.last_was_kill = true
+}
+
+priv fn LineState.yank(mut st: LineState) {
+    let count: u64 = st.kills.len()
+    if count == 0u64 {
+        return
+    }
+    let index: u64 = count - 1u64
+    match st.kills.get(index) {
+        .Some(text) => {
+            let start: u64 = st.buffer.cursor()
+            st.buffer.insert_str(text)
+            let end: u64 = st.buffer.cursor()
+            st.yank_active = true
+            st.yank_start = start
+            st.yank_end = end
+            st.yank_index = index
+        },
+        .None => (),
+    }
+}
+
+priv fn LineState.yank_pop(mut st: LineState) {
+    let count: u64 = st.kills.len()
+    if !st.yank_active || count <= 1u64 {
+        return
+    }
+    let next_index: u64 = if st.yank_index == 0u64 { count - 1u64 } else { st.yank_index - 1u64 }
+    match st.kills.get(next_index) {
+        .Some(text) => {
+            let start: u64 = st.yank_start
+            let end: u64 = st.yank_end
+            st.buffer.replace_range(start, end, text)
+            st.yank_start = start
+            st.yank_end = st.buffer.cursor()
+            st.yank_index = next_index
+            st.yank_active = true
+        },
+        .None => (),
+    }
+}
+
 /// Applies one decoded key to the editing state.
 pub fn LineState.apply(mut st: LineState, key: Key) -> KeyOutcome {
+    if st.quoted {
+        st.quoted = false
+        st.yank_active = false
+        st.last_was_kill = false
+        match quoted_scalar(key) {
+            .Some(c) => {
+                if st.overwrite {
+                    st.buffer.insert_scalar_overwrite(c)
+                } else {
+                    st.buffer.insert_scalar(c)
+                }
+            },
+            .None => (),
+        }
+        return KeyOutcome.Continue
+    }
+    match key {
+        Key.AltY => (),
+        _ => {
+            st.yank_active = false
+        },
+    }
+    if !is_kill_key(key) {
+        st.last_was_kill = false
+    }
     match key {
         Key.Char(c) => {
-            st.buffer.insert_scalar(c)
+            if st.overwrite {
+                st.buffer.insert_scalar_overwrite(c)
+            } else {
+                st.buffer.insert_scalar(c)
+            }
             KeyOutcome.Continue
         },
         Key.Enter => KeyOutcome.Submit,
@@ -284,6 +646,22 @@ pub fn LineState.apply(mut st: LineState, key: Key) -> KeyOutcome {
         },
         Key.Right => {
             st.buffer.right()
+            KeyOutcome.Continue
+        },
+        Key.AltLeft => {
+            st.buffer.word_left()
+            KeyOutcome.Continue
+        },
+        Key.AltRight => {
+            st.buffer.word_right()
+            KeyOutcome.Continue
+        },
+        Key.AltB => {
+            st.buffer.word_left()
+            KeyOutcome.Continue
+        },
+        Key.AltF => {
+            st.buffer.word_right()
             KeyOutcome.Continue
         },
         Key.Home => {
@@ -307,18 +685,55 @@ pub fn LineState.apply(mut st: LineState, key: Key) -> KeyOutcome {
             }
         },
         Key.CtrlU => {
-            let _ = st.buffer.kill_to_start()
+            let removed: str = st.buffer.kill_to_start()
+            st.record_kill(removed, true)
             KeyOutcome.Continue
         },
         Key.CtrlK => {
-            let _ = st.buffer.kill_to_end()
+            let removed: str = st.buffer.kill_to_end()
+            st.record_kill(removed, false)
             KeyOutcome.Continue
         },
         Key.CtrlW => {
-            let _ = st.buffer.kill_word()
+            let removed: str = st.buffer.kill_word()
+            st.record_kill(removed, true)
+            KeyOutcome.Continue
+        },
+        Key.AltBackspace => {
+            let removed: str = st.buffer.kill_word()
+            st.record_kill(removed, true)
+            KeyOutcome.Continue
+        },
+        Key.AltD => {
+            let removed: str = st.buffer.kill_word_forward()
+            st.record_kill(removed, false)
+            KeyOutcome.Continue
+        },
+        Key.CtrlY => {
+            st.yank()
+            KeyOutcome.Continue
+        },
+        Key.AltY => {
+            st.yank_pop()
+            KeyOutcome.Continue
+        },
+        Key.CtrlT => {
+            st.buffer.transpose()
+            KeyOutcome.Continue
+        },
+        Key.CtrlV => {
+            st.quoted = true
+            KeyOutcome.Continue
+        },
+        Key.CtrlR => KeyOutcome.ReverseSearch,
+        Key.Insert => {
+            st.overwrite = !st.overwrite
             KeyOutcome.Continue
         },
         Key.CtrlL => KeyOutcome.ClearScreen,
+        Key.PasteStart => KeyOutcome.Continue,
+        Key.PasteEnd => KeyOutcome.Continue,
+        Key.CtrlG => KeyOutcome.Continue,
         Key.Esc => KeyOutcome.Continue,
         Key.Unknown(_) => KeyOutcome.Continue,
     }

@@ -664,3 +664,280 @@ test "history file config loads, autosaves and saves explicitly" {
         assert std.sys.Fs.read_text("/hist")? == text
     }
 }
+
+// ---------------------------------------------------------------------------
+// ZLE key decoding, Unicode width, kill ring, search, paste and overwrite tests
+// ---------------------------------------------------------------------------
+
+test "key decoder handles Alt/Meta, delete, insert and readline control keys" {
+    let alt = decode_bytes(b"\x1bb\x1bf\x1bd\x1b\x7f\x1b[1;3D\x1b[1;3C\x1b[2~\x1by")
+    assert alt.len() == 8u64
+    assert alt[0] == Key.AltB
+    assert alt[1] == Key.AltF
+    assert alt[2] == Key.AltD
+    assert alt[3] == Key.AltBackspace
+    assert alt[4] == Key.AltLeft
+    assert alt[5] == Key.AltRight
+    assert alt[6] == Key.Insert
+    assert alt[7] == Key.AltY
+
+    let ctrl = decode_bytes(b"\x07\x12\x14\x16\x19")
+    assert ctrl.len() == 5u64
+    assert ctrl[0] == Key.CtrlG
+    assert ctrl[1] == Key.CtrlR
+    assert ctrl[2] == Key.CtrlT
+    assert ctrl[3] == Key.CtrlV
+    assert ctrl[4] == Key.CtrlY
+}
+
+test "key decoder handles bracketed paste across byte feeds and split markers" {
+    let dec = KeyDecoder.new()
+    let keys: Vec<Key> = []
+    let stream: Vec<u8> = std.bytes.of_str("a\x1b[200~hello\nworld\x1b[201~b")
+    for b in stream {
+        for k in dec.feed(b) {
+            keys.push(k)
+        }
+    }
+    assert keys.len() == 4u64
+    assert keys[0] == Key.Char(97u32)
+    assert keys[1] == Key.PasteStart
+    assert keys[2] == Key.PasteEnd
+    assert keys[3] == Key.Char(98u32)
+    assert dec.take_paste() == "hello\nworld"
+    assert dec.take_paste() == ""
+}
+
+test "unicode display width and prompt escape stripping" {
+    assert scalar_width(97u32) == 1u64
+    assert scalar_width(0x65E5u32) == 2u64
+    assert scalar_width(0x1F600u32) == 2u64
+    assert scalar_width(0x0301u32) == 0u64
+    assert scalar_width(10u32) == 0u64
+    assert display_width("a日本🙂") == 7u64
+    assert display_width("abc") == 3u64
+    assert visible_width("\x1b[31m$ \x1b[0m") == 2u64
+    assert visible_width("\x1b]0;title\x07$ ") == 2u64
+}
+
+test "line state supports word movement, merged kill ring, yank and yank-pop" {
+    let st = LineState.new()
+    st.set_text("one two three")
+    st.set_cursor(0u64)
+    st.apply(Key.AltF)
+    assert st.cursor() == 3u64
+    st.apply(Key.AltF)
+    assert st.cursor() == 7u64
+    st.apply(Key.AltB)
+    assert st.cursor() == 4u64
+    assert st.apply(Key.AltD) == KeyOutcome.Continue
+    assert st.text() == "one  three" && st.cursor() == 4u64
+    st.apply(Key.CtrlK)
+    assert st.text() == "one "
+    let kr = st.kill_ring()
+    assert kr.len() == 1u64
+    assert kr.get(0u64) == .Some("two three")
+    st.apply(Key.CtrlY)
+    assert st.text() == "one two three" && st.cursor() == 13u64
+
+    let merge = LineState.new()
+    merge.set_text("one two three")
+    merge.apply(Key.CtrlW)
+    merge.apply(Key.CtrlW)
+    let mk = merge.kill_ring()
+    assert mk.len() == 1u64 && mk.get(0u64) == .Some("two three")
+
+    let pop = LineState.new()
+    pop.set_text("alpha beta")
+    pop.apply(Key.CtrlW)
+    pop.set_text("one two")
+    pop.apply(Key.CtrlW)
+    let pk = pop.kill_ring()
+    assert pk.len() == 2u64
+    assert pk.get(0u64) == .Some("beta")
+    assert pk.get(1u64) == .Some("two")
+    pop.apply(Key.CtrlY)
+    assert pop.text() == "one two"
+    pop.apply(Key.AltY)
+    assert pop.text() == "one beta"
+    pop.apply(Key.AltY)
+    assert pop.text() == "one two"
+}
+
+test "line state transpose, overwrite and quoted insert" {
+    let t = LineState.new()
+    t.set_text("ab")
+    t.apply(Key.CtrlT)
+    assert t.text() == "ba" && t.cursor() == 2u64
+    t.set_text("abc")
+    t.set_cursor(1u64)
+    t.apply(Key.CtrlT)
+    assert t.text() == "bac" && t.cursor() == 2u64
+    t.set_text("a")
+    t.apply(Key.CtrlT)
+    assert t.text() == "a"
+
+    let o = LineState.new()
+    o.set_text("abc")
+    o.set_cursor(0u64)
+    o.set_overwrite(true)
+    assert o.overwrite()
+    o.apply(Key.Char(88u32))
+    assert o.text() == "Xbc" && o.cursor() == 1u64
+    o.apply(Key.Char(89u32))
+    assert o.text() == "XYc"
+    o.apply(Key.Insert)
+    assert !o.overwrite()
+    o.apply(Key.Char(90u32))
+    assert o.text() == "XYZc"
+    o.set_overwrite(true)
+    o.apply(Key.End)
+    o.apply(Key.Char(33u32))
+    assert o.text() == "XYZc!"
+
+    let q = LineState.new()
+    q.apply(Key.CtrlV)
+    assert q.is_quoted()
+    assert q.apply(Key.Enter) == KeyOutcome.Continue
+    assert q.text() == "\r"
+    q.apply(Key.CtrlC)
+    assert q.text() == "\r"
+    q.set_text("")
+    q.apply(Key.CtrlV)
+    q.apply(Key.Char(120u32))
+    assert q.text() == "x"
+}
+
+test "history search_backward finds newest matching entry before index" {
+    let h = History.new()
+    h.add("echo one")
+    h.add("ls two")
+    h.add("echo three")
+    assert h.search_backward("echo", .None) == .Some(2u64)
+    assert h.search_backward("echo", .Some(2u64)) == .Some(0u64)
+    assert h.search_backward("echo", .Some(0u64)) == .None
+    assert h.search_backward("two", .None) == .Some(1u64)
+    assert h.search_backward("", .None) == .None
+}
+
+test "read_line handles Alt word keys, Ctrl-Y, Ctrl-T, Ctrl-V and overwrite" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.clear_stderr()
+        let ed = LineEditor.new()
+
+        std.sys.Stdio.Capture.feed(b"one two three\x1bb\x1b\x7f\x19\r")
+        assert ed.read_line("> ")? == LineResult.Line("one two three")
+
+        std.sys.Stdio.Capture.feed(b"one two\x1b[1;3D\x1b[1;3D\x1b[1;3C!\r")
+        assert ed.read_line("> ")? == LineResult.Line("one! two")
+
+        std.sys.Stdio.Capture.feed(b"ab\x14\r")
+        assert ed.read_line("> ")? == LineResult.Line("ba")
+
+        std.sys.Stdio.Capture.feed(b"a\x16\rb\r")
+        assert ed.read_line("> ")? == LineResult.Line("a\rb")
+
+        std.sys.Stdio.Capture.feed(b"abc\x1b[2~\x1b[HXY\r")
+        assert ed.read_line("> ")? == LineResult.Line("XYc")
+
+        let ow = LineEditor.with_config(EditorConfig { overwrite: true })
+        std.sys.Stdio.Capture.feed(b"abcd\x1b[HX\r")
+        assert ow.read_line("> ")? == LineResult.Line("Xbcd")
+    }
+}
+
+test "read_line bracketed paste inserts literal text and toggles markers" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.clear_stderr()
+        let ed = LineEditor.new()
+        std.sys.Stdio.Capture.feed(b"a\x1b[200~hello\nworld\x1b[201~b\r")
+        assert ed.read_line("> ")? == LineResult.Line("ahello\nworldb")
+        assert ed.history_len() == 1u64
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.starts_with("> ")
+        assert err.contains("\x1b[?2004h")
+        assert err.contains("\x1b[?2004l")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"\x03")
+        assert ed.read_line("> ")? == LineResult.Interrupt
+        let err_c: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err_c.contains("\x1b[?2004h") && err_c.contains("\x1b[?2004l")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"\x04")
+        assert ed.read_line("> ")? == LineResult.Eof
+        let err_d: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err_d.contains("\x1b[?2004h") && err_d.contains("\x1b[?2004l")
+
+        let off = LineEditor.with_config(EditorConfig { bracketed_paste: false })
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"ok\r")
+        assert off.read_line("> ")? == LineResult.Line("ok")
+        let err_off: str = std.sys.Stdio.Capture.stderr_text()?
+        assert !err_off.contains("\x1b[?2004h")
+        assert !err_off.contains("\x1b[?2004l")
+    }
+}
+
+test "read_line reverse incremental search accepts, cycles, cancels and backspaces" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.clear_stderr()
+        let ed = LineEditor.new()
+        ed.add_history("echo one")
+        ed.add_history("ls two")
+        ed.add_history("echo three")
+
+        std.sys.Stdio.Capture.feed(b"\x12echo\x12\r")
+        assert ed.read_line("> ")? == LineResult.Line("echo one")
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("(reverse-i-search)")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"draft\x12ls\x07\r")
+        assert ed.read_line("> ")? == LineResult.Line("draft")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"draft\x12zzz\x07\r")
+        assert ed.read_line("> ")? == LineResult.Line("draft")
+        let failed: str = std.sys.Stdio.Capture.stderr_text()?
+        assert failed.contains("(failed reverse-i-search)")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"\x12lsx\x7f\r")
+        assert ed.read_line("> ")? == LineResult.Line("ls two")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"\x12two\x1b[D\r")
+        assert ed.read_line("> ")? == LineResult.Line("ls two")
+    }
+}
+
+test "read_line redraws with Unicode cursor width and horizontal scroll" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.clear_stderr()
+        let ed = LineEditor.new()
+        let bytes: Vec<u8> = std.bytes.of_str("a日本b\x1b[D\x1b[D\r")
+        std.sys.Stdio.Capture.feed(bytes.view_of())
+        assert ed.read_line("> ")? == LineResult.Line("a日本b")
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("a日本b")
+        assert err.contains("\x1b[3D")
+
+        let narrow = LineEditor.with_config(EditorConfig { term_width: 8u64 })
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"abcdefgh\r")
+        assert narrow.read_line("> ")? == LineResult.Line("abcdefgh")
+        let nerr: str = std.sys.Stdio.Capture.stderr_text()?
+        assert nerr.contains("> defgh")
+        assert !nerr.contains("> abcdefgh")
+    }
+}

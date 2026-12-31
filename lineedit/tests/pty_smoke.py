@@ -124,8 +124,9 @@ def main():
         s = PtySession(binary, tmp, env)
         try:
             s.read_until(b"$ ")
+            s.read_until(b"\x1b[?2004h")
             assert mode_is_raw(s.termios_now()), "terminal did not enter raw mode"
-            print("PASS raw mode entered while reading")
+            print("PASS raw mode and bracketed paste entered while reading")
 
             # Editing: type abc, Left, Backspace, X, Enter => aXc.
             s.send(b"abc\x1b[D\x7fX\r")
@@ -158,6 +159,61 @@ def main():
             s.read_until(b"$ ")
             print("PASS Tab completion (common prefix, list, file, directory)")
 
+            # Bracketed paste inserts literal text without executing it early.
+            s.clear_buffer()
+            s.send(b"\x1b[200~pasted text\x1b[201~")
+            s.read_until(b"pasted text")
+            s.send(b"\r")
+            s.read_until(b"LINE:pasted text\r\n")
+            s.read_until(b"$ ")
+            print("PASS bracketed paste literal insert")
+
+            # Alt-b word movement, Alt-Backspace kill word, Ctrl-Y yank.
+            s.clear_buffer()
+            s.send(b"one two three\x1bb\x1b\x7f\x19\r")
+            s.read_until(b"LINE:one two three\r\n")
+            s.read_until(b"$ ")
+            # Ctrl-W kill backward then Ctrl-Y yank.
+            s.send(b"foo bar\x17\x19\r")
+            s.read_until(b"LINE:foo bar\r\n")
+            s.read_until(b"$ ")
+            print("PASS Alt word movement, kill word and Ctrl-Y yank")
+
+            # Ctrl-T transposes characters.
+            s.clear_buffer()
+            s.send(b"ab\x14\r")
+            s.read_until(b"LINE:ba\r\n")
+            s.read_until(b"$ ")
+            print("PASS Ctrl-T transpose")
+
+            # Overwrite mode toggled with Insert replaces under the cursor.
+            s.clear_buffer()
+            s.send(b"abc\x1b[2~\x1b[HX\r")
+            s.read_until(b"LINE:Xbc\r\n")
+            s.read_until(b"$ ")
+            print("PASS Insert overwrite mode")
+
+            # Ctrl-R reverse incremental search accepts a match and Ctrl-G cancels.
+            s.clear_buffer()
+            s.send(b"\x12aXc")
+            s.read_until(b"(reverse-i-search)")
+            s.send(b"\r")
+            s.read_until(b"LINE:aXc\r\n")
+            s.read_until(b"$ ")
+            s.clear_buffer()
+            s.send(b"draft\x12aXc\x07\r")
+            s.read_until(b"LINE:draft\r\n")
+            assert b"(reverse-i-search)" in s.buf, "search status prompt missing"
+            s.read_until(b"$ ")
+            print("PASS Ctrl-R search accept and Ctrl-G cancel")
+
+            # Unicode wide characters keep cursor math and editing intact.
+            s.clear_buffer()
+            s.send(b"a\xe6\x97\xa5\xe6\x9c\xacb\x1b[D\x1b[D\r")
+            s.read_until(b"LINE:a\xe6\x97\xa5\xe6\x9c\xacb\r\n")
+            s.read_until(b"$ ")
+            print("PASS Unicode wide-character line editing")
+
             # Ctrl-C cancels the line, returns status 130-ish marker and keeps going.
             s.clear_buffer()
             s.send(b"abc\x03")
@@ -167,19 +223,25 @@ def main():
             print("PASS Ctrl-C interrupt and prompt recovery")
 
             # Ctrl-D on empty line exits cleanly and restores termios.
+            s.clear_buffer()
             s.send(b"\x04")
             s.read_until(b"EOF\r\n")
+            assert b"\x1b[?2004l" in s.buf, "bracketed paste not disabled on exit"
             rc = s.proc.wait(timeout=5)
             assert rc == 0, f"demo exited {rc}"
             assert mode_is_cooked_like(
                 s.initial_termios, s.termios_now()
             ), "termios flags not restored after exit"
-            print("PASS Ctrl-D EOF and terminal mode restored")
+            print("PASS Ctrl-D EOF, bracketed paste disabled and terminal mode restored")
 
             with open(hist, "r", encoding="utf-8") as f:
                 saved = f.read()
             assert ": 0:0;aXc\n" in saved, f"history missing aXc: {saved!r}"
             assert ": 0:0;beta \n" in saved, f"history missing beta: {saved!r}"
+            assert ": 0:0;pasted text\n" in saved, "history missing paste"
+            assert ": 0:0;Xbc\n" in saved, "history missing overwrite line"
+            assert ": 0:0;draft\n" in saved, "history missing search-cancel draft"
+            assert ": 0:0;a日本b\n" in saved, "history missing Unicode line"
             print("PASS history file autosave with extended format")
         finally:
             if s.proc.poll() is None:

@@ -146,6 +146,29 @@ pub fn History.next(mut h: History) -> Option<str> {
     }
 }
 
+/// Reverse-incremental search helper: finds the newest entry at or before
+/// `before_exclusive` (or the newest entry when `None`) containing `query`.
+/// An empty query never matches.
+pub fn History.search_backward(h: History, query: str, before_exclusive: Option<u64>) -> Option<u64> {
+    if query.is_empty() || h.entries.is_empty() {
+        return .None
+    }
+    let len: u64 = h.entries.len()
+    let start: u64 = match before_exclusive {
+        .Some(b) => if b > len { len } else { b },
+        .None => len,
+    }
+    let i: u64 = start
+    while i > 0u64 {
+        let index: u64 = i - 1u64
+        if h.entries[index].contains(query) {
+            return .Some(index)
+        }
+        i = index
+    }
+    .None
+}
+
 /// Parses one history file line: strips a trailing `\r`, accepts plain lines
 /// and simple extended `: <begin>:<elapsed>;<command>` lines, and returns
 /// `None` for an empty command.

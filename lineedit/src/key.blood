@@ -17,10 +17,25 @@ pub enum Key {
     Tab
     CtrlC
     CtrlD
+    CtrlG
     CtrlU
     CtrlK
     CtrlW
     CtrlL
+    CtrlR
+    CtrlT
+    CtrlV
+    CtrlY
+    AltB
+    AltD
+    AltF
+    AltY
+    AltBackspace
+    AltLeft
+    AltRight
+    Insert
+    PasteStart
+    PasteEnd
     Esc
     Unknown(u8)
 }
@@ -30,6 +45,7 @@ priv const MODE_ESC: u8 = 1u8
 priv const MODE_CSI: u8 = 2u8
 priv const MODE_SS3: u8 = 3u8
 priv const MODE_UTF8: u8 = 4u8
+priv const MODE_PASTE: u8 = 5u8
 
 /// Number of bytes a UTF-8 lead byte announces, or `0` when the byte is not a valid lead.
 priv fn utf8_lead_len(b: u8) -> u64 {
@@ -51,9 +67,17 @@ priv fn csi_key(seq: str, final: u8) -> Key {
     } else if final == 66u8 {
         Key.Down
     } else if final == 67u8 {
-        Key.Right
+        if seq == "1;3" || seq == "1;5" {
+            Key.AltRight
+        } else {
+            Key.Right
+        }
     } else if final == 68u8 {
-        Key.Left
+        if seq == "1;3" || seq == "1;5" {
+            Key.AltLeft
+        } else {
+            Key.Left
+        }
     } else if final == 72u8 {
         Key.Home
     } else if final == 70u8 {
@@ -63,6 +87,8 @@ priv fn csi_key(seq: str, final: u8) -> Key {
             Key.Home
         } else if seq == "4" || seq == "8" {
             Key.End
+        } else if seq == "2" {
+            Key.Insert
         } else if seq == "3" {
             Key.Delete
         } else {
@@ -103,11 +129,33 @@ pub struct KeyDecoder {
     mode: u8
     seq: str
     utf8: Vec<u8>
+    paste_bytes: Vec<u8>
+    pasted: str
 }
 
 /// New decoder in the ground state.
 pub fn KeyDecoder.new() -> KeyDecoder {
-    KeyDecoder { mode: MODE_GROUND, seq: "", utf8: [] }
+    KeyDecoder { mode: MODE_GROUND, seq: "", utf8: [], paste_bytes: [], pasted: "" }
+}
+
+/// Text collected between the most recent bracketed-paste start/end markers.
+/// Cleared after each call.
+pub fn KeyDecoder.take_paste(mut dec: KeyDecoder) -> str {
+    let out: str = dec.pasted.clone()
+    dec.pasted = ""
+    out
+}
+
+/// Whether `bytes` ends with the six-byte bracketed-paste end marker.
+priv fn ends_with_paste_end(bytes: Vec<u8>) -> bool {
+    let n: u64 = bytes.len()
+    if n < 6u64 {
+        return false
+    }
+    let base: u64 = n - 6u64
+    bytes[base] == 27u8 && bytes[base + 1u64] == 91u8
+        && bytes[base + 2u64] == 50u8 && bytes[base + 3u64] == 48u8
+        && bytes[base + 4u64] == 49u8 && bytes[base + 5u64] == 126u8
 }
 
 /// Decodes one raw byte, returning zero or more key events.
@@ -117,6 +165,24 @@ pub fn KeyDecoder.feed(mut dec: KeyDecoder, b: u8) -> Vec<Key> {
     let cur = b
     while reprocess {
         reprocess = false
+        if dec.mode == MODE_PASTE {
+            dec.paste_bytes.push(cur)
+            if ends_with_paste_end(dec.paste_bytes) {
+                let n: u64 = dec.paste_bytes.len()
+                let body_len: u64 = n - 6u64
+                let pb = std.bytes.Bytes.with_capacity(body_len)
+                let i: u64 = 0u64
+                while i < body_len {
+                    pb.push_byte(dec.paste_bytes[i])
+                    i = i + 1u64
+                }
+                dec.pasted = pb.into_str_lossy()
+                dec.paste_bytes.clear()
+                dec.mode = MODE_GROUND
+                keys.push(Key.PasteEnd)
+            }
+            continue
+        }
         if dec.mode == MODE_UTF8 {
             if dec.utf8.len() > 0u64 && (cur & 192u8) != 128u8 {
                 let lead: u8 = dec.utf8[0]
@@ -155,6 +221,21 @@ pub fn KeyDecoder.feed(mut dec: KeyDecoder, b: u8) -> Vec<Key> {
             } else if cur == 79u8 {
                 dec.mode = MODE_SS3
                 dec.seq = ""
+            } else if cur == 8u8 || cur == 127u8 {
+                dec.mode = MODE_GROUND
+                keys.push(Key.AltBackspace)
+            } else if cur == 98u8 {
+                dec.mode = MODE_GROUND
+                keys.push(Key.AltB)
+            } else if cur == 100u8 {
+                dec.mode = MODE_GROUND
+                keys.push(Key.AltD)
+            } else if cur == 102u8 {
+                dec.mode = MODE_GROUND
+                keys.push(Key.AltF)
+            } else if cur == 121u8 {
+                dec.mode = MODE_GROUND
+                keys.push(Key.AltY)
             } else {
                 dec.mode = MODE_GROUND
                 keys.push(Key.Esc)
@@ -164,9 +245,17 @@ pub fn KeyDecoder.feed(mut dec: KeyDecoder, b: u8) -> Vec<Key> {
         }
         if dec.mode == MODE_CSI {
             if cur >= 64u8 && cur <= 126u8 {
-                keys.push(csi_key(dec.seq, cur))
-                dec.seq = ""
-                dec.mode = MODE_GROUND
+                if cur == 126u8 && dec.seq == "200" {
+                    dec.paste_bytes.clear()
+                    dec.pasted = ""
+                    dec.seq = ""
+                    dec.mode = MODE_PASTE
+                    keys.push(Key.PasteStart)
+                } else {
+                    keys.push(csi_key(dec.seq, cur))
+                    dec.seq = ""
+                    dec.mode = MODE_GROUND
+                }
             } else if cur >= 32u8 && cur <= 63u8 {
                 dec.seq.push_byte(cur)
             } else {
@@ -196,8 +285,18 @@ pub fn KeyDecoder.feed(mut dec: KeyDecoder, b: u8) -> Vec<Key> {
             keys.push(Key.CtrlC)
         } else if cur == 4u8 {
             keys.push(Key.CtrlD)
+        } else if cur == 7u8 {
+            keys.push(Key.CtrlG)
+        } else if cur == 18u8 {
+            keys.push(Key.CtrlR)
+        } else if cur == 20u8 {
+            keys.push(Key.CtrlT)
         } else if cur == 21u8 {
             keys.push(Key.CtrlU)
+        } else if cur == 22u8 {
+            keys.push(Key.CtrlV)
+        } else if cur == 25u8 {
+            keys.push(Key.CtrlY)
         } else if cur == 11u8 {
             keys.push(Key.CtrlK)
         } else if cur == 23u8 {

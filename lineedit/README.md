@@ -11,9 +11,10 @@ terminal packages are required.
 | File | Contents |
 | --- | --- |
 | `package.blood` | Standalone package manifest/caps (`.Stdio`, `.Tty`, `.Fs`, `.Env`). |
-| `src/key.blood` | `Key`, streaming `KeyDecoder`, `decode_bytes`, `decode_str`. |
-| `src/buffer.blood` | `LineBuffer`, `LineState`, `KeyOutcome`, editing/kill/cursor helpers. |
-| `src/history.blood` | `History`, `HistoryFormat`, history parsing/serialization and file I/O. |
+| `src/key.blood` | `Key`, streaming `KeyDecoder`, `decode_bytes`, `decode_str`, bracketed paste. |
+| `src/buffer.blood` | `LineBuffer`, `LineState`, `KillRing`, `KeyOutcome`, editing/kill/cursor helpers. |
+| `src/width.blood` | `scalar_width`, `display_width`, `visible_width` (wcwidth-like width + prompt escapes). |
+| `src/history.blood` | `History`, `HistoryFormat`, history parsing/serialization/search and file I/O. |
 | `src/complete.blood` | Pure completion core and `complete_path` filesystem wrapper. |
 | `src/editor.blood` | `LineEditor`, `EditorConfig`, `LineResult`, `read_line`, raw/cooked drivers. |
 | `src/main.blood` | Standalone demo executable used by the PTY smoke test. |
@@ -34,6 +35,9 @@ pub struct EditorConfig {
     pub history_autosave: bool = false
     pub completion: bool = true
     pub bell: bool = true
+    pub term_width: u64 = 0             // 0 = Tty.winsize, fallback 80
+    pub overwrite: bool = false         // Insert toggles at runtime
+    pub bracketed_paste: bool = true    // ESC[?2004h / ESC[?2004l on raw entry/exit
 }
 
 pub struct LineEditor { /* history + cfg */ }
@@ -51,6 +55,7 @@ pub fn LineEditor.read_line(mut ed: LineEditor, prompt: str) -> LineResult
 
 pub fn default_history_path() -> str needs { std.sys.Env }   // "$HOME/.zsh_history" or ""
 pub fn read_cooked(prompt: str) -> LineResult needs { std.sys.Stdio } fails { std.sys.IoError }
+pub fn terminal_width(configured: u64) -> u64 needs { std.sys.Tty }
 ```
 
 `read_line` returns `.Line(str)` with the submitted text (the trailing newline is not
@@ -73,27 +78,43 @@ on Ctrl-C. The REPL should map `.Interrupt` to shell status `130`.
 
 ```blood
 pub enum Key { Char(u32), Enter, Backspace, Delete, Left, Right, Up, Down, Home, End,
-               Tab, CtrlC, CtrlD, CtrlU, CtrlK, CtrlW, CtrlL, Esc, Unknown(u8) }
+               Tab, CtrlC, CtrlD, CtrlG, CtrlU, CtrlK, CtrlW, CtrlL,
+               CtrlR, CtrlT, CtrlV, CtrlY,
+               AltB, AltD, AltF, AltY, AltBackspace, AltLeft, AltRight,
+               Insert, PasteStart, PasteEnd, Esc, Unknown(u8) }
 
 pub struct KeyDecoder { ... }
 pub fn KeyDecoder.new() -> KeyDecoder
 pub fn KeyDecoder.feed(mut dec: KeyDecoder, b: u8) -> Vec<Key>
+pub fn KeyDecoder.take_paste(mut dec: KeyDecoder) -> str   // text between paste markers
 pub fn decode_bytes(bytes: [u8]) -> Vec<Key>
 pub fn decode_str(s: str) -> Vec<Key>
 
 pub struct LineBuffer { /* UTF-8 text + byte cursor */ }
 pub fn LineBuffer.new() -> LineBuffer
 pub fn LineBuffer.with_text(text: str) -> LineBuffer
-// text, len, cursor, is_empty, set_text, replace_range, insert_scalar, insert_str,
-// backspace, delete, left, right, home, end, kill_to_end, kill_to_start, kill_word
+// text, len, cursor, is_empty, set_text, set_cursor, replace_range, insert_scalar,
+// insert_scalar_overwrite, insert_str, backspace, delete, left, right, home, end,
+// word_left, word_right, kill_to_end, kill_to_start, kill_word, kill_word_forward,
+// transpose
+
+pub struct KillRing { /* oldest..newest killed text */ }
+pub fn KillRing.new() -> KillRing
+// len, is_empty, get(index), entries_snapshot
 
 pub enum KeyOutcome { Continue, Submit, Eof, Interrupt, PrevHistory, NextHistory,
-                       Complete, ClearScreen }
-pub struct LineState { /* LineBuffer */ }
+                       Complete, ClearScreen, ReverseSearch }
+pub struct LineState { /* LineBuffer + kill ring + flags */ }
 pub fn LineState.new() -> LineState
-// text, cursor, len, is_empty, set_text, replace_range, apply(key) -> KeyOutcome
+// text, cursor, len, is_empty, set_text, set_cursor, replace_range, insert_paste,
+// apply(key) -> KeyOutcome, overwrite, set_overwrite, is_quoted, kill_ring
 pub fn word_start(text: str, cursor: u64) -> u64
 pub fn scalar_count(s: str) -> u64
+
+// Display width (src/width.blood)
+pub fn scalar_width(c: u32) -> u64
+pub fn display_width(s: str) -> u64
+pub fn visible_width(s: str) -> u64   // strips ANSI CSI/OSC prompt escapes
 ```
 
 ### History
@@ -119,6 +140,7 @@ pub fn History.load_file(mut h: History, path: str) -> ()
     needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }
 pub fn History.load_file_or_empty(mut h: History, path: str) needs { std.sys.Fs }
 pub fn History.save_file(h: History, path: str) needs { std.sys.Fs } fails { std.sys.IoError }
+pub fn History.search_backward(h: History, query: str, before_exclusive: Option<u64>) -> Option<u64>
 
 pub fn parse_history_line(line: str) -> Option<str>
 pub fn parse_history_text(text: str) -> Vec<str>
@@ -182,48 +204,67 @@ loop {
 
 Integrator notes:
 
-- The package is currently standalone (not listed in the root `workspace.blood`), so run
-  `blood check`/`blood test` from `lineedit/`. To make it a workspace member, add
-  `"lineedit"` to root `workspace.blood` members; app must also add `.Tty` to its `caps`
-  and a `Dep { name: "lineedit", caps: [.Stdio, .Tty, .Fs, .Env] }` (the same caps the
-  package declares). Existing `app/src/main.blood` and `exec/` are untouched.
+- `lineedit` is listed in the root `workspace.blood`; `app` already depends on it with
+  caps `[.Stdio, .Tty, .Fs, .Env]`. Run the package tests explicitly with
+  `blood test src/lineedit_tests.blood` from `lineedit/`; a bare workspace `blood test`
+  runs the root workspace tests (the package tests run in the standalone/package scope).
 - `src/main.blood` is only the demo/smoke executable. Because Blood forbids a non-root
   workspace member's `main` from carrying `needs` as a binary entry, build the demo from
-  the standalone `lineedit/` package (`blood build lineedit.main -o lineedit-demo`); the
-  app entry can depend on the library normally. If the demo is unwanted in the workspace,
-  the integrator may drop `src/main.blood` without affecting the library API.
+  a standalone copy of `package.blood` + `src/` outside the workspace (for example under
+  `/tmp/ai-agent/lineedit/standalone`) with
+  `blood build lineedit.main -o /tmp/ai-agent/lineedit/lineedit-demo`; the app entry can
+  depend on the library normally. If the demo is unwanted in the workspace, the
+  integrator may drop `src/main.blood` without affecting the library API.
 
 ## Terminal sequences handled
 
 - Printable UTF-8 input (decoded scalars, up to 4 bytes, split across reads).
 - Enter: `\r` (CR) and `\n` (LF).
 - Backspace: `0x7f` (DEL) and `0x08` (BS); deletes one UTF-8 scalar.
-- Delete: CSI `3~`.
+- Delete: CSI `3~`; Insert: CSI `2~` (toggles overwrite mode).
 - Left/Right: CSI `D`/`C`, SS3 `OD`/`OC`; also Ctrl-B/Ctrl-F.
+- Alt-Left/Right: CSI `1;3D`/`1;3C` (also `1;5D`/`1;5C`); Alt-b/Alt-f move words.
 - Up/Down: CSI `A`/`B`, SS3 `OA`/`OB`; also Ctrl-P/Ctrl-N.
 - Home/End: CSI `H`/`F`, CSI `1~`/`4~`/`7~`/`8~`, SS3 `OH`/`OF`; also Ctrl-A/Ctrl-E.
 - Tab (`0x09`), Ctrl-C (`0x03`), Ctrl-D (`0x04`), Ctrl-U (`0x15`), Ctrl-K (`0x0b`),
   Ctrl-W (`0x17`), Ctrl-L (`0x0c`, clear screen + redraw).
+- Alt/Meta: ESC `b`/`f`/`d`/`y`, ESC DEL/BS (kill word backward), Alt-y yank-pop.
+- Ctrl-Y yank, Ctrl-T transpose, Ctrl-V quoted-insert (next key inserted literally),
+  Ctrl-R reverse incremental history search, Ctrl-G cancels search.
+- Bracketed paste: `ESC[?2004h` on raw entry, `ESC[?2004l` on every exit, and
+  `ESC[200~ ... ESC[201~` is inserted literally without interpreting keys/newlines.
+- Kill ring: Ctrl-U/Ctrl-K/Ctrl-W/Alt-Backspace/Alt-d record killed text; consecutive
+  kills merge (backward kills prepend, forward kills append); Ctrl-Y yanks newest.
+
+Display width and redraw:
+
+- `scalar_width`/`display_width` apply a wcwidth-like range table: combining marks,
+  variation selectors, joiners, format characters and controls are zero-width; CJK and
+  emoji ranges are two cells; other scalars are one cell.
+- `visible_width` strips ANSI CSI/OSC sequences from the prompt so prompt columns are
+  computed from visible text. The prompt itself is still written verbatim.
+- Redraw reserves the last column, clips to the configured/ioctl width (`term_width`, then
+  `Tty.winsize`, fallback 80) and scrolls horizontally so the cursor stays visible; cursor
+  left movement uses display cells rather than scalar counts.
 
 Not handled (documented limitations):
 
-- No Alt/Meta keys or modifier sequences (`ESC [1;5C` etc. are ignored as unknown). A bare
-  ESC is held pending until the next byte arrives.
-- No bracketed paste, no mouse, no line wrapping/vertical cursor movement; a long line is
-  redrawn with `\r` + prompt + text and relies on the terminal wrapping. Cursor movement
-  counts Unicode scalars as one column (combining marks and East Asian wide characters can
-  misplace the cursor).
+- No full Unicode East Asian Width/emoji cluster tables or grapheme-cluster cursor
+  movement; combining marks are zero-width and scalars are edited individually.
+- `COLUMNS` is not read from the environment (width comes from `EditorConfig.term_width`
+  or `Tty.winsize`); custom `Stdio` layers must implement `read_in_max`, and the editor
+  still reads one byte at a time.
+- No multiline editing/continuation prompts: pasted or quoted-inserted newlines/control
+  characters are stored literally in the line and hidden during single-line redraw.
 - No quote-aware word boundaries, no filename escaping, no `~` expansion in completion,
   no menu/multi-column completion, no hidden-file cycling beyond an explicit leading dot.
-- No multiline editing/continuation prompts, no syntax highlighting, no per-entry history
-  edit preservation, no history timestamps (extended output uses `: 0:0;`), no duplicate
-  suppression.
+- No mouse, syntax highlighting, per-entry history edit preservation, history timestamps
+  (extended output uses `: 0:0;`), or duplicate suppression. Search is substring-based
+  (case-sensitive) and does not highlight matches.
 - Raw mode is full raw (`std.sys.Tty.raw_mode` clears `ICANON`, `ECHO`, `ISIG`, `OPOST`);
-  Ctrl-C is therefore a byte handled by the editor, not a signal. On Linux `Tty.Live` uses
-  `TCSETSF`, so type-ahead/remainder of a multi-line paste may be flushed on entry/restore.
+  Ctrl-C is therefore a byte handled by the editor, not a signal. A terminal that ignores
+  bracketed paste still works, but pasted newlines then arrive as Enter.
 - The cooked non-TTY fallback has no editing, prompt redraw, history, or completion.
-- Custom `Stdio` layers must implement `read_in_max`; the editor reads one byte at a time
-  to avoid losing paste bytes between prompts.
 
 ## Verification
 
@@ -233,15 +274,23 @@ From the standalone package directory:
 export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
 export BLOOD_CACHE_DIR=/mnt/remote-cache/blood-cache
 flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
-  env BLOOD_JOBS=1 blood check
+  env BLOOD_JOBS=1 blood check --all-errors
 flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
-  env BLOOD_JOBS=1 blood test
-flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
-  env BLOOD_JOBS=1 blood build lineedit.main -o /tmp/ai-agent/lineedit/lineedit-demo
+  env BLOOD_JOBS=1 blood test src/lineedit_tests.blood --all-errors
+# Standalone demo copy (outside the workspace, see integration notes):
+mkdir -p /tmp/ai-agent/lineedit/standalone
+cp -r package.blood src /tmp/ai-agent/lineedit/standalone/
+(cd /tmp/ai-agent/lineedit/standalone && flock /tmp/opencode/zsh-blood-build.lock \
+  nice -n 19 ionice -c 3 env BLOOD_JOBS=1 blood build lineedit.main \
+  -o /tmp/ai-agent/lineedit/lineedit-demo)
 python3 tests/pty_smoke.py /tmp/ai-agent/lineedit/lineedit-demo
 ```
 
-Measured results in this worktree (2026-12-31): `blood check` ok; `blood test` 19/19
-passed; demo build ok; `pty_smoke.py` prints `PTY SMOKE OK` (raw mode entered, editing,
-Up history, Tab completion common/list/file/dir, Ctrl-C interrupt + recovery, Ctrl-D EOF +
-termios restoration, history file autosave). Only Linux was exercised.
+Measured results in this worktree (2026-12-31): `blood check --all-errors` ok;
+`blood test src/lineedit_tests.blood --all-errors` 29/29 passed; demo build ok;
+`pty_smoke.py` prints `PTY SMOKE OK` (raw mode + bracketed paste entered, editing, Up
+history, Tab completion common/list/file/dir, bracketed paste literal insert, Alt word
+movement / kill word / Ctrl-Y yank, Ctrl-T transpose, Insert overwrite mode, Ctrl-R
+search accept and Ctrl-G cancel, Unicode wide-character editing, Ctrl-C interrupt +
+recovery, Ctrl-D EOF + bracketed paste disabled + termios restoration, history file
+autosave). Only Linux was exercised.
