@@ -1,8 +1,8 @@
-/// Integer arithmetic evaluator for `$(( ))` and `(( ))`.
+/// Arithmetic evaluator for `$(( ))`, `(( ))` and `let`.
 ///
-/// `eval_arith` is the read-only compatibility entry point. Use
-/// `eval_arith_mut` or `eval_arith_env` when arithmetic assignments must update
-/// the caller's environment.
+/// Values are either wrapping 64-bit integers or IEEE-754 doubles, matching
+/// zsh's promotion rules. Output formatting handles `[#base]` / `[##base]`
+/// prefixes, base output (including `CBASES`), and underscore grouping.
 namespace expand
 
 fn arith_err(move msg: str) -> core.ParseError {
@@ -37,6 +37,25 @@ fn starts_with(src: str, pos: u64, s: str) -> bool {
     }
 }
 
+fn find_byte(s: str, ch: u8) -> i64 {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == ch { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+fn find_ci_byte(s: str, ch: u8) -> i64 {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == ch || c == ch - 32 { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
 fn digit_val(b: u8) -> i64 {
     if b >= 48 && b <= 57 { return (b - 48).to_i64() }
     if b >= 65 && b <= 90 { return (b - 55).to_i64() }
@@ -44,61 +63,118 @@ fn digit_val(b: u8) -> i64 {
     -1
 }
 
-fn parse_int_base(s: str, base: i64) -> i64 fails { core.ParseError } {
-    if s.len() == 0 { fail arith_err("empty number") }
+fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
     let i: u64 = 0
-    let neg = false
-    if s.byte(0) == 45 { neg = true; i = 1 }
-    if s.byte(0) == 43 { i = 1 }
-    if i >= s.len() { fail arith_err("invalid number") }
-    let acc: i64 = 0
-    loop {
-        if i >= s.len() { break }
-        let b = s.byte(i)
-        if b == 95 { i += 1; continue }
-        let dv = digit_val(b)
-        if dv < 0 || dv >= base { fail arith_err("invalid digit in number") }
-        acc = acc * base + dv
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= 65 && c <= 90 { out.push_byte(c + 32) } else { out.push_byte(c) }
         i += 1
     }
-    if neg { 0 - acc } else { acc }
+    out.into_str_lossy()
 }
 
-fn env_get_int(env: core.Env, name: str) -> i64 {
-    // Project through the core parameter API so positional (`1`), special
-    // (`?`, `#`, ...) and ordinary scalar names all resolve; get_scalar alone
-    // misses the positional vector.
-    let .Some(v) = env.param_scalar(name) else { return 0 }
-    parse_int_base(v, 10) catch { core.ParseError { .. } => 0 }
+// ---------------------------------------------------------------------------
+// Numeric values
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+priv struct Num {
+    isf: bool
+    iv: i64
+    fv: f64
 }
 
-fn env_set_int(mut env: core.Env, name: str, value: i64) {
-    env.set_scalar(name, "${value}")
+fn num_i(v: i64) -> Num { Num { isf: false, iv: v, fv: 0.0 } }
+fn num_f(v: f64) -> Num { Num { isf: true, iv: 0, fv: v } }
+
+fn num_truthy(n: Num) -> bool {
+    if n.isf { n.fv != 0.0 } else { n.iv != 0 }
 }
 
-fn env_get_indexed(env: core.Env, name: str, idx: i64) -> i64 {
-    let values = get_array_values(env, name)
-    if idx == 0 { return 0 }
-    let len = values.len().to_i64()
-    let zero = if idx > 0 { idx - 1 } else { len + idx }
-    if zero < 0 || zero >= len { return 0 }
-    let raw = values.get_cloned(zero.to_u64()) ?? "0"
-    parse_int_base(raw, 10) catch { core.ParseError { .. } => 0 }
-}
-
-fn parse_named_value(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (name_end, name) = parse_name(src, pos)?
-    let p = skip_ws(src, name_end)
-    if starts_with(src, p, "[") {
-        let (after_idx, idx) = parse_expr(mut env, src, p + 1)?
-        let close = skip_ws(src, after_idx)
-        if !starts_with(src, close, "]") { fail arith_err("expected ']' in arithmetic subscript") }
-        return (close + 1, env_get_indexed(env, name, idx))
+fn num_to_i(n: Num) -> i64 {
+    if !n.isf { return n.iv }
+    if n.fv.is_nan() { return 0 }
+    if n.fv.is_infinite() {
+        if n.fv > 0.0 { return std.i64.MAX } else { return std.i64.MIN }
     }
-    (p, env_get_int(env, name))
+    let t = std.f64.trunc(n.fv)
+    if t >= 9223372036854775807.0 { return std.i64.MAX }
+    if t <= -9223372036854775808.0 { return std.i64.MIN }
+    t.to_i64()
 }
 
-fn arith_option_on(env: core.Env, key: str) -> bool {
+fn num_to_f(n: Num) -> f64 {
+    if n.isf { n.fv } else { n.iv.to_f64() }
+}
+
+fn num_add(a: Num, b: Num) -> Num {
+    if a.isf || b.isf { return num_f(num_to_f(a) + num_to_f(b)) }
+    num_i(a.iv.wrapping_add(b.iv))
+}
+
+fn num_sub(a: Num, b: Num) -> Num {
+    if a.isf || b.isf { return num_f(num_to_f(a) - num_to_f(b)) }
+    num_i(a.iv.wrapping_sub(b.iv))
+}
+
+fn num_mul(a: Num, b: Num) -> Num {
+    if a.isf || b.isf { return num_f(num_to_f(a) * num_to_f(b)) }
+    num_i(a.iv.wrapping_mul(b.iv))
+}
+
+fn num_neg(a: Num) -> Num {
+    if a.isf { return num_f(0.0 - a.fv) }
+    num_i(a.iv.wrapping_neg())
+}
+
+fn fmod_num(a: f64, b: f64) -> f64 {
+    if b == 0.0 { return std.f64.NAN }
+    if a.is_nan() || b.is_nan() || a.is_infinite() { return std.f64.NAN }
+    if b.is_infinite() { return a }
+    a - std.f64.trunc(a / b) * b
+}
+
+fn pow_num(a: Num, b: Num) -> Num fails { core.ParseError } {
+    if a.isf || b.isf || (b.iv < 0) {
+        return num_f(std.f64.pow(num_to_f(a), num_to_f(b)))
+    }
+    let exp = b.iv
+    let r: i64 = 1
+    let base = a.iv
+    let i: i64 = 0
+    while i < exp {
+        r = r.wrapping_mul(base)
+        i += 1
+    }
+    num_i(r)
+}
+
+// ---------------------------------------------------------------------------
+// Environment variable helpers
+// ---------------------------------------------------------------------------
+
+fn ar_attr_raw(env: core.Env, name: str) -> str {
+    let key = "__zshb_attr_${name}"
+    match env.vars.lookup(key) {
+        .Some(v) => match v {
+            core.Variable.Scalar { value, .. } => value.clone(),
+            _ => "".clone(),
+        },
+        .None => "".clone(),
+    }
+}
+
+fn has_byte(s: str, b: u8) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == b { return true }
+        i += 1
+    }
+    false
+}
+
+fn option_on(env: core.Env, key: str) -> bool {
     match env.options.lookup(key.clone()) {
         .Some(v) => v,
         .None => false,
@@ -106,64 +182,425 @@ fn arith_option_on(env: core.Env, key: str) -> bool {
 }
 
 fn octal_zeroes_enabled(env: core.Env) -> bool {
-    arith_option_on(env, "OCTAL_ZEROES") || arith_option_on(env, "octalzeroes")
+    option_on(env, "OCTAL_ZEROES") || option_on(env, "octalzeroes")
 }
 
-fn parse_number(src: str, pos: u64, octal_zeroes: bool) -> (u64, i64) fails { core.ParseError } {
-    let p = skip_ws(src, pos)
-    let start = p
+fn c_precedences_enabled(env: core.Env) -> bool {
+    option_on(env, "C_PRECEDENCES") || option_on(env, "c_precedences")
+}
+
+fn force_float_enabled(env: core.Env) -> bool {
+    option_on(env, "FORCE_FLOAT") || option_on(env, "force_float")
+}
+
+fn cbases_enabled(env: core.Env) -> bool {
+    option_on(env, "CBASES") || option_on(env, "cbases")
+}
+
+fn posix_identifiers_enabled(env: core.Env) -> bool {
+    option_on(env, "POSIX_IDENTIFIERS") || option_on(env, "posix_identifiers")
+}
+
+fn unset_is_error(env: core.Env) -> bool {
+    // NOUNSET (set -u) normally controls unset parameters; zsh also complains
+    // when the UNSET option itself was explicitly switched off.
+    if option_on(env, "NOUNSET") || option_on(env, "nounset") { return true }
+    match env.options.lookup("UNSET") {
+        .Some(v) => !v,
+        .None => false,
+    }
+}
+
+fn parse_int_base(s: str, base: i64) -> i64 fails { core.ParseError } {
+    let i: u64 = 0
+    let neg = false
+    if s.len() > 0 && s.byte(0) == 45 { neg = true; i = 1 }
+    if s.len() > 0 && s.byte(0) == 43 { i = 1 }
+    let acc: i64 = 0
+    let any = false
+    loop {
+        if i >= s.len() { break }
+        let b = s.byte(i)
+        if b == 95 { i += 1; continue }
+        let dv = digit_val(b)
+        if dv < 0 || dv >= base { fail arith_err("invalid digit in number") }
+        any = true
+        acc = acc.wrapping_mul(base).wrapping_add(dv)
+        i += 1
+    }
+    if !any { fail arith_err("invalid number") }
+    if neg { acc.wrapping_neg() } else { acc }
+}
+
+fn strip_underscores(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b != 95 { out.push_byte(b) }
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn parse_float_text(s: str) -> f64 {
+    let clean = strip_underscores(s)
+    if clean.len() == 0 { return 0.0 }
+    let r = std.num.parse_f64(clean.clone()) catch { _ => {
+        if clean.starts_with("-") { std.f64.NEG_INFINITY } else { std.f64.INFINITY }
+    } }
+    r
+}
+
+// ---------------------------------------------------------------------------
+// Lvalues
+// ---------------------------------------------------------------------------
+
+priv struct Lv {
+    valid: bool
+    name: str
+    has_idx: bool
+    idx: i64
+}
+
+fn no_lv() -> Lv { Lv { valid: false, name: "", has_idx: false, idx: 0 } }
+
+fn env_scalar_opt(env: core.Env, name: str) -> Option<str> {
+    match env.param_scalar(name.clone()) {
+        .Some(v) => .Some(v),
+        .None => {
+            match env.vars.lookup(name) {
+                .Some(core.Variable.Scalar { value, .. }) => .Some(value.clone()),
+                _ => .None,
+            }
+        },
+    }
+}
+
+fn parse_value_string(mut env: core.Env, raw: str) -> Num fails { core.ParseError } {
+    let s = raw.trim()
+    if s.len() == 0 { return num_i(0) }
+    // Fast path for plain integers / floats so variable reads do not recurse.
+    let low = lower_ascii(s.clone())
+    if low == "inf" || low == "infinity" { return num_f(std.f64.INFINITY) }
+    if low == "nan" { return num_f(std.f64.NAN) }
+    let (p, val, _lv) = parse_expr(mut env, s, 0, true)?
+    let q = skip_ws(s, p)
+    if q < s.len() {
+        if s.byte(q) == 41 {
+            fail arith_err("bad math expression: unexpected ')'")
+        }
+        fail arith_err("bad math expression: unexpected trailing tokens")
+    }
+    val
+}
+
+fn env_var_num(mut env: core.Env, name: str) -> Num fails { core.ParseError } {
+    let low0 = lower_ascii(name.clone())
+    if low0 == "inf" { return num_f(std.f64.INFINITY) }
+    if name == "EUID" || name == "UID" {
+        match std.os.current_euid() {
+            .Some(v) => return num_i(v.to_i64()),
+            .None => {}
+        }
+    }
+    if name == "EGID" || name == "GID" {
+        match std.os.current_egid() {
+            .Some(v) => return num_i(v.to_i64()),
+            .None => {}
+        }
+    }
+    match env_scalar_opt(env, name.clone()) {
+        .Some(raw) => return parse_value_string(mut env, raw)?
+        .None => {}
+    }
+    // Array scalar projection: use element 1 if present.
+    match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Array { values, .. }) => {
+            let v = values.get_cloned(0) ?? "0"
+            return parse_value_string(mut env, v)?
+        }
+        .None => {
+            if unset_is_error(env) {
+                fail arith_err("${name}: parameter not set")
+            }
+        }
+        _ => {}
+    }
+    let low = lower_ascii(name.clone())
+    if low == "infinity" { return num_f(std.f64.INFINITY) }
+    if low == "nan" { return num_f(std.f64.NAN) }
+    num_i(0)
+}
+
+fn format_int_default(v: i64) -> str {
+    "${v}"
+}
+
+fn format_num_for_var(n: Num) -> str {
+    if n.isf {
+        fmt_float_default(n.fv)
+    } else {
+        format_int_default(n.iv)
+    }
+}
+
+fn set_scalar_attr(mut env: core.Env, name: str, attrs: str) {
+    if attrs.len() == 0 { return }
+    env.vars.insert("__zshb_attr_${name}", core.Variable.Scalar {
+        value: attrs.clone(), exported: false, readonly: false,
+    })
+}
+
+fn store_scalar(mut env: core.Env, name: str, value: str, attrs: str, dry: bool) {
+    if dry { return }
+    let exported = env.is_exported(name.clone())
+    let readonly = env.is_readonly(name.clone())
+    env.vars.insert(name.clone(), core.Variable.Scalar {
+        value: value.clone(), exported: exported, readonly: readonly,
+    })
+    if attrs.len() > 0 {
+        set_scalar_attr(mut env, name, attrs)
+    }
+}
+
+fn assign_name(mut env: core.Env, name: str, n: Num, dry: bool) {
+    let attrs = ar_attr_raw(env, name.clone())
+    let is_int = has_byte(attrs.clone(), 105) // 'i'
+    let is_e = has_byte(attrs.clone(), 69) // 'E'
+    let is_f = has_byte(attrs.clone(), 70) // 'F'
+    let exists = env.vars.contains(name.clone())
+    if is_int {
+        let v = num_to_i(n)
+        let keep_l = if has_byte(attrs, 108) { "il" } else { "i" }
+        store_scalar(mut env, name, "${v}", keep_l, dry)
+        return
+    }
+    if is_e || is_f {
+        let f = num_to_f(n)
+        let text = if is_f { fmt_float_f_fixed(f) } else { fmt_float_e(f) }
+        let keep_l = if has_byte(attrs, 108) {
+            if is_f { "Fl" } else { "El" }
+        } else if is_f { "F" } else { "E" }
+        store_scalar(mut env, name, text, keep_l, dry)
+        return
+    }
+    let is_scalar = match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Scalar { .. }) => true,
+        _ => false,
+    }
+    if !exists || !is_scalar {
+        // Plain arithmetic assignment promotes a new scalar (or replaces an
+        // array) with an integer/float type unless POSIX_IDENTIFIERS is set.
+        if posix_identifiers_enabled(env) {
+            store_scalar(mut env, name, format_num_for_var(n), "", dry)
+        } else if n.isf {
+            store_scalar(mut env, name, fmt_float_f_fixed(num_to_f(n)), "F", dry)
+        } else {
+            store_scalar(mut env, name, "${n.iv}", "i", dry)
+        }
+        return
+    }
+    store_scalar(mut env, name, format_num_for_var(n), "", dry)
+}
+
+fn assign_lv(mut env: core.Env, lv: Lv, n: Num, dry: bool) fails { core.ParseError } {
+    if !lv.valid { fail arith_err("bad math expression: lvalue required") }
+    if dry { return }
+    if !lv.has_idx {
+        // Arithmetic assignment to a plain name replaces arrays/assocs with a
+        // numeric scalar.
+        assign_name(mut env, lv.name, n, dry)
+        return
+    }
+    if lv.idx == 0 {
+        fail arith_err("${lv.name}: assignment to invalid subscript range")
+    }
+    let values: Vec<str> = match env.vars.lookup(lv.name.clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+    let idx = if lv.idx > 0 { lv.idx - 1 } else { values.len().to_i64() + lv.idx }
+    if idx < 0 { fail arith_err("${lv.name}: assignment to invalid subscript range") }
+    while values.len() <= idx.to_u64() {
+        values.push("")
+    }
+    let text = format_num_for_var(n)
+    values[idx.to_u64()] = text
+    let exported = env.is_exported(lv.name.clone())
+    let readonly = env.is_readonly(lv.name.clone())
+    env.vars.insert(lv.name.clone(), core.Variable.Array {
+        values: values, exported: exported, readonly: readonly,
+    })
+    set_scalar_attr(mut env, lv.name, "a")
+}
+
+fn array_elem_num(mut env: core.Env, name: str, idx_raw: i64) -> Num fails { core.ParseError } {
+    let values: Vec<str> = match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => {
+            // Fall back to scalar-character indexing for plain scalars.
+            match env_scalar_opt(env, name.clone()) {
+                .Some(s) => {
+                    let n = s.len().to_i64()
+                    if idx_raw == 0 || n == 0 { return num_i(0) }
+                    let z = if idx_raw > 0 { idx_raw - 1 } else { n + idx_raw }
+                    if z < 0 || z >= n { return num_i(0) }
+                    let ch = byte_str(s.byte(z.to_u64()))
+                    return parse_value_string(mut env, ch)?
+                }
+                .None => return num_i(0),
+            }
+        },
+    }
+    if idx_raw == 0 { return num_i(0) }
+    let n = values.len().to_i64()
+    let z = if idx_raw > 0 { idx_raw - 1 } else { n + idx_raw }
+    if z < 0 || z >= n { return num_i(0) }
+    let raw = values.get_cloned(z.to_u64()) ?? "0"
+    parse_value_string(mut env, raw)?
+}
+
+fn byte_str(b: u8) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(b)
+    out.into_str_lossy()
+}
+
+// ---------------------------------------------------------------------------
+// Number / literal parsing
+// ---------------------------------------------------------------------------
+
+fn parse_number(src: str, pos: u64, octal_zeroes: bool) -> (u64, Num) fails { core.ParseError } {
+    let p = pos
     // hex
     if starts_with(src, p, "0x") || starts_with(src, p, "0X") {
-        let p2 = p + 2
-        let nstart = p2
-        let q = p2
-        loop {
-            let .Some(c) = peek(src, q) else { break }
-            let is_hex = is_digit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
-            if !is_hex { break }
+        let q = p + 2
+        let start = q
+        while q < src.len() {
+            let c = src.byte(q)
+            let hex = is_digit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102) || c == 95
+            if !hex { break }
             q += 1
         }
-        if q == nstart { fail arith_err("invalid hex literal") }
-        let val = parse_int_base(src[nstart..q].clone(), 16)?
-        return (q, val)
+        if q == start { fail arith_err("invalid hex literal") }
+        let val = parse_int_base(src[start..q].clone(), 16)?
+        return (q, num_i(val))
     }
+    // binary
+    if starts_with(src, p, "0b") || starts_with(src, p, "0B") {
+        let q = p + 2
+        let start = q
+        while q < src.len() {
+            let c = src.byte(q)
+            if c == 48 || c == 49 || c == 95 { q += 1 } else { break }
+        }
+        if q == start {
+            if q < src.len() && is_digit(src.byte(q)) {
+                let bad = byte_str(src.byte(q))
+                fail arith_err("bad math expression: operator expected at `${bad} '")
+            }
+            fail arith_err("invalid binary literal")
+        }
+        if q < src.len() {
+            let c = src.byte(q)
+            if is_digit(c) {
+                let bad = byte_str(c)
+                fail arith_err("bad math expression: operator expected at `${bad} '")
+            }
+        }
+        let val = parse_int_base(src[start..q].clone(), 2)?
+        return (q, num_i(val))
+    }
+    // base# literal: read digits/underscores then look for '#'
     let q = p
-    loop {
-        let .Some(c) = peek(src, q) else { break }
-        if !is_digit(c) { break }
-        q += 1
+    while q < src.len() {
+        let c = src.byte(q)
+        if is_digit(c) || c == 95 { q += 1 } else { break }
     }
-    if q == start { fail arith_err("expected number") }
-    let .Some(hash) = peek(src, q) else {
-        let raw = src[start..q].clone()
-        if octal_zeroes && raw.len() > 1 && raw.byte(0) == 48 {
-            let val = parse_int_base(raw[1..raw.len()].clone(), 8)?
-            return (q, val)
+    if q < src.len() && src.byte(q) == 35 {
+        let base_text = strip_underscores(src[p..q].clone())
+        if base_text.len() == 0 { fail arith_err("bad base syntax") }
+        let base = std.num.parse_i64(base_text.clone()) catch { _ => 0 }
+        if base < 2 || base > 36 {
+            fail arith_err("invalid base (must be 2 to 36 inclusive): ${base_text}")
         }
-        let val = parse_int_base(raw, 10)?
-        return (q, val)
-    }
-    if hash == 35 {
-        let base_str = src[start..q].clone()
-        let base = parse_int_base(base_str, 10)?
         let q2 = q + 1
-        let nstart = q2
-        let r = q2
-        loop {
-            let .Some(c) = peek(src, r) else { break }
-            if is_alnum(c) || c == 95 { r += 1 } else { break }
+        let start = q2
+        while q2 < src.len() {
+            let c = src.byte(q2)
+            if is_alnum(c) || c == 95 { q2 += 1 } else { break }
         }
-        if r == nstart { fail arith_err("invalid base# literal") }
-        let val = parse_int_base(src[nstart..r].clone(), base)?
-        return (r, val)
+        if q2 == start { fail arith_err("invalid base# literal") }
+        let val = parse_int_base(src[start..q2].clone(), base)?
+        return (q2, num_i(val))
     }
-    let raw = src[start..q].clone()
-    if octal_zeroes && raw.len() > 1 && raw.byte(0) == 48 {
-        let val = parse_int_base(raw[1..raw.len()].clone(), 8)?
-        return (q, val)
+    // Float? Scan digits/underscores, optional '.', exponent.
+    let r = p
+    let has_digits = false
+    while r < src.len() && (is_digit(src.byte(r)) || src.byte(r) == 95) {
+        if is_digit(src.byte(r)) { has_digits = true }
+        r += 1
     }
-    let val = parse_int_base(raw, 10)?
-    (q, val)
+    let is_float = false
+    if r < src.len() && src.byte(r) == 46 {
+        is_float = true
+        r += 1
+        while r < src.len() && (is_digit(src.byte(r)) || src.byte(r) == 95) { r += 1 }
+    }
+    if r < src.len() && (src.byte(r) == 101 || src.byte(r) == 69) {
+        // Exponent (only if digits follow, possibly signed).
+        let save = r
+        r += 1
+        if r < src.len() && (src.byte(r) == 43 || src.byte(r) == 45) { r += 1 }
+        let ed = r
+        while r < src.len() && (is_digit(src.byte(r)) || src.byte(r) == 95) { r += 1 }
+        if r > ed { is_float = true } else { r = save }
+    }
+    if is_float {
+        return (r, num_f(parse_float_text(src[p..r].clone())))
+    }
+    if !has_digits { fail arith_err("expected number") }
+    let raw = src[p..r].clone()
+    let clean = strip_underscores(raw.clone())
+    if octal_zeroes && clean.len() > 1 && clean.byte(0) == 48 {
+        // Reject invalid octal digits with zsh's wording.
+        let i: u64 = 1
+        while i < clean.len() {
+            let c = clean.byte(i)
+            if c < 48 || c > 55 {
+                let bad = byte_str(c)
+                fail arith_err("bad math expression: operator expected at `${bad} '")
+            }
+            i += 1
+        }
+        let val = parse_int_base(clean[1..clean.len()].clone(), 8)?
+        return (r, num_i(val))
+    }
+    let val = std.num.parse_i64(clean) catch {
+        _ => parse_int_base(raw, 10)?
+    }
+    (r, num_i(val))
+}
+
+fn char_code_escape(src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+    if pos >= src.len() { fail arith_err("bad math expression: character missing after ##") }
+    let c = src.byte(pos)
+    if c == 92 {
+        if pos + 1 >= src.len() { fail arith_err("bad math expression: character missing after ##") }
+        let e = src.byte(pos + 1)
+        if e == 67 && pos + 3 < src.len() && src.byte(pos + 2) == 45 { // \C-
+            let ch = src.byte(pos + 3)
+            let up = if ch >= 97 && ch <= 122 { ch - 32 } else { ch }
+            return (pos + 4, (up & 31).to_i64())
+        }
+        if e == 110 { return (pos + 2, 10) } // \n
+        if e == 116 { return (pos + 2, 9) } // \t
+        if e == 114 { return (pos + 2, 13) } // \r
+        if e == 92 { return (pos + 2, 92) }
+        return (pos + 2, e.to_i64())
+    }
+    (pos + 1, c.to_i64())
 }
 
 fn parse_name(src: str, pos: u64) -> (u64, str) fails { core.ParseError } {
@@ -179,254 +616,672 @@ fn parse_name(src: str, pos: u64) -> (u64, str) fails { core.ParseError } {
     (q, src[p..q].clone())
 }
 
-fn parse_primary(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
+// ---------------------------------------------------------------------------
+// Recursive-descent parser/evaluator
+// ---------------------------------------------------------------------------
+
+fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
     let p = skip_ws(src, pos)
-    let .Some(b) = peek(src, p) else { fail arith_err("unexpected end of arithmetic expression") }
+    // Arithmetic ignores double-quote characters.
+    while p < src.len() && src.byte(p) == 34 { p += 1 }
+    let .Some(b) = peek(src, p) else { fail arith_err("bad math expression: operand expected at end of string") }
     if b == 40 {
-        let (p2, val) = parse_expr(mut env, src, p + 1)?
+        let (p2, val, _lv) = parse_expr(mut env, src, p + 1, dry)?
         let p3 = skip_ws(src, p2)
-        if !starts_with(src, p3, ")") { fail arith_err("expected ')'") }
-        return (p3 + 1, val)
+        if !starts_with(src, p3, ")") { fail arith_err("unexpected ')'") }
+        return (p3 + 1, val, no_lv())
     }
-    if b == 43 { return parse_primary(mut env, src, p + 1)? }
-    if b == 45 {
-        let (p2, v) = parse_primary(mut env, src, p + 1)?
-        return (p2, 0 - v)
+    // Nested arithmetic substitution `$(( ... ))`.
+    if b == 36 && starts_with(src, p, "$((") {
+        let q = p + 3
+        let depth: i64 = 2
+        let start = q
+        let mut_end = q
+        while q < src.len() {
+            let c = src.byte(q)
+            if c == 40 {
+                depth += 1
+            } else if c == 41 {
+                depth -= 1
+                if depth == 0 {
+                    mut_end = q - 1
+                    q += 1
+                    break
+                }
+            }
+            q += 1
+        }
+        let inner = src[start..mut_end].clone()
+        let val = eval_arith_num(mut env, inner)?
+        return (q, val, no_lv())
     }
-    if b == 33 {
-        let (p2, v) = parse_primary(mut env, src, p + 1)?
-        return (p2, if v == 0 { 1 } else { 0 })
+    if b == 36 && starts_with(src, p, "$") && starts_with(src, p + 1, "{") && starts_with(src, p + 2, "#") {
+        let (q, name) = parse_name(src, p + 3)?
+        let close = skip_ws(src, q)
+        if !starts_with(src, close, "}") { fail arith_err("expected '}' in arithmetic") }
+        let val = env_scalar_opt(env, name.clone()) ?? ""
+        return (close + 1, num_i(val.len().to_i64()), no_lv())
     }
-    if b == 126 {
-        let (p2, v) = parse_primary(mut env, src, p + 1)?
-        return (p2, (0 - v) - 1)
-    }
-    if is_digit(b) { return parse_number(src, p, octal_zeroes_enabled(env))? }
     if b == 36 {
+        // `$name`, `$1`, `$#name`
         let p2 = p + 1
         let .Some(n) = peek(src, p2) else { fail arith_err("expected name after $") }
-        if is_alpha(n) || n == 95 {
-            return parse_named_value(mut env, src, p2)?
+        if n == 35 { // $#name -> length
+            let (q, name) = parse_name(src, p2 + 1)?
+            let val = env_scalar_opt(env, name.clone()) ?? ""
+            return (q, num_i(val.len().to_i64()), no_lv())
         }
         if is_digit(n) {
             let q = p2
-            loop {
-                let .Some(c) = peek(src, q) else { break }
-                if !is_digit(c) { break }
-                q += 1
-            }
+            while q < src.len() && is_digit(src.byte(q)) { q += 1 }
             let name = src[p2..q].clone()
-            return (q, env_get_int(env, name))
+            let raw = env_scalar_opt(env, name.clone()) ?? "0"
+            // `$1_000_000`: underscores and following digits join the value.
+            if q < src.len() && (src.byte(q) == 95 || is_digit(src.byte(q))) {
+                let start = q
+                while q < src.len() && (is_digit(src.byte(q)) || src.byte(q) == 95) { q += 1 }
+                let joined = "${raw}${src[start..q].clone()}"
+                let clean = strip_underscores(joined.clone())
+                if clean.contains(".") || clean.contains("e") || clean.contains("E") {
+                    return (q, num_f(parse_float_text(joined)), no_lv())
+                }
+                let iv = std.num.parse_i64(clean) catch { _ => 0 }
+                return (q, num_i(iv), no_lv())
+            }
+            return (q, parse_value_string(mut env, raw)?, no_lv())
+        }
+        if is_alpha(n) {
+            let (q, name) = parse_name(src, p2)?
+            let raw = env_scalar_opt(env, name.clone()) ?? ""
+            if raw.len() == 0 { return (q, num_i(0), no_lv()) }
+            return (q, parse_value_string(mut env, raw)?, no_lv())
         }
         fail arith_err("unsupported $ form in arithmetic")
     }
+    if is_digit(b) || (b == 46 && p + 1 < src.len() && is_digit(src.byte(p + 1))) {
+        let (q, n) = parse_number(src, p, octal_zeroes_enabled(env))?
+        return (q, n, no_lv())
+    }
+    // Character-code operators: `##c` and `#name`.
+    if b == 35 {
+        if starts_with(src, p, "##") {
+            let (q, code) = char_code_escape(src, p + 2)?
+            return (q, num_i(code), no_lv())
+        }
+        let (q, name) = parse_name(src, p + 1)?
+        let raw = env_scalar_opt(env, name.clone()) ?? ""
+        if raw.len() == 0 { return (q, num_i(0), no_lv()) }
+        return (q, num_i(raw.byte(0).to_i64()), no_lv())
+    }
     if is_alpha(b) || b == 95 {
-        return parse_named_value(mut env, src, p)?
+        let (name_end, name) = parse_name(src, p)?
+        let q = skip_ws(src, name_end)
+        if starts_with(src, q, "[") {
+            let low_n = lower_ascii(name.clone())
+            if low_n == "inf" || low_n == "nan" {
+                fail arith_err("bad base syntax")
+            }
+            let (after_idx, idx_n, _lv) = parse_expr(mut env, src, q + 1, dry)?
+            let close = skip_ws(src, after_idx)
+            if !starts_with(src, close, "]") { fail arith_err("expected ']' in arithmetic subscript") }
+            let idx = num_to_i(idx_n)
+            let val = array_elem_num(mut env, name.clone(), idx)?
+            let lv = Lv { valid: true, name: name, has_idx: true, idx: idx }
+            return (close + 1, val, lv)
+        }
+        // Reserved constants: Inf (case-insensitive, even if a variable with
+        // that name exists), Infinity (only when unset) and NaN.
+        let low = lower_ascii(name.clone())
+        if low == "inf" {
+            return (name_end, num_f(std.f64.INFINITY), no_lv())
+        }
+        if low == "nan" {
+            return (name_end, num_f(std.f64.NAN), no_lv())
+        }
+        let val = env_var_num(mut env, name.clone())?
+        let lv = Lv { valid: true, name: name, has_idx: false, idx: 0 }
+        return (name_end, val, lv)
     }
     fail arith_err("unexpected token in arithmetic")
 }
 
-fn parse_unary(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let p = skip_ws(src, pos)
-    let .Some(b) = peek(src, p) else { fail arith_err("unexpected end of arithmetic expression") }
-    if b == 45 { let (p2, v) = parse_unary(mut env, src, p + 1)?; return (p2, 0 - v) }
-    if b == 43 { return parse_unary(mut env, src, p + 1)? }
-    if b == 33 { let (p2, v) = parse_unary(mut env, src, p + 1)?; return (p2, if v == 0 { 1 } else { 0 }) }
-    if b == 126 { let (p2, v) = parse_unary(mut env, src, p + 1)?; return (p2, (0 - v) - 1) }
-    parse_primary(mut env, src, p)?
-}
-
-fn parse_pow(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p2, base) = parse_unary(mut env, src, pos)?
-    let p = skip_ws(src, p2)
-    if starts_with(src, p, "**") {
-        let (p3, exp) = parse_pow(mut env, src, p + 2)?
-        if exp < 0 { return (p3, 0) }
-        let r: i64 = 1
-        let i: i64 = 0
-        loop {
-            if i >= exp { break }
-            r = r * base
-            i += 1
-        }
-        return (p3, r)
+fn parse_postfix(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_primary(mut env, src, pos, dry)?
+    let p = skip_ws(src, p0)
+    let val = val0
+    if starts_with(src, p, "++") || starts_with(src, p, "--") {
+        let inc = starts_with(src, p, "++")
+        if !lv0.valid { fail arith_err("bad math expression: lvalue required") }
+        let newv = if inc { num_add(val, num_i(1)) } else { num_sub(val, num_i(1)) }
+        assign_lv(mut env, lv0, newv, dry)?
+        return (p + 2, val, no_lv())
     }
-    (p, base)
+    (p, val, lv0)
 }
 
-fn parse_mul(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_pow(mut env, src, pos)?
+fn parse_unary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    while p < src.len() && src.byte(p) == 34 { p += 1 }
+    let .Some(b) = peek(src, p) else { fail arith_err("bad math expression: operand expected at end of string") }
+    if starts_with(src, p, "++") || starts_with(src, p, "--") {
+        let inc = starts_with(src, p, "++")
+        let (p2, v, lv) = parse_unary(mut env, src, p + 2, dry)?
+        if !lv.valid { fail arith_err("bad math expression: lvalue required") }
+        let newv = if inc { num_add(v, num_i(1)) } else { num_sub(v, num_i(1)) }
+        assign_lv(mut env, lv, newv, dry)?
+        return (p2, newv, lv)
+    }
+    if b == 45 { let (p2, v, _lv) = parse_unary(mut env, src, p + 1, dry)?; return (p2, num_neg(v), no_lv()) }
+    if b == 43 { return parse_unary(mut env, src, p + 1, dry)? }
+    if b == 33 { let (p2, v, _lv) = parse_unary(mut env, src, p + 1, dry)?; return (p2, num_i(if num_truthy(v) { 0 } else { 1 }), no_lv()) }
+    if b == 126 {
+        let (p2, v, _lv) = parse_unary(mut env, src, p + 1, dry)?
+        let x = num_to_i(v)
+        return (p2, num_i(~x), no_lv())
+    }
+    parse_postfix(mut env, src, p, dry)?
+}
+
+fn parse_pow(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, base, lv) = parse_unary(mut env, src, pos, dry)?
+    let p = skip_ws(src, p0)
+    if starts_with(src, p, "**") {
+        let (p2, exp, _elv) = parse_pow(mut env, src, p + 2, dry)?
+        return (p2, pow_num(base, exp)?, no_lv())
+    }
+    (p, base, lv)
+}
+
+fn parse_mul_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_pow(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
         let .Some(b) = peek(src, p) else { break }
         if b == 42 && !starts_with(src, p, "**") {
-            let (p2, r) = parse_pow(mut env, src, p + 1)?
+            let (p2, r, _lv) = parse_pow(mut env, src, p + 1, dry)?
             p = p2
-            val = val * r
+            val = num_mul(val, r)
             continue
         }
         if b == 47 {
-            let (p2, r) = parse_pow(mut env, src, p + 1)?
+            let (p2, r, _lv) = parse_pow(mut env, src, p + 1, dry)?
             p = p2
-            if r == 0 { fail arith_err("division by zero") }
-            val = val / r
+            val = div_nums(env, val, r, dry)?
             continue
         }
         if b == 37 {
-            let (p2, r) = parse_pow(mut env, src, p + 1)?
+            let (p2, r, _lv) = parse_pow(mut env, src, p + 1, dry)?
             p = p2
-            if r == 0 { fail arith_err("modulo by zero") }
-            val = val % r
+            if val.isf || r.isf {
+                val = num_f(fmod_num(num_to_f(val), num_to_f(r)))
+            } else {
+                if r.iv == 0 { fail arith_err("division by zero") }
+                val = num_i(val.iv % r.iv)
+            }
             continue
         }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_add(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_mul(mut env, src, pos)?
+fn div_nums(env: core.Env, val: Num, r: Num, dry: bool) -> Num fails { core.ParseError } {
+    if force_float_enabled(env) {
+        return num_f(num_to_f(val) / num_to_f(r))
+    }
+    if val.isf || r.isf {
+        return num_f(num_to_f(val) / num_to_f(r))
+    }
+    if r.iv == 0 { fail arith_err("division by zero") }
+    if val.iv == std.i64.MIN && r.iv == -1 {
+        return num_i(std.i64.MIN)
+    }
+    num_i(val.iv / r.iv)
+}
+
+fn parse_add_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_mul_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
         let .Some(b) = peek(src, p) else { break }
-        if b == 43 && !starts_with(src, p, "+=") {
-            let (p2, r) = parse_mul(mut env, src, p + 1)?
+        if b == 43 && !starts_with(src, p, "++") && !starts_with(src, p, "+=") {
+            let (p2, r, _lv) = parse_mul_c(mut env, src, p + 1, dry)?
             p = p2
-            val = val + r
+            val = num_add(val, r)
             continue
         }
-        if b == 45 && !starts_with(src, p, "-=") {
-            let (p2, r) = parse_mul(mut env, src, p + 1)?
+        if b == 45 && !starts_with(src, p, "--") && !starts_with(src, p, "-=") {
+            let (p2, r, _lv) = parse_mul_c(mut env, src, p + 1, dry)?
             p = p2
-            val = val - r
+            val = num_sub(val, r)
             continue
         }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_shift(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_add(mut env, src, pos)?
+fn apply_shift(val: Num, r: Num, left: bool) -> Num {
+    let a = num_to_i(val)
+    let n = num_to_i(r)
+    if left {
+        if n >= 0 && n < 64 { return num_i(a << n) }
+        if n < 0 && -n < 64 { return num_i(a >> (-n)) }
+        return num_i(0)
+    }
+    if n >= 0 && n < 64 { return num_i(a >> n) }
+    if n < 0 && -n < 64 { return num_i(a << (-n)) }
+    num_i(0)
+}
+
+fn parse_shift_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_add_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "<<") { let (p2, r) = parse_add(mut env, src, p + 2)?; p = p2; val = val << r; continue }
-        if starts_with(src, p, ">>") { let (p2, r) = parse_add(mut env, src, p + 2)?; p = p2; val = val >> r; continue }
+        if starts_with(src, p, "<<") && !starts_with(src, p, "<<=") {
+            let (p2, r, _lv) = parse_add_c(mut env, src, p + 2, dry)?
+            p = p2
+            val = apply_shift(val, r, true)
+            continue
+        }
+        if starts_with(src, p, ">>") && !starts_with(src, p, ">>=") {
+            let (p2, r, _lv) = parse_add_c(mut env, src, p + 2, dry)?
+            p = p2
+            val = apply_shift(val, r, false)
+            continue
+        }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_rel(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_shift(mut env, src, pos)?
+fn parse_rel_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_shift_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "<=") { let (p2, r) = parse_shift(mut env, src, p + 2)?; p = p2; val = if val <= r { 1 } else { 0 }; continue }
-        if starts_with(src, p, ">=") { let (p2, r) = parse_shift(mut env, src, p + 2)?; p = p2; val = if val >= r { 1 } else { 0 }; continue }
-        if starts_with(src, p, "<") && !starts_with(src, p, "<<") { let (p2, r) = parse_shift(mut env, src, p + 1)?; p = p2; val = if val < r { 1 } else { 0 }; continue }
-        if starts_with(src, p, ">") && !starts_with(src, p, ">>") { let (p2, r) = parse_shift(mut env, src, p + 1)?; p = p2; val = if val > r { 1 } else { 0 }; continue }
+        if starts_with(src, p, "<=") && !starts_with(src, p, "<<") {
+            let (p2, r, _lv) = parse_shift_c(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) <= num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, ">=") && !starts_with(src, p, ">>") {
+            let (p2, r, _lv) = parse_shift_c(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) >= num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, "<") && !starts_with(src, p, "<<") && !starts_with(src, p, "<=") {
+            let (p2, r, _lv) = parse_shift_c(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) < num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, ">") && !starts_with(src, p, ">>") && !starts_with(src, p, ">=") {
+            let (p2, r, _lv) = parse_shift_c(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) > num_to_f(r) { 1 } else { 0 })
+            continue
+        }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_eq(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_rel(mut env, src, pos)?
+fn parse_eq_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_rel_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "==") { let (p2, r) = parse_rel(mut env, src, p + 2)?; p = p2; val = if val == r { 1 } else { 0 }; continue }
-        if starts_with(src, p, "!=") { let (p2, r) = parse_rel(mut env, src, p + 2)?; p = p2; val = if val != r { 1 } else { 0 }; continue }
+        if starts_with(src, p, "==") {
+            let (p2, r, _lv) = parse_rel_c(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) == num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, "!=") {
+            let (p2, r, _lv) = parse_rel_c(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) != num_to_f(r) { 1 } else { 0 })
+            continue
+        }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_band(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_eq(mut env, src, pos)?
+fn parse_band_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_eq_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "&") && !starts_with(src, p, "&&") { let (p2, r) = parse_eq(mut env, src, p + 1)?; p = p2; val = val & r; continue }
+        if starts_with(src, p, "&") && !starts_with(src, p, "&&") && !starts_with(src, p, "&=") {
+            let (p2, r, _lv) = parse_eq_c(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(num_to_i(val) & num_to_i(r))
+            continue
+        }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_bxor(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_band(mut env, src, pos)?
+fn parse_bxor_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_band_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "^") { let (p2, r) = parse_band(mut env, src, p + 1)?; p = p2; val = val ^ r; continue }
+        if starts_with(src, p, "^") && !starts_with(src, p, "^=") {
+            let (p2, r, _lv) = parse_band_c(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(num_to_i(val) ^ num_to_i(r))
+            continue
+        }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_bor(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_bxor(mut env, src, pos)?
+fn parse_bor_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_bxor_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "|") && !starts_with(src, p, "||") { let (p2, r) = parse_bxor(mut env, src, p + 1)?; p = p2; val = val | r; continue }
+        if starts_with(src, p, "|") && !starts_with(src, p, "||") && !starts_with(src, p, "|=") {
+            let (p2, r, _lv) = parse_bxor_c(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(num_to_i(val) | num_to_i(r))
+            continue
+        }
         break
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_land(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_bor(mut env, src, pos)?
+fn parse_land_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_bor_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "&&") { let (p2, r) = parse_bor(mut env, src, p + 2)?; p = p2; val = if val != 0 && r != 0 { 1 } else { 0 }; continue }
-        break
+        if !starts_with(src, p, "&&") { break }
+        let lhs = num_truthy(val)
+        let (p2, r, _lv) = parse_bor_c(mut env, src, p + 2, dry || !lhs)?
+        p = p2
+        val = num_i(if lhs && num_truthy(r) { 1 } else { 0 })
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_lor(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_land(mut env, src, pos)?
+fn parse_lor_c(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_land_c(mut env, src, pos, dry)?
     let p = p0
     let val = val0
     loop {
         p = skip_ws(src, p)
-        if starts_with(src, p, "||") { let (p2, r) = parse_land(mut env, src, p + 2)?; p = p2; val = if val != 0 || r != 0 { 1 } else { 0 }; continue }
-        break
+        if !starts_with(src, p, "||") { break }
+        let lhs = num_truthy(val)
+        let (p2, r, _lv) = parse_land_c(mut env, src, p + 2, dry || lhs)?
+        p = p2
+        val = num_i(if lhs || num_truthy(r) { 1 } else { 0 })
     }
-    (p, val)
+    (p, val, lv0)
 }
 
-fn parse_ternary(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p2, cond) = parse_lor(mut env, src, pos)?
-    let p = skip_ws(src, p2)
-    if starts_with(src, p, "?") {
-        let (pt, vt) = parse_expr(mut env, src, p + 1)?
-        let p3 = skip_ws(src, pt)
-        if !starts_with(src, p3, ":") { fail arith_err("expected ':' in ternary") }
-        let (pf, vf) = parse_ternary(mut env, src, p3 + 1)?
-        if cond != 0 { return (pf, vt) } else { return (pf, vf) }
+// ---- zsh default precedence chain ----------------------------------------
+
+fn parse_pow_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, base, lv) = parse_bor_z(mut env, src, pos, dry)?
+    let p = skip_ws(src, p0)
+    if starts_with(src, p, "**") {
+        let (p2, exp, _elv) = parse_pow_z(mut env, src, p + 2, dry)?
+        return (p2, pow_num(base, exp)?, no_lv())
     }
-    (p, cond)
+    (p, base, lv)
+}
+
+fn parse_mul_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_pow_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        let .Some(b) = peek(src, p) else { break }
+        if b == 42 && !starts_with(src, p, "**") {
+            let (p2, r, _lv) = parse_pow_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_mul(val, r)
+            continue
+        }
+        if b == 47 {
+            let (p2, r, _lv) = parse_pow_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = div_nums(env, val, r, dry)?
+            continue
+        }
+        if b == 37 {
+            let (p2, r, _lv) = parse_pow_z(mut env, src, p + 1, dry)?
+            p = p2
+            if val.isf || r.isf {
+                val = num_f(fmod_num(num_to_f(val), num_to_f(r)))
+            } else {
+                if r.iv == 0 { fail arith_err("division by zero") }
+                val = num_i(val.iv % r.iv)
+            }
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_add_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_mul_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        let .Some(b) = peek(src, p) else { break }
+        if b == 43 && !starts_with(src, p, "++") && !starts_with(src, p, "+=") {
+            let (p2, r, _lv) = parse_mul_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_add(val, r)
+            continue
+        }
+        if b == 45 && !starts_with(src, p, "--") && !starts_with(src, p, "-=") {
+            let (p2, r, _lv) = parse_mul_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_sub(val, r)
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_shift_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_unary(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "<<") && !starts_with(src, p, "<<=") {
+            let (p2, r, _lv) = parse_unary(mut env, src, p + 2, dry)?
+            p = p2
+            val = apply_shift(val, r, true)
+            continue
+        }
+        if starts_with(src, p, ">>") && !starts_with(src, p, ">>=") {
+            let (p2, r, _lv) = parse_unary(mut env, src, p + 2, dry)?
+            p = p2
+            val = apply_shift(val, r, false)
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_band_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_shift_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "&") && !starts_with(src, p, "&&") && !starts_with(src, p, "&=") {
+            let (p2, r, _lv) = parse_shift_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(num_to_i(val) & num_to_i(r))
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_bxor_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_band_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "^") && !starts_with(src, p, "^=") {
+            let (p2, r, _lv) = parse_band_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(num_to_i(val) ^ num_to_i(r))
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_bor_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_bxor_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "|") && !starts_with(src, p, "||") && !starts_with(src, p, "|=") {
+            let (p2, r, _lv) = parse_bxor_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(num_to_i(val) | num_to_i(r))
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_rel_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_add_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "<=") {
+            let (p2, r, _lv) = parse_add_z(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) <= num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, ">=") {
+            let (p2, r, _lv) = parse_add_z(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) >= num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, "<") && !starts_with(src, p, "<<") {
+            let (p2, r, _lv) = parse_add_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) < num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, ">") && !starts_with(src, p, ">>") {
+            let (p2, r, _lv) = parse_add_z(mut env, src, p + 1, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) > num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_eq_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_rel_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if starts_with(src, p, "==") {
+            let (p2, r, _lv) = parse_rel_z(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) == num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        if starts_with(src, p, "!=") {
+            let (p2, r, _lv) = parse_rel_z(mut env, src, p + 2, dry)?
+            p = p2
+            val = num_i(if num_to_f(val) != num_to_f(r) { 1 } else { 0 })
+            continue
+        }
+        break
+    }
+    (p, val, lv0)
+}
+
+fn parse_land_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_eq_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if !starts_with(src, p, "&&") { break }
+        let lhs = num_truthy(val)
+        let (p2, r, _lv) = parse_eq_z(mut env, src, p + 2, dry || !lhs)?
+        p = p2
+        val = num_i(if lhs && num_truthy(r) { 1 } else { 0 })
+    }
+    (p, val, lv0)
+}
+
+fn parse_lor_z(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_land_z(mut env, src, pos, dry)?
+    let p = p0
+    let val = val0
+    loop {
+        p = skip_ws(src, p)
+        if !starts_with(src, p, "||") { break }
+        let lhs = num_truthy(val)
+        let (p2, r, _lv) = parse_land_z(mut env, src, p + 2, dry || lhs)?
+        p = p2
+        val = num_i(if lhs || num_truthy(r) { 1 } else { 0 })
+    }
+    (p, val, lv0)
+}
+
+fn parse_lor_dispatch(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    if c_precedences_enabled(env) {
+        return parse_lor_c(mut env, src, pos, dry)?
+    }
+    parse_lor_z(mut env, src, pos, dry)?
 }
 
 fn assignment_op_len(src: str, p: u64) -> u64 {
-    if starts_with(src, p, "<<=") { return 3 }
-    if starts_with(src, p, ">>=") { return 3 }
+    if starts_with(src, p, "<<=") || starts_with(src, p, ">>=") || starts_with(src, p, "**=") { return 3 }
     if starts_with(src, p, "+=") || starts_with(src, p, "-=") ||
        starts_with(src, p, "*=") || starts_with(src, p, "/=") ||
        starts_with(src, p, "%=") || starts_with(src, p, "&=") ||
@@ -437,77 +1292,476 @@ fn assignment_op_len(src: str, p: u64) -> u64 {
     0
 }
 
-fn apply_assignment_op(op: str, lhs: i64, rhs: i64) -> i64 fails { core.ParseError } {
+fn apply_assignment_op(mut env: core.Env, op: str, lhs: Num, rhs: Num) -> Num fails { core.ParseError } {
     if str_eq(op, "=") { return rhs }
-    if str_eq(op, "+=") { return lhs + rhs }
-    if str_eq(op, "-=") { return lhs - rhs }
-    if str_eq(op, "*=") { return lhs * rhs }
+    if str_eq(op, "+=") { return num_add(lhs, rhs) }
+    if str_eq(op, "-=") { return num_sub(lhs, rhs) }
+    if str_eq(op, "*=") { return num_mul(lhs, rhs) }
     if str_eq(op, "/=") {
-        if rhs == 0 { fail arith_err("division by zero in assignment") }
-        return lhs / rhs
+        if lhs.isf || rhs.isf {
+            return num_f(num_to_f(lhs) / num_to_f(rhs))
+        }
+        if rhs.iv == 0 { fail arith_err("division by zero") }
+        return num_i(lhs.iv / rhs.iv)
     }
     if str_eq(op, "%=") {
-        if rhs == 0 { fail arith_err("modulo by zero in assignment") }
-        return lhs % rhs
+        if lhs.isf || rhs.isf {
+            return num_f(fmod_num(num_to_f(lhs), num_to_f(rhs)))
+        }
+        if rhs.iv == 0 { fail arith_err("division by zero") }
+        return num_i(lhs.iv % rhs.iv)
     }
-    if str_eq(op, "<<=") { return lhs << rhs }
-    if str_eq(op, ">>=") { return lhs >> rhs }
-    if str_eq(op, "&=") { return lhs & rhs }
-    if str_eq(op, "|=") { return lhs | rhs }
-    if str_eq(op, "^=") { return lhs ^ rhs }
+    if str_eq(op, "<<=") { return apply_shift(lhs, rhs, true) }
+    if str_eq(op, ">>=") { return apply_shift(lhs, rhs, false) }
+    if str_eq(op, "&=") { return num_i(num_to_i(lhs) & num_to_i(rhs)) }
+    if str_eq(op, "|=") { return num_i(num_to_i(lhs) | num_to_i(rhs)) }
+    if str_eq(op, "^=") { return num_i(num_to_i(lhs) ^ num_to_i(rhs)) }
+    if str_eq(op, "**=") { return pow_num(lhs, rhs)? }
     fail arith_err("unsupported arithmetic assignment operator")
 }
 
-fn parse_assignment(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let p = skip_ws(src, pos)
-    let .Some(b) = peek(src, p) else { return parse_ternary(mut env, src, pos)? }
-    if is_alpha(b) || b == 95 {
-        let (name_end, name) = parse_name(src, p)?
-        let op_pos = skip_ws(src, name_end)
-        let op_len = assignment_op_len(src, op_pos)
-        if op_len > 0 {
-            let op = slice_str(src, op_pos, op_pos + op_len)
-            let rhs_pos = op_pos + op_len
-            let (after, rhs) = parse_assignment(mut env, src, rhs_pos)?
-            let lhs = env_get_int(env, name)
-            let val = apply_assignment_op(op, lhs, rhs)?
-            env_set_int(mut env, name, val)
-            return (after, val)
-        }
+fn parse_ternary_gen(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, cond, lv0) = parse_lor_dispatch(mut env, src, pos, dry)?
+    let p = skip_ws(src, p0)
+    if starts_with(src, p, "?") {
+        let truth = num_truthy(cond)
+        let (pt, vt, _lv) = parse_assign_gen(mut env, src, p + 1, dry || !truth)?
+        let p2 = skip_ws(src, pt)
+        if !starts_with(src, p2, ":") { fail arith_err("bad math expression: ':' expected") }
+        let (pf, vf, _lv2) = parse_ternary_gen(mut env, src, p2 + 1, dry || truth)?
+        if truth { return (pf, vt, no_lv()) } else { return (pf, vf, no_lv()) }
     }
-    parse_ternary(mut env, src, pos)?
+    (p, cond, lv0)
 }
 
-fn parse_expr(mut env: core.Env, src: str, pos: u64) -> (u64, i64) fails { core.ParseError } {
-    let (p0, val0) = parse_assignment(mut env, src, pos)?
+priv struct Scan {
+    found: bool
+    op_pos: u64
+    lv: Lv
+}
+
+fn scan_lvalue(mut env: core.Env, src: str, pos: u64, dry: bool) -> Scan fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    if p >= src.len() || !is_alpha(src.byte(p)) {
+        return Scan { found: false, op_pos: 0, lv: no_lv() }
+    }
+    let (name_end, name) = parse_name(src, p)?
+    let q = skip_ws(src, name_end)
+    let lv = Lv { valid: true, name: name.clone(), has_idx: false, idx: 0 }
+    if starts_with(src, q, "[") {
+        // Probe without evaluating side effects first; the subscript must only
+        // run once when this really is an assignment target.
+        let (after_idx, _idx_n, _ilv) = parse_expr_gen(mut env, src, q + 1, true)?
+        let close = skip_ws(src, after_idx)
+        if !starts_with(src, close, "]") { return Scan { found: false, op_pos: 0, lv: no_lv() } }
+        let op_pos = skip_ws(src, close + 1)
+        let op_len = assignment_op_len(src, op_pos)
+        if op_len == 0 { return Scan { found: false, op_pos: 0, lv: no_lv() } }
+        let (after2, idx_n2, _ilv2) = parse_expr_gen(mut env, src, q + 1, dry)?
+        let close2 = skip_ws(src, after2)
+        let idx = num_to_i(idx_n2)
+        let lv2 = Lv { valid: true, name: name, has_idx: true, idx: idx }
+        return Scan { found: true, op_pos: op_pos, lv: lv2 }
+    }
+    let op_pos = q
+    let op_len = assignment_op_len(src, op_pos)
+    if op_len == 0 {
+        return Scan { found: false, op_pos: 0, lv: no_lv() }
+    }
+    let low = lower_ascii(name.clone())
+    if (low == "nan" || low == "inf") && env_scalar_opt(env, name.clone()).is_none() {
+        fail arith_err("bad math expression: lvalue required")
+    }
+    Scan { found: true, op_pos: op_pos, lv: lv }
+}
+
+fn read_lv(mut env: core.Env, lv: Lv) -> Num fails { core.ParseError } {
+    if lv.has_idx {
+        return array_elem_num(mut env, lv.name.clone(), lv.idx)?
+    }
+    env_var_num(mut env, lv.name.clone())?
+}
+
+fn assigned_return_value(env: core.Env, lv: Lv, val: Num) -> Num {
+    if lv.has_idx { return val }
+    let attrs = ar_attr_raw(env, lv.name.clone())
+    if has_byte(attrs.clone(), 105) { return num_i(num_to_i(val)) }
+    let is_e = has_byte(attrs.clone(), 69)
+    let is_f = has_byte(attrs.clone(), 70)
+    if is_e || is_f { return num_f(num_to_f(val)) }
+    val
+}
+
+fn parse_assign_gen(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let scan = scan_lvalue(mut env, src, pos, dry)?
+    if scan.found {
+        let op_len = assignment_op_len(src, scan.op_pos)
+        let op = src[scan.op_pos..scan.op_pos + op_len].clone()
+        let (after, rhs, _rlv) = parse_assign_gen(mut env, src, scan.op_pos + op_len, dry)?
+        let lhs_val = if str_eq(op, "=") { num_i(0) } else { read_lv(mut env, scan.lv)? }
+        let val = apply_assignment_op(mut env, op, lhs_val, rhs)?
+        assign_lv(mut env, scan.lv, val, dry)?
+        return (after, assigned_return_value(env, scan.lv, val), no_lv())
+    }
+    let (p0, lhs_val, lv) = parse_ternary_gen(mut env, src, pos, dry)?
+    let op_pos = skip_ws(src, p0)
+    let op_len = assignment_op_len(src, op_pos)
+    if op_len > 0 {
+        if !lv.valid { fail arith_err("bad math expression: lvalue required") }
+        let op = src[op_pos..op_pos + op_len].clone()
+        let (after, rhs, _rlv) = parse_assign_gen(mut env, src, op_pos + op_len, dry)?
+        let val = apply_assignment_op(mut env, op, lhs_val, rhs)?
+        assign_lv(mut env, lv, val, dry)?
+        return (after, assigned_return_value(env, lv, val), no_lv())
+    }
+    (p0, lhs_val, lv)
+}
+
+fn parse_expr_gen(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    let (p0, val0, lv0) = parse_assign_gen(mut env, src, pos, dry)?
     let p = skip_ws(src, p0)
     let val = val0
+    let lv = lv0
     loop {
         if !starts_with(src, p, ",") { break }
-        let (p2, v2) = parse_assignment(mut env, src, p + 1)?
+        let nxt = skip_ws(src, p + 1)
+        if nxt >= src.len() { fail arith_err("bad math expression: operand expected at end of string") }
+        if src.byte(nxt) == 44 {
+            let bad = src[nxt..src.len()].clone()
+            fail arith_err("bad math expression: operand expected at `${bad}'")
+        }
+        let (p2, v2, lv2) = parse_assign_gen(mut env, src, p + 1, dry)?
         p = skip_ws(src, p2)
         val = v2
+        lv = lv2
     }
-    (p, val)
+    (p, val, lv)
 }
 
-/// Evaluate arithmetic with a mutable environment so assignments persist.
-pub fn eval_arith_mut(mut env: core.Env, expr: str) -> i64 fails { core.ParseError } {
-    let p = skip_ws(expr, 0)
-    if p >= expr.len() { return 0 }
-    let (p2, val) = parse_expr(mut env, expr, p)?
-    let p3 = skip_ws(expr, p2)
-    if p3 < expr.len() {
-        fail arith_err("unexpected trailing tokens in arithmetic")
+// Keep old parse_expr name as the standard C-precedence recursive call used by
+// parse_primary/parse_value_string.
+fn parse_expr(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    parse_expr_gen(mut env, src, pos, dry)?
+}
+
+fn parse_expr_dispatch(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {
+    parse_expr_gen(mut env, src, pos, dry)?
+}
+
+// ---------------------------------------------------------------------------
+// Output formatting
+// ---------------------------------------------------------------------------
+
+fn group_digits(digits: str, size: u64) -> str {
+    if size == 0 || digits.len() <= size { return digits.clone() }
+    let out = std.bytes.Bytes.with_capacity(digits.len() + digits.len() / size)
+    let first = digits.len() % size
+    let start: u64 = if first == 0 { size } else { first }
+    let take: u64 = if first == 0 { size } else { first }
+    let mut_i: u64 = 0
+    while mut_i < take && mut_i < digits.len() {
+        out.push_byte(digits.byte(mut_i))
+        mut_i += 1
+    }
+    while mut_i < digits.len() {
+        out.push_byte(95)
+        let k: u64 = 0
+        while k < size && mut_i < digits.len() {
+            out.push_byte(digits.byte(mut_i))
+            mut_i += 1
+            k += 1
+        }
+    }
+    let _ = start
+    out.into_str_lossy()
+}
+
+fn group_fraction(frac: str, size: u64) -> str {
+    if size == 0 || frac.len() <= size { return frac.clone() }
+    let out = std.bytes.Bytes.with_capacity(frac.len() + frac.len() / size)
+    let i: u64 = 0
+    let count: u64 = 0
+    while i < frac.len() {
+        if count > 0 && count % size == 0 { out.push_byte(95) }
+        out.push_byte(frac.byte(i))
+        i += 1
+        count += 1
+    }
+    out.into_str_lossy()
+}
+
+fn fmt_base_digits(absv: u64, base: u64) -> str {
+    if absv == 0 { return "0" }
+    let digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let buf: Vec<u8> = Vec.new<u8>()
+    let v = absv
+    while v > 0 {
+        let d = v % base
+        buf.push(digits.byte(d))
+        v = v / base
+    }
+    let out = std.bytes.Bytes.with_capacity(buf.len())
+    let i = buf.len()
+    while i > 0 {
+        i -= 1
+        out.push_byte(buf[i])
+    }
+    out.into_str_lossy()
+}
+
+fn abs_u64(v: i64) -> u64 {
+    if v < 0 {
+        // wrapping absolute value
+        let x: i64 = 0 - v
+        if x < 0 { return x.to_u64() }
+        return x.to_u64()
+    }
+    v.to_u64()
+}
+
+@derive(Copy)
+priv struct AFormat {
+    enabled: bool
+    base: u64
+    no_prefix: bool
+    group_size: u64
+    has_group: bool
+}
+
+fn default_format() -> AFormat {
+    AFormat { enabled: false, base: 10, no_prefix: false, group_size: 0, has_group: false }
+}
+
+fn parse_format(src: str, pos: u64) -> (u64, AFormat) fails { core.ParseError } {
+    let p = skip_ws(src, pos)
+    if !starts_with(src, p, "[#") { return (p, default_format()) }
+    let q = p + 2
+    let no_prefix = false
+    if starts_with(src, q, "#") { no_prefix = true }
+    let start = if no_prefix { q + 1 } else { q }
+    let end = start
+    loop {
+        if end >= src.len() { fail arith_err("bad output format specification") }
+        if src.byte(end) == 93 { break }
+        end += 1
+    }
+    let body = src[start..end].clone()
+    let base_part = ""
+    let group_part = ""
+    let us = find_byte(body.clone(), 95)
+    if us >= 0 {
+        let hi = us.to_u64()
+        base_part = body[0..hi].clone()
+        group_part = body[hi + 1..body.len()].clone()
+    } else {
+        base_part = body.clone()
+    }
+    let base: u64 = if base_part.len() == 0 {
+        10
+    } else {
+        let btxt = strip_underscores(base_part.clone())
+        std.num.parse_u64(btxt) catch { _ => {
+            fail arith_err("bad output format specification")
+        } }
+    }
+    if base < 2 || base > 36 { fail arith_err("bad output format specification") }
+    let group_size: u64 = if us >= 0 {
+        if group_part.len() == 0 { 3 } else {
+            std.num.parse_u64(strip_underscores(group_part)) catch { _ => 3 }
+        }
+    } else { 0 }
+    let f = AFormat {
+        enabled: true,
+        base: base,
+        no_prefix: no_prefix,
+        group_size: group_size,
+        has_group: us >= 0,
+    }
+    (end + 1, f)
+}
+
+fn format_int_with(v: i64, fmt: AFormat, env: core.Env) -> str {
+    if !fmt.enabled { return "${v}" }
+    let neg = v < 0
+    let absv = abs_u64(v)
+    let mut_base = fmt.base
+    if mut_base == 10 {
+        let digits = fmt_base_digits(absv, 10)
+        let grouped = if fmt.has_group { group_digits(digits, fmt.group_size) } else { digits }
+        return if neg { "-${grouped}" } else { grouped }
+    }
+    let digits0 = fmt_base_digits(absv, mut_base)
+    let grouped = if fmt.has_group { group_digits(digits0, fmt.group_size) } else { digits0 }
+    let sign = if neg { "-" } else { "" }
+    if fmt.no_prefix { return "${sign}${grouped}" }
+    if cbases_enabled(env) && mut_base == 16 {
+        return "${sign}0x${grouped}"
+    }
+    "${sign}${mut_base}#${grouped}"
+}
+
+fn trim_frac(f: str) -> str {
+    let end = f.len()
+    while end > 0 && f.byte(end - 1) == 48 { end -= 1 }
+    f[0..end].clone()
+}
+
+fn fmt_float_default(x: f64) -> str {
+    if x.is_nan() { return "NaN" }
+    if x.is_infinite() { return if x < 0.0 { "-Inf" } else { "Inf" } }
+    if x == 0.0 { return "0.".clone() }
+    let sci = std.text.fmt_f64_sci(x, 16)
+    // Normalise mantissa/exponent.
+    let sign = if sci.starts_with("-") { "-" } else { "" }
+    let body = if sci.starts_with("-") { sci[1..sci.len()].clone() } else { sci.clone() }
+    let epos_i = find_ci_byte(body.clone(), 101)
+    if epos_i < 0 { return sci }
+    let epos = epos_i.to_u64()
+    let mant = body[0..epos].clone()
+    let exp = std.num.parse_i64(body[epos + 1..body.len()].clone()) catch { _ => 0 }
+    // Split mantissa digits and trim trailing zeros.
+    let mclean = if mant.contains(".") {
+        let dot_i = find_byte(mant.clone(), 46)
+        let dot = if dot_i >= 0 { dot_i.to_u64() } else { mant.len() }
+        let ip = mant[0..dot].clone()
+        let fp = trim_frac(mant[dot + 1..mant.len()].clone())
+        if fp.len() == 0 { ip } else { "${ip}.${fp}" }
+    } else { mant.clone() }
+    let dot2_i = find_byte(mclean.clone(), 46)
+    let dot2 = if dot2_i >= 0 { dot2_i.to_u64() } else { mclean.len() }
+    let frac_part = if dot2 < mclean.len() { mclean[dot2 + 1..mclean.len()].clone() } else { "" }
+    let all_digits = "${mclean[0..dot2].clone()}${frac_part}"
+    // Use %.17g style: scientific when exponent < -4 or >= 17.
+    if exp < -4 || exp >= 17 {
+        let m = if mclean.contains(".") { mclean } else { "${mclean}." }
+        let es = if exp < 0 { "-" } else { "+" }
+        let ae = if exp < 0 { 0 - exp } else { exp }
+        let esg = if ae < 10 { "0${ae}" } else { "${ae}" }
+        return "${sign}${m}e${es}${esg}"
+    }
+    let pos = 1 + exp
+    let digits = all_digits
+    let fixed = if pos <= 0 {
+        let z = std.text.repeat("0", (0 - pos).to_u64())
+        "0.${z}${digits}"
+    } else if pos.to_u64() >= digits.len() {
+        let pad = std.text.repeat("0", pos.to_u64() - digits.len())
+        "${digits}${pad}."
+    } else {
+        let k = pos.to_u64()
+        "${digits[0..k].clone()}.${digits[k..digits.len()].clone()}"
+    }
+    "${sign}${fixed}"
+}
+
+fn fmt_float_e(x: f64) -> str {
+    if x.is_nan() { return "NaN" }
+    if x.is_infinite() { return if x < 0.0 { "-Inf" } else { "Inf" } }
+    let s = std.text.fmt_f64_sci(x, 9)
+    // Ensure exponent has at least two digits and lowercase e.
+    let epos_i = find_ci_byte(s.clone(), 101)
+    if epos_i < 0 { return s }
+    let epos = epos_i.to_u64()
+    let mant = s[0..epos].clone()
+    let exp = std.num.parse_i64(s[epos + 1..s.len()].clone()) catch { _ => 0 }
+    let sign = if exp < 0 { "-" } else { "+" }
+    let ae = if exp < 0 { 0 - exp } else { exp }
+    let es = if ae < 10 { "0${ae}" } else { "${ae}" }
+    "${mant}e${sign}${es}"
+}
+
+fn fmt_float_f_fixed(x: f64) -> str {
+    if x.is_nan() { return "NaN" }
+    if x.is_infinite() { return if x < 0.0 { "-Inf" } else { "Inf" } }
+    std.text.fmt_f64_fixed(x, 10)
+}
+
+fn fmt_float_group(x: f64, size: u64) -> str {
+    let s = fmt_float_default(x)
+    if !s.contains(".") { return s }
+    let dot_i = find_byte(s.clone(), 46)
+    if dot_i < 0 { return s }
+    let dot = dot_i.to_u64()
+    let ip = s[0..dot].clone()
+    let fp = s[dot + 1..s.len()].clone()
+    let neg = ip.starts_with("-")
+    let ip2 = if neg { ip[1..ip.len()].clone() } else { ip.clone() }
+    let gi = group_digits(ip2, size)
+    let gf = group_fraction(fp, size)
+    let sign = if neg { "-" } else { "" }
+    "${sign}${gi}.${gf}"
+}
+
+fn format_num(n: Num, fmt: AFormat, env: core.Env) -> str {
+    if fmt.enabled {
+        if n.isf {
+            if fmt.has_group { return fmt_float_group(n.fv, fmt.group_size) }
+            return fmt_float_default(n.fv)
+        }
+        return format_int_with(n.iv, fmt, env)
+    }
+    if n.isf {
+        return fmt_float_default(n.fv)
+    }
+    "${n.iv}"
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/// Evaluate arithmetic and return the formatted text (honouring `[#base]`).
+fn strip_dquotes(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b != 34 { out.push_byte(b) }
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn eval_arith_num(mut env: core.Env, expr: str) -> Num fails { core.ParseError } {
+    let e = strip_dquotes(expr)
+    let (p0, _fmt) = parse_format(e, 0)?
+    let p = skip_ws(e, p0)
+    if p >= e.len() { return num_i(0) }
+    let (p2, val, _lv) = parse_expr_dispatch(mut env, e, p, false)?
+    let p3 = skip_ws(e, p2)
+    if p3 < e.len() {
+        if e.byte(p3) == 58 { fail arith_err("bad math expression: ':' without '?'") }
+        let bad = e[p3..e.len()].clone()
+        fail arith_err("unexpected trailing tokens in arithmetic: ${bad}")
     }
     val
 }
 
-/// Evaluate an integer arithmetic expression in `env`.
-///
-/// The read-only signature matches the architecture document. Assignments are
-/// evaluated on an internal clone; callers that need `x=...` to persist should use
-/// `eval_arith_mut` or `eval_arith_env`.
+pub fn eval_arith_text(mut env: core.Env, expr: str) -> str fails { core.ParseError } {
+    let e = strip_dquotes(expr)
+    let (p0, fmt) = parse_format(e, 0)?
+    let p = skip_ws(e, p0)
+    if p >= e.len() {
+        return format_num(num_i(0), fmt, env)
+    }
+    let dry = false
+    let (p2, val, _lv) = parse_expr_dispatch(mut env, e, p, dry)?
+    let p3 = skip_ws(e, p2)
+    if p3 < e.len() {
+        if e.byte(p3) == 58 { fail arith_err("bad math expression: ':' without '?'") }
+        let bad = e[p3..e.len()].clone()
+        fail arith_err("unexpected trailing tokens in arithmetic: ${bad}")
+    }
+    format_num(val, fmt, env)
+}
+
+/// Evaluate arithmetic with a mutable environment so assignments persist.
+pub fn eval_arith_mut(mut env: core.Env, expr: str) -> i64 fails { core.ParseError } {
+    let val = eval_arith_num(mut env, expr)?
+    num_to_i(val)
+}
+
+/// Read-only compatibility entry point.
 pub fn eval_arith(env: core.Env, expr: str) -> i64 fails { core.ParseError } {
     let owned = env.clone()
     eval_arith_mut(mut owned, expr)?

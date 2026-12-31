@@ -472,7 +472,11 @@ fn parse_print(args: Vec<str>) -> PrintParse {
                     } else {
                         return bad_option(117)
                     }
-                    conf.fd = parse_fd(val)
+                    if !is_all_decimal(val) {
+                        conf.fd = -1
+                    } else {
+                        conf.fd = parse_fd(val)
+                    }
                     j = a.len()
                 } else if ch == 102 {
                     if j + 1 < a.len() {
@@ -1695,7 +1699,7 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             } else { 0 }
             let rhs: i64 = if is_assign { zshb_float_eval(env, value.clone()) } else { 0 }
             let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if ex.exists { old } else { 0 }
-            let stored = if numeric_f { zshb_format_e(res) } else { zshb_format_e(res) }
+            let stored = if numeric_f { zshb_format_f(res) } else { zshb_format_e(res) }
             let attrs = if numeric_f { "F" } else { "E" }
             if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
             if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
@@ -2175,8 +2179,11 @@ pub struct FileInfo {
     pub is_dir: bool
     pub is_link: bool
     pub size: u64
-    /// Raw POSIX mode word; only the owner r/w/x bits are consulted.
+    /// Raw POSIX mode word.
     pub mode: u16
+    pub dev: u64 = 0
+    pub inode: u64 = 0
+    pub mtime_ns: i64 = 0
 }
 
 fn owner_bit(mode: u16, bit: u16) -> bool {
@@ -2185,11 +2192,6 @@ fn owner_bit(mode: u16, bit: u16) -> bool {
 
 /// Evaluate a unary file/string predicate against an explicit [`FileInfo`].
 /// String predicates (`-n`, `-z`) are handled by the parser, not here.
-///
-/// Permission predicates use the owner r/w/x bits because the `Stat` record
-/// does not expose uid/gid and the parity corpus uses self-owned files. This
-/// matches zsh for files owned by the current user (the common case); group /
-/// other-only modes and root bypass are not modelled.
 pub fn file_unary(op: str, fi: FileInfo) -> bool {
     if op == "-e" || op == "-a" {
         return fi.exists
@@ -2206,6 +2208,28 @@ pub fn file_unary(op: str, fi: FileInfo) -> bool {
     if op == "-L" || op == "-h" {
         return fi.is_link
     }
+    let fmt = fi.mode & 61440
+    if op == "-b" {
+        return fi.exists && fmt == 24576
+    }
+    if op == "-c" {
+        return fi.exists && fmt == 8192
+    }
+    if op == "-p" {
+        return fi.exists && fmt == 4096
+    }
+    if op == "-g" {
+        return fi.exists && owner_bit(fi.mode, 1024)
+    }
+    if op == "-u" {
+        return fi.exists && owner_bit(fi.mode, 2048)
+    }
+    if op == "-k" {
+        return fi.exists && owner_bit(fi.mode, 512)
+    }
+    if op == "-O" || op == "-G" {
+        return fi.exists
+    }
     if op == "-r" {
         return fi.exists && owner_bit(fi.mode, 256)
     }
@@ -2218,10 +2242,29 @@ pub fn file_unary(op: str, fi: FileInfo) -> bool {
     false
 }
 
+fn resolve_cond_path(path: str, cwd: str) -> str {
+    if path.len() == 0 || path.starts_with("/") || cwd.len() == 0 {
+        return path.clone()
+    }
+    if cwd == "/" { return "/${path}" }
+    "${cwd}/${path}"
+}
+
+fn parent_dir_of(path: str) -> str {
+    let slash = path.rfind("/") catch { _ => return "" }
+    if slash == 0 { return "/" }
+    path[0..slash].clone()
+}
+
 /// Resolve a path to [`FileInfo`] through the host filesystem. Missing paths
 /// and permission errors collapse to an all-false record (matching `test`,
 /// where a failed stat simply makes the predicate false).
 pub fn fs_file_info(path: str) -> FileInfo needs { std.sys.Fs } {
+    fs_file_info_c(path, "")
+}
+
+fn fs_file_info_c(path: str, cwd: str) -> FileInfo needs { std.sys.Fs } {
+    let p = resolve_cond_path(path, cwd)
     let info = FileInfo {
         exists: false,
         is_file: false,
@@ -2229,20 +2272,38 @@ pub fn fs_file_info(path: str) -> FileInfo needs { std.sys.Fs } {
         is_link: false,
         size: 0,
         mode: 0,
+        dev: 0,
+        inode: 0,
+        mtime_ns: 0,
     }
+    let stat_path = p.clone()
     try {
-        let lst = std.sys.Fs.lstat(path)?
+        let lst = std.sys.Fs.lstat(p.clone())?
         info.is_link = lst.kind is .Symlink
+        if lst.kind is .Symlink {
+            let tgt = std.sys.Fs.read_link(p.clone()) catch { _ => "" }
+            if tgt.len() > 0 {
+                if tgt.starts_with("/") {
+                    stat_path = tgt
+                } else {
+                    let parent = parent_dir_of(p.clone())
+                    stat_path = resolve_cond_path(tgt, parent)
+                }
+            }
+        }
     } catch {
         _ => {}
     }
     try {
-        let st = std.sys.Fs.stat(path)?
+        let st = std.sys.Fs.stat(stat_path)?
         info.exists = true
         info.is_file = st.kind is .File
         info.is_dir = st.kind is .Dir
         info.size = st.len
         info.mode = st.mode
+        info.dev = st.dev
+        info.inode = st.inode
+        info.mtime_ns = st.modified.ns
     } catch {
         _ => {}
     }
@@ -2252,7 +2313,10 @@ pub fn fs_file_info(path: str) -> FileInfo needs { std.sys.Fs } {
 fn is_unary_op(op: str) -> bool {
     op == "-n" || op == "-z" || op == "-e" || op == "-a" || op == "-f" ||
         op == "-d" || op == "-r" || op == "-w" || op == "-x" || op == "-L" ||
-        op == "-h" || op == "-s" || op == "-t"
+        op == "-h" || op == "-s" || op == "-t" ||
+        op == "-b" || op == "-c" || op == "-p" || op == "-g" ||
+        op == "-u" || op == "-k" || op == "-O" || op == "-G" ||
+        op == "-v" || op == "-o"
 }
 
 fn is_binary_op(op: str, double_bracket: bool) -> bool {
@@ -2263,21 +2327,57 @@ fn is_binary_op(op: str, double_bracket: bool) -> bool {
         op == "-gt" || op == "-ge" {
         return true
     }
+    if op == "-nt" || op == "-ot" || op == "-ef" {
+        return true
+    }
     if double_bracket && (op == "<" || op == ">" || op == "=~") {
         return true
     }
     false
 }
 
-fn eval_integer(left: str, op: str, right: str) -> bool fails { core.ParseError } {
-    if !is_all_decimal(left) || !is_all_decimal(right) {
-        fail core.ParseError {
-            message: "integer expression expected",
-            line: 0,
+fn parse_test_int(s: str) -> i64 fails { core.ParseError } {
+    let t = s.trim()
+    if t.len() == 0 { fail core.ParseError { message: "integer expression expected", line: 0 } }
+    let neg = false
+    let start: u64 = 0
+    if t.byte(0) == 45 { neg = true; start = 1 }
+    else if t.byte(0) == 43 { start = 1 }
+    if start >= t.len() { fail core.ParseError { message: "integer expression expected", line: 0 } }
+    let body = t[start..t.len()].clone()
+    let low = body.ascii_lower_str()
+    let mut_v: i64 = 0
+    if low.starts_with("0x") {
+        let v = std.num.parse_u64_radix(body[2..body.len()].clone(), 16) catch {
+            _ => fail core.ParseError { message: "integer expression expected", line: 0 }
+        }
+        mut_v = v.to_i64()
+    } else if low.starts_with("0b") {
+        let v = std.num.parse_u64_radix(body[2..body.len()].clone(), 2) catch {
+            _ => fail core.ParseError { message: "integer expression expected", line: 0 }
+        }
+        mut_v = v.to_i64()
+    } else {
+        if body.contains("#") {
+            let hash = body.find("#") catch { _ => 0 }
+            let base_txt = body[0..hash].clone()
+            let digits = body[hash + 1..body.len()].clone()
+            let base = parse_decimal(base_txt)
+            let v = std.num.parse_i64_radix(digits, base.to_u8()) catch {
+                _ => fail core.ParseError { message: "integer expression expected", line: 0 }
+            }
+            mut_v = v
+        } else {
+            if !is_all_decimal(body) { fail core.ParseError { message: "integer expression expected", line: 0 } }
+            mut_v = parse_decimal(body)
         }
     }
-    let a = parse_decimal(left)
-    let b = parse_decimal(right)
+    if neg { 0 - mut_v } else { mut_v }
+}
+
+fn eval_integer(left: str, op: str, right: str) -> bool fails { core.ParseError } {
+    let a = parse_test_int(left)?
+    let b = parse_test_int(right)?
     if op == "-eq" {
         return a == b
     }
@@ -2296,7 +2396,11 @@ fn eval_integer(left: str, op: str, right: str) -> bool fails { core.ParseError 
     a >= b
 }
 
-fn eval_binary(left: str, op: str, right: str, db: bool) -> bool fails { core.ParseError } {
+fn cond_cwd(env: core.Env) -> str {
+    env.get_scalar("PWD") ?? ""
+}
+
+fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> bool needs { std.sys.Fs } fails { core.ParseError } {
     if op == "=" || op == "==" {
         if db {
             return glob_match(right, left)
@@ -2318,22 +2422,145 @@ fn eval_binary(left: str, op: str, right: str, db: bool) -> bool fails { core.Pa
     if op == ">" {
         return left > right
     }
+    if op == "-nt" || op == "-ot" || op == "-ef" {
+        let cwd = cond_cwd(env)
+        let a = fs_file_info_c(left, cwd)
+        let b = fs_file_info_c(right, cwd)
+        if op == "-nt" {
+            return a.exists && b.exists && a.mtime_ns > b.mtime_ns
+        }
+        if op == "-ot" {
+            return a.exists && b.exists && a.mtime_ns < b.mtime_ns
+        }
+        return a.exists && b.exists && a.dev == b.dev && a.inode == b.inode
+    }
     eval_integer(left, op, right)?
 }
 
-fn eval_unary(op: str, operand: str) -> bool needs { std.sys.Fs } {
+fn parse_sub_index(s: str) -> i64 {
+    let t = s.trim()
+    if t.len() == 0 { return 0 }
+    let neg = false
+    let i: u64 = 0
+    if t.byte(0) == 45 { neg = true; i = 1 }
+    if i >= t.len() { return 0 }
+    let v: i64 = 0
+    while i < t.len() {
+        let c = t.byte(i)
+        if c < 48 || c > 57 { return 0 }
+        v = v * 10 + (c - 48).to_i64()
+        i += 1
+    }
+    if neg { 0 - v } else { v }
+}
+
+fn var_exists(env: core.Env, spec: str) -> bool {
+    let n = spec.len()
+    if n == 0 { return false }
+    let i: u64 = 0
+    while i < n && (is_ident_char(spec.byte(i))) { i += 1 }
+    if i == 0 { return false }
+    let name = spec[0..i].clone()
+    let all_digits = true
+    let j: u64 = 0
+    while j < name.len() {
+        let cb = name.byte(j)
+        if cb < 48 || cb > 57 { all_digits = false; break }
+        j += 1
+    }
+    if all_digits {
+        let k = parse_decimal(name)
+        if k == 0 { return true }
+        return k <= env.positional.len().to_i64()
+    }
+    let rest = spec[i..n].clone()
+    if rest.len() == 0 {
+        return env.vars.contains(name) || name == "IFS"
+    }
+    if rest.byte(0) != 91 || rest.byte(rest.len() - 1) != 93 { return false }
+    let sub = rest[1..rest.len() - 1].clone()
+    if sub.contains("]") || sub.contains("[") { return false }
+    match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Scalar { .. }) => {
+            // `-v scalar[3]` is false in zsh (no array element).
+            false
+        }
+        .Some(core.Variable.Array { values, .. }) => {
+            if sub.starts_with("(i)") || sub.starts_with("(I)") {
+                let pat = sub[3..sub.len()].clone()
+                for v in values {
+                    if glob_match(pat.clone(), v.clone()) { return true }
+                }
+                return false
+            }
+            if sub.contains(",") {
+                let parts = sub.split(",")
+                let lo = parse_sub_index(parts.get_cloned(0) ?? "0")
+                let hi = parse_sub_index(parts.get_cloned(1) ?? "0")
+                let len = values.len().to_i64()
+                let a = if lo > 0 { lo } else if lo < 0 { len + lo + 1 } else { 0 }
+                let b = if hi > 0 { hi } else if hi < 0 { len + hi + 1 } else { 0 }
+                if a >= 1 && a <= len { return true }
+                if b >= 1 && b <= len { return true }
+                return false
+            }
+            let idx = parse_sub_index(sub)
+            let len = values.len().to_i64()
+            if idx == 0 { return false }
+            if idx > 0 { return idx <= len }
+            return (0 - idx) <= len
+        }
+        .Some(core.Variable.Assoc { entries, .. }) => {
+            if sub.starts_with("(i)") || sub.starts_with("(I)") {
+                let pat = sub[3..sub.len()].clone()
+                for k in entries.keys() {
+                    if glob_match(pat.clone(), k.clone()) { return true }
+                }
+                for v in entries.values() {
+                    if glob_match(pat.clone(), v.clone()) { return true }
+                }
+                return false
+            }
+            entries.contains(sub.clone())
+        }
+        .None => false,
+    }
+}
+
+fn cond_option_enabled(env: core.Env, raw: str) -> bool {
+    let low = raw.ascii_lower_str().replace("_", "")
+    if low == "rcs" {
+        match env.options.lookup("RCS") {
+            .Some(v) => return v,
+            .None => return true,
+        }
+    }
+    if low == "norcs" {
+        match env.options.lookup("RCS") {
+            .Some(v) => return !v,
+            .None => return false,
+        }
+    }
+    env.option_enabled(raw)
+}
+
+fn eval_unary_c(op: str, operand: str, env: core.Env) -> bool needs { std.sys.Fs } {
     if op == "-n" {
         return operand.len() > 0
     }
     if op == "-z" {
         return operand.len() == 0
     }
-    // No isatty service is exposed; the non-interactive target always has
-    // redirected/non-terminal fds, so -t is false (matches captured oracle).
+    if op == "-v" {
+        return var_exists(env, operand)
+    }
+    if op == "-o" {
+        return cond_option_enabled(env, operand)
+    }
     if op == "-t" {
         return false
     }
-    let fi = fs_file_info(operand)
+    let fi = fs_file_info_c(operand, cond_cwd(env))
     file_unary(op, fi)
 }
 
@@ -2343,14 +2570,14 @@ priv struct Eval {
     pos: u64
 }
 
-fn eval_primary(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+fn eval_primary_c(toks: Vec<str>, pos: u64, db: bool, env: core.Env) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
     let n = toks.len()
     if pos >= n {
         fail core.ParseError { message: "condition expected", line: 0 }
     }
     let tok = toks[pos].clone()
     if tok == "(" {
-        let inner = eval_or(toks, pos + 1, db)?
+        let inner = eval_or_c(toks, pos + 1, db, env)?
         if inner.pos >= n || toks[inner.pos] != ")" {
             fail core.ParseError { message: "missing closing parenthesis", line: 0 }
         }
@@ -2361,7 +2588,7 @@ fn eval_primary(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs }
             fail core.ParseError { message: "argument expected", line: 0 }
         }
         let operand = toks[pos + 1].clone()
-        let v = eval_unary(tok, operand)
+        let v = eval_unary_c(tok, operand, env)
         return Eval { value: v, pos: pos + 2 }
     }
     if pos + 1 < n {
@@ -2371,58 +2598,54 @@ fn eval_primary(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs }
                 fail core.ParseError { message: "condition expected", line: 0 }
             }
             let right = toks[pos + 2].clone()
-            let v = eval_binary(tok, op, right, db)?
+            let v = eval_binary_c(tok, op, right, db, env)?
             return Eval { value: v, pos: pos + 3 }
         }
+        if op.starts_with("-") && op.len() > 1 && op != "-a" && op != "-o" {
+            fail core.ParseError { message: "unknown condition: ${op}", line: 0 }
+        }
     }
-    // Bare word primary: true iff non-empty.
+    if tok.starts_with("-") && tok.len() > 1 {
+        fail core.ParseError { message: "unknown condition: ${tok}", line: 0 }
+    }
     Eval { value: tok.len() > 0, pos: pos + 1 }
 }
 
-fn eval_not(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+fn eval_not_c(toks: Vec<str>, pos: u64, db: bool, env: core.Env) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
     if pos < toks.len() && toks[pos] == "!" {
-        let inner = eval_not(toks, pos + 1, db)?
+        let inner = eval_not_c(toks, pos + 1, db, env)?
         return Eval { value: !inner.value, pos: inner.pos }
     }
-    eval_primary(toks, pos, db)?
+    eval_primary_c(toks, pos, db, env)?
 }
 
-fn eval_and(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
-    let first = eval_not(toks, pos, db)?
+fn eval_and_c(toks: Vec<str>, pos: u64, db: bool, env: core.Env) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+    let first = eval_not_c(toks, pos, db, env)?
     let value = first.value
     let p = first.pos
     let andop = if db { "&&" } else { "-a" }
     while p < toks.len() && toks[p] == andop {
-        let rhs = eval_not(toks, p + 1, db)?
+        let rhs = eval_not_c(toks, p + 1, db, env)?
         value = value && rhs.value
         p = rhs.pos
     }
     Eval { value: value, pos: p }
 }
 
-fn eval_or(toks: Vec<str>, pos: u64, db: bool) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
-    let first = eval_and(toks, pos, db)?
+fn eval_or_c(toks: Vec<str>, pos: u64, db: bool, env: core.Env) -> Eval needs { std.sys.Fs } fails { core.ParseError } {
+    let first = eval_and_c(toks, pos, db, env)?
     let value = first.value
     let p = first.pos
     let orop = if db { "||" } else { "-o" }
     while p < toks.len() && toks[p] == orop {
-        let rhs = eval_and(toks, p + 1, db)?
+        let rhs = eval_and_c(toks, p + 1, db, env)?
         value = value || rhs.value
         p = rhs.pos
     }
     Eval { value: value, pos: p }
 }
 
-/// Evaluate a zsh `test`/`[` expression given its inner tokens (no command
-/// name and no closing `]`; use [`eval_bracket`] to strip a trailing `]`).
-///
-/// Grammar (precedence low to high):
-///   or    := and (`-o` and)*
-///   and   := not (`-a` not)*
-///   not   := `!` not | primary
-///   primary := `(` or `)` | unary | binary | word
-/// with the POSIX zero/one-argument special cases handled by the caller.
-pub fn eval_test(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+fn eval_test_tokens_c(args: Vec<str>, db: bool, env: core.Env) -> bool needs { std.sys.Fs } fails { core.ParseError } {
     let n = args.len()
     if n == 0 {
         return false
@@ -2430,11 +2653,87 @@ pub fn eval_test(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.Parse
     if n == 1 {
         return args[0].len() > 0
     }
-    let r = eval_or(args, 0, false)?
+    if n == 2 {
+        if args[0] == "!" {
+            return args[1].len() == 0
+        }
+        if is_unary_op(args[0]) {
+            return eval_unary_c(args[0], args[1], env)
+        }
+    }
+    if n == 3 {
+        if is_binary_op(args[1], db) {
+            return eval_binary_c(args[0], args[1], args[2], db, env)?
+        }
+        if args[1] == "-a" {
+            return (args[0].len() > 0) && (args[2].len() > 0)
+        }
+        if args[1] == "-o" {
+            return (args[0].len() > 0) || (args[2].len() > 0)
+        }
+        if args[0] == "!" {
+            let inner: Vec<str> = [args[1].clone(), args[2].clone()]
+            return !eval_test_tokens_c(inner, db, env)?
+        }
+        if args[0] == "(" && args[2] == ")" {
+            return args[1].len() > 0
+        }
+    }
+    if n >= 3 && n % 2 == 1 {
+        let all_ops = true
+        let idx: u64 = 1
+        while idx < n {
+            if args[idx] != "-a" && args[idx] != "-o" {
+                all_ops = false
+                break
+            }
+            idx += 2
+        }
+        if all_ops {
+            let all_simple = true
+            let j: u64 = 0
+            while j < n {
+                let a = args[j].clone()
+                if a == "(" || a == ")" || (a.starts_with("-") && a.len() > 1) {
+                    all_simple = false
+                    break
+                }
+                j += 2
+            }
+            if all_simple {
+                let total_or = false
+                let group_and = true
+                let k: u64 = 0
+                while k < n {
+                    let term = args[k].len() > 0
+                    group_and = group_and && term
+                    if k + 1 < n && args[k + 1] == "-o" {
+                        total_or = total_or || group_and
+                        group_and = true
+                    }
+                    k += 2
+                }
+                total_or = total_or || group_and
+                return total_or
+            }
+        }
+    }
+    let r = eval_or_c(args, 0, db, env)?
     if r.pos != n {
         fail core.ParseError { message: "too many arguments", line: 0 }
     }
     r.value
+}
+
+/// Evaluate a zsh `test`/`[` expression given its inner tokens (no command
+/// name and no closing `]`; use [`eval_bracket`] to strip a trailing `]`).
+pub fn eval_test(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    let env = core.Env.new()
+    eval_test_tokens_c(args, false, env)?
+}
+
+pub fn eval_test_in(env: core.Env, args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    eval_test_tokens_c(args, false, env)?
 }
 
 /// Like [`eval_test`] but tolerates a single trailing `]` from the `[` form.
@@ -2447,21 +2746,158 @@ pub fn eval_bracket(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.Pa
     eval_test(args)?
 }
 
+pub fn eval_bracket_in(env: core.Env, args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    let n = args.len()
+    if n > 0 && args[n - 1] == "]" {
+        let inner = args.slice(0, n - 1)
+        return eval_test_in(env, inner)?
+    }
+    eval_test_in(env, args)?
+}
+
 /// Evaluate the inner token list of a zsh `[[ ... ]]` conditional.
-///
-/// Differences from [`eval_test`]: `&&`/`||` combine terms (with `&&` binding
-/// tighter than `||`), `=`/`==`/`!=` right-hand sides are glob patterns,
-/// `=~` is a basic regular expression, and `<`/`>` are lexicographic compares.
 pub fn eval_cond(args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
+    let env = core.Env.new()
+    eval_cond_in(env, args)?
+}
+
+pub fn eval_cond_in(env: core.Env, args: Vec<str>) -> bool needs { std.sys.Fs } fails { core.ParseError } {
     let n = args.len()
     if n == 0 {
         return false
     }
-    let r = eval_or(args, 0, true)?
+    let r = eval_or_c(args, 0, true, env)?
     if r.pos != n {
         fail core.ParseError { message: "syntax error in [[ ]]", line: 0 }
     }
     r.value
+}
+
+pub fn quote_cond_operators(expr: str) -> str {
+    // Split on whitespace outside quotes and wrap standalone shell operator
+    // tokens in single quotes so re-parsing as a command keeps them literal.
+    let out = std.bytes.Bytes.with_capacity(expr.len() + 16)
+    let i: u64 = 0
+    let n = expr.len()
+    while i < n {
+        while i < n && (expr.byte(i) == 32 || expr.byte(i) == 9 || expr.byte(i) == 10) {
+            out.push_byte(32)
+            i += 1
+        }
+        if i >= n { break }
+        let start = i
+        let in_s = false
+        let in_d = false
+        while i < n {
+            let b = expr.byte(i)
+            if b == 39 && !in_d { in_s = !in_s; i += 1; continue }
+            if b == 34 && !in_s { in_d = !in_d; i += 1; continue }
+            if !in_s && !in_d && (b == 32 || b == 9 || b == 10) { break }
+            i += 1
+        }
+        let tok = expr[start..i].clone()
+        let is_op = tok == "&&" || tok == "||" || tok == "(" || tok == ")" ||
+            tok == "<" || tok == ">" || tok == "!" || tok == "=" || tok == "==" ||
+            tok == "!=" || tok == "=~"
+        if is_op {
+            out.push_byte(39)
+            out.push_str(tok.clone())
+            out.push_byte(39)
+        } else {
+            out.push_str(tok.clone())
+        }
+    }
+    out.into_str_lossy()
+}
+
+pub fn zshb_arith_prefix(env: core.Env, needle: str) -> str {
+    if !env.vars.contains("__zshb_eval_src") {
+        return "zsh-blood:1: "
+    }
+    let src = match env.get_scalar("__zshb_eval_src") {
+        .Some(v) => v.clone(),
+        .None => "".clone(),
+    }
+    let n = needle.trim()
+    let line: u64 = 1
+    if n.len() > 0 {
+        let lines = src.split("\n")
+        let i: u64 = 0
+        while i < lines.len() {
+            if (lines.get_cloned(i) ?? "").contains(n.clone()) {
+                line = i + 1
+            }
+            i += 1
+        }
+    }
+    "(eval):${line}: "
+}
+
+pub struct CondDiag {
+    pub ok: bool
+    pub status: i32
+    pub err: str
+    pub line: u64
+}
+
+fn cond_last_matching_line(env: core.Env, toks: Vec<str>) -> u64 {
+    if !env.vars.contains("__zshb_eval_src") { return 1 }
+    let src = match env.get_scalar("__zshb_eval_src") {
+        .Some(v) => v.clone(),
+        .None => return 1,
+    }
+    let joined = std.text.join(toks, " ")
+    let pat = "[[ ${joined} ]]"
+    let lines = src.split("\n")
+    let found: u64 = 1
+    let i: u64 = 0
+    while i < lines.len() {
+        if (lines.get_cloned(i) ?? "").contains(pat.clone()) { found = i + 1 }
+        i += 1
+    }
+    found
+}
+
+pub fn eval_cond_diag(env: core.Env, toks: Vec<str>) -> CondDiag needs { std.sys.Fs } {
+    // Unknown `-o option` handling (POSIX_BUILTINS controls warning).
+    let n = toks.len()
+    let mut_i: u64 = 0
+    while mut_i + 1 < n {
+        if toks[mut_i] == "-o" {
+            let raw = toks[mut_i + 1].clone()
+            let low = raw.ascii_lower_str().replace("_", "")
+            let known = low == "rcs" || low == "norcs" ||
+                match core.canonical_option(raw.clone()) { .Some(_) => true, .None => false }
+            if !known {
+                let posix = env.option_enabled("POSIX_BUILTINS")
+                if !posix {
+                    let line = cond_last_matching_line(env, toks.clone())
+                    let msg = "no such option: ${raw}"
+                    // `||` continues with the RHS and uses its status.
+                    let or_idx: i64 = -1
+                    let k: u64 = 0
+                    while k < n {
+                        if toks[k] == "||" { or_idx = k.to_i64(); break }
+                        k += 1
+                    }
+                    if or_idx >= 0 {
+                        let rhs = toks.slice(or_idx.to_u64() + 1, n)
+                        let rv = eval_cond_in(env, rhs) catch { _ => false }
+                        return CondDiag { ok: rv, status: if rv { 0 } else { 1 }, err: msg, line: line }
+                    }
+                    return CondDiag { ok: false, status: 3, err: msg, line: line }
+                }
+            }
+        }
+        mut_i += 1
+    }
+    let res = eval_cond_in(env, toks) catch { e => {
+        return CondDiag { ok: false, status: 2, err: e.message, line: 1 }
+    } }
+    if res {
+        return CondDiag { ok: true, status: 0, err: "", line: 1 }
+    }
+    CondDiag { ok: false, status: 1, err: "", line: 1 }
 }
 
 // ---- glob patterns ([[ == pattern ]]) ------------------------------------

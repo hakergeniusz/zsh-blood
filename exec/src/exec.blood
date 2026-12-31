@@ -105,6 +105,21 @@ fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process 
         env.vars.insert("NULLCMD".clone(), core.Variable.Scalar { value: "cat".clone(), exported: false, readonly: false })
         env.vars.insert("READNULLCMD".clone(), core.Variable.Scalar { value: "more".clone(), exported: false, readonly: false })
     }
+    // zsh increments SHLVL on startup (parsing any numeric prefix).
+    if env.vars.contains("SHLVL") {
+        let raw = env_get_scalar(env, "SHLVL")
+        let b = std.bytes.of_str(raw.clone())
+        let n: u64 = 0
+        let i: u64 = 0
+        while i < b.len() {
+            let c = b[i]
+            if c < 48 || c > 57 { break }
+            n = n * 10 + (c - 48).to_u64()
+            i += 1
+        }
+        let val = "${n + 1}"
+        env.vars.insert("SHLVL".clone(), core.Variable.Scalar { value: val, exported: true, readonly: false })
+    }
     env.status = 0
 }
 
@@ -280,7 +295,11 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             er(r.status)
         },
         .Arith { expr } => {
-            let v = expand.eval_arith_mut(mut env, expr) catch { _ => 0 }
+            let v = expand.eval_arith_mut(mut env, expr.clone()) catch { e => {
+                let prefix = zshb_arith_prefix(env, expr.clone())
+                std.sys.Stdio.eprintln("${prefix}${e.message}")
+                return er_exit(2)
+            } }
             if v == 0 { er(1) } else { er(0) }
         },
         .Cond { expr } => run_cond(mut env, expr),
@@ -1253,13 +1272,38 @@ fn rewrite_arith_hash_chars(src: str) -> str {
     let out = std.bytes.Bytes.with_capacity(src.len())
     let i: u64 = 0
     while i < src.len() {
-        if i + 2 < src.len() && src.byte(i) == 35 && src.byte(i + 1) == 35 {
+        if i + 2 < src.len() && src.byte(i) == 35 && src.byte(i + 1) == 35
+            && !(i > 0 && src.byte(i - 1) == 91) {
             let p = i + 2
-            let q = if src.byte(p) == 92 && p + 1 < src.len() { p + 1 } else { p }
-            let code = src.byte(q).to_u64()
-            out.push_str("${code}")
-            i = q + 1
-            continue
+            if p < src.len() && src.byte(p) == 92 && p + 1 < src.len() {
+                let e = src.byte(p + 1)
+                if e == 67 && p + 3 < src.len() && src.byte(p + 2) == 45 {
+                    let ch = src.byte(p + 3)
+                    let up = if ch >= 97 && ch <= 122 { ch - 32 } else { ch }
+                    let code = (up & 31).to_u64()
+                    out.push_str("${code}")
+                    i = p + 4
+                    continue
+                }
+                let code: u64 = if e == 110 { 10 }
+                    else if e == 116 { 9 }
+                    else if e == 114 { 13 }
+                    else if e == 97 { 7 }
+                    else if e == 98 { 8 }
+                    else if e == 102 { 12 }
+                    else if e == 118 { 11 }
+                    else if e == 101 { 27 }
+                    else { e.to_u64() }
+                out.push_str("${code}")
+                i = p + 2
+                continue
+            }
+            if p < src.len() {
+                let code = src.byte(p).to_u64()
+                out.push_str("${code}")
+                i = p + 1
+                continue
+            }
         }
         out.push_byte(src.byte(i))
         i += 1
@@ -1524,9 +1568,77 @@ fn exec_glob(env: core.Env, pattern: str, opts: expand.GlobOptions) -> Vec<str>
     gs
 }
 
+fn word_has_unquoted_alt(w: core.Word) -> bool {
+    for p in w.parts {
+        match p {
+            .Lit { text, quote } => {
+                if quote == core.QuoteKind.Unquoted && text.contains("(|") { return true }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn expand_paren_alts(s: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new<str>()
+    let open = s.find("(") catch { _ => return out }
+    let close = s.find(")") catch { _ => return out }
+    if close <= open { return out }
+    let prefix = s[0..open].clone()
+    let suffix = s[close + 1..s.len()].clone()
+    let inside = s[open + 1..close].clone()
+    let parts = inside.split("|")
+    for a in parts {
+        let cand = "${prefix}${a}${suffix}"
+        if std.sys.Fs.exists(cand.clone()) catch { _ => false } {
+            let sub = expand_paren_alts(cand.clone())
+            if sub.len() > 0 {
+                for x in sub { out.push(x.clone()) }
+            } else {
+                out.push(cand)
+            }
+        }
+    }
+    // If the caller is testing an alternation that has no matching path,
+    // return the original-style candidates so NOMATCH/verbatim behaviour is
+    // closer to zsh than dropping the word entirely.
+    if out.len() == 0 {
+        let inside2 = s[open + 1..close].clone()
+        for a in inside2.split("|") {
+            out.push("${prefix}${a}${suffix}")
+        }
+    }
+    out
+}
+
+fn word_arith_body(w: core.Word) -> str {
+    for p in w.parts {
+        match p {
+            .Arith { body } => { return body.clone() }
+            _ => {}
+        }
+    }
+    "".clone()
+}
+
 fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
+    // Unquoted single command substitution undergoes IFS field splitting
+    // (zsh default, independent of SH_WORD_SPLIT).
+    if w.parts.len() == 1 {
+        match w.parts.get_cloned(0) {
+            .Some(core.WordPart.CmdSub { body, backtick }) => {
+                let quoted = body.starts_with("\\Q")
+                let inner = if quoted && body.len() >= 2 { body[2..body.len()].clone() } else { body }
+                let captured = run_cmdsub_capture(mut env, inner, backtick)
+                if quoted { return [captured] }
+                return split_ifs(env, captured)
+            }
+            _ => {}
+        }
+    }
     // `${=x}` forces IFS word splitting for this expansion only.
     if w.parts.len() == 1 {
         match w.parts.get_cloned(0) {
@@ -1543,15 +1655,26 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
 
     let do_brace = !exec_option_enabled(env, "IGNORE_BRACES") && word_has_unquoted_brace(w)
     let do_glob = word_has_unquoted_glob(w)
+    let do_alt = word_has_unquoted_alt(w)
     let prepared = prep_word(mut env, w, true)
     let pw0 = prepared.0
     let pw = if do_brace { protect_word_braces(pw0) } else { pw0 }
     let temps = prepared.1
     let force_glob = prepared.2
 
-    let fields: Vec<str> = expand.expand_word_mut(mut env, clone_word(pw)) catch {
-        _ => expand_word_simple(mut env, pw)
-    }
+    let arith_body = word_arith_body(clone_word(pw.clone()))
+    let fields: Vec<str> = expand.expand_word_mut(mut env, clone_word(pw)) catch { e => {
+        if arith_body.len() > 0 {
+            env.vars.insert("__zshb_expand_err", core.Variable.Scalar {
+                value: e.message.clone(), exported: false, readonly: false,
+            })
+            env.vars.insert("__zshb_expand_needle", core.Variable.Scalar {
+                value: "$((${arith_body}))", exported: false, readonly: false,
+            })
+            return Vec.new<str>()
+        }
+        expand_word_simple(mut env, pw)
+    } }
     for tname in temps {
         let _ = env.vars.remove(tname)
     }
@@ -1573,6 +1696,17 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
         }
     }
 
+    if do_alt {
+        let alt_out: Vec<str> = Vec.new<str>()
+        for f in braced {
+            let alts = expand_paren_alts(f.clone())
+            if alts.len() == 0 { alt_out.push(f.clone()) }
+            else {
+                for a in alts { alt_out.push(a.clone()) }
+            }
+        }
+        braced = alt_out
+    }
     // Pathname expansion, gated on literal glob metacharacters in the source
     // word so expansion-produced `*` is not re-globbed (no GLOB_SUBST).
     let glob_on = env.option_enabled("GLOB")
@@ -2728,6 +2862,21 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
     let seq_before = env_get_scalar(env, "__zshb_subst_seq")
     // expand args through the real expand package
     let argv = exec_expand_words(mut env, sc.args)
+    match env.vars.lookup("__zshb_expand_err") {
+        .Some(core.Variable.Scalar { value: msg, .. }) => {
+            let needle = match env.vars.lookup("__zshb_expand_needle") {
+                .Some(core.Variable.Scalar { value: nd, .. }) => nd.clone(),
+                _ => "".clone(),
+            }
+            let _ = env.vars.remove("__zshb_expand_err")
+            let _ = env.vars.remove("__zshb_expand_needle")
+            let prefix = zshb_arith_prefix(env, needle)
+            let plan = make_redir_plan(mut env, sc.redirs)
+            emit_stream(plan.err, "${prefix}${msg}\n")
+            return er_exit(1)
+        }
+        _ => {}
+    }
 
     // Positional parameter assignment (`2+=end`, `2=foo`) is lexed as a word
     // rather than an Assign token; handle it here.
@@ -3217,7 +3366,7 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
         RedirSink.ParentOut
     }
     let cap_err = env_get_scalar(env, "__zshb_cap_err")
-    let default_err = if cap_err == "__parent_out__" {
+    let default_err = if cap_err == "__parent_out__" || cap_err == "__zshb_stdout__" {
         RedirSink.ParentOut
     } else if cap_err == "__parent_err__" {
         RedirSink.ParentErr
@@ -3603,17 +3752,44 @@ fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std
     let e = expr.trim()
     if e.len() == 0 { return er(1) }
     // Re-parse the conditional expression as command arguments so quotes and
-    // parameter/arith/cmdsub expansion go through the real expander, then use
-    // the tested builtins_extra conditional evaluator (globs, =~, file tests).
-    let src = "__zshb_cond ${e}"
-    let parsed = syntax.parse(src) catch { _ => return run_cond_naive(mut env, e) }
+    // parameter/arith/cmdsub expansion go through the real expander. Shell
+    // operator tokens are quoted so `[[ a = b && c = d ]]` stays one command.
+    let escaped = quote_cond_operators(e)
+    let src = "__zshb_cond ${escaped}"
+    let parsed = syntax.parse(src) catch { pe => {
+        let prefix = if zshb_eval_src_get(env).len() > 0 { "(eval):1: " } else { "zsh-blood:1: " }
+        std.sys.Stdio.eprintln("${prefix}${pe.message}")
+        return er(2)
+    } }
     for c in parsed.commands {
         match c {
             .Simple(sc) => {
-                let all = exec_expand_words(mut env, sc.args)
-                let toks = if all.len() > 0 { all.slice(1, all.len()) } else { Vec.new<str>() }
-                let ok = eval_cond(toks) catch { _ => false }
-                return er(if ok { 0 } else { 1 })
+                let toks: Vec<str> = Vec.new<str>()
+                let wi: u64 = 0
+                for w in sc.args {
+                    if wi == 0 { wi += 1; continue }
+                    let prepared = prep_word(mut env, clone_word(w), false)
+                    let pw = prepared.0
+                    let fs: Vec<str> = expand.expand_word_mut(mut env, pw) catch {
+                        _ => expand_word_simple(mut env, clone_word(w))
+                    }
+                    for tname in prepared.1 {
+                        let _ = env.vars.remove(tname)
+                    }
+                    if fs.len() == 0 {
+                        toks.push("")
+                    } else {
+                        for f in fs { toks.push(f.clone()) }
+                    }
+                    wi += 1
+                }
+                let diag = eval_cond_diag(env, toks)
+                if diag.err.len() > 0 {
+                    let prefix = if zshb_eval_src_get(env).len() > 0 { "(eval):${diag.line}: " } else { "zsh-blood:${diag.line}: " }
+                    std.sys.Stdio.eprintln("${prefix}${diag.err}")
+                    return er(diag.status)
+                }
+                return er(diag.status)
             }
             _ => {}
         }

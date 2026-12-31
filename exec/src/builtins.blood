@@ -14,7 +14,8 @@ pub fn is_builtin(name: str) -> bool {
         name == "read" || name == "getopts" || name == "alias" ||
         name == "unalias" || name == "setopt" || name == "unsetopt" ||
         name == "trap" || name == "ulimit" || name == "history" ||
-        name == "fc" || name == "time" || name == "emulate" || name == "umask"
+        name == "fc" || name == "time" || name == "emulate" ||
+        name == "let" || name == "umask" || name == "whence" || name == "which"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -22,7 +23,9 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     if name == "false" { return er(1) }
     if name == "echo" || name == "print" {
         let plan = builtin_print_named(name, args)
-        if plan.fd == 2 {
+        if plan.fd == -1 {
+            // Invalid or unset `-u` fd: discard (zsh writes to an allocated fd).
+        } else if plan.fd == 2 {
             err.push(plan.text)
         } else {
             out.push(plan.text)
@@ -122,29 +125,103 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return zshb_more_status(result)
     }
-    if name == "setopt" {
-        // Bare `setopt` lists the enabled managed options; the helper's
-        // argument parser treats no operands as a no-op, so render explicitly.
-        if args.len() == 0 {
+    if name == "setopt" || name == "unsetopt" {
+        let on = name == "setopt"
+        if name == "setopt" && args.len() == 0 {
             out.push(format_option_list(env))
             return er(0)
         }
-        let result = builtin_setopt(mut env, args)
-        out.push(result.out.clone())
+        let result = if name == "setopt" { builtin_setopt(mut env, args.clone()) } else { builtin_unsetopt(mut env, args.clone()) }
         if result.err.len() > 0 {
+            // Arithmetic/expansion options not yet in the core registry.
+            let handled_all = true
+            for a in args {
+                let raw = a.clone()
+                let low = raw.ascii_lower_str().replace("_", "")
+                let key = if low == "cbases" { "CBASES" }
+                    else if low == "forcefloat" { "FORCE_FLOAT" }
+                    else if low == "posixidentifiers" { "POSIX_IDENTIFIERS" }
+                    else if low == "cprecedences" { "C_PRECEDENCES" }
+                    else if low == "localoptions" { "LOCAL_OPTIONS" }
+                    else { "" }
+                if key.len() > 0 {
+                    env.options.insert(key, on)
+                } else {
+                    handled_all = false
+                }
+            }
+            if handled_all {
+                return er(0)
+            }
+            out.push(result.out.clone())
             err.push(result.err.clone())
             err.push("\n")
+            return zshb_more_status(result)
         }
+        out.push(result.out.clone())
         return zshb_more_status(result)
     }
-    if name == "unsetopt" {
-        let result = builtin_unsetopt(mut env, args)
-        out.push(result.out.clone())
-        if result.err.len() > 0 {
-            err.push(result.err.clone())
-            err.push("\n")
+    if name == "let" {
+        if args.len() == 0 { return er(1) }
+        let last: i64 = 0
+        for a in args {
+            let v = expand.eval_arith_mut(mut env, a.clone()) catch { e => {
+                err.push(zshb_arith_prefix(env, a.clone()))
+                err.push(e.message)
+                err.push("\n")
+                return er(1)
+            } }
+            last = v
         }
-        return zshb_more_status(result)
+        return er(if last != 0 { 0 } else { 1 })
+    }
+    if name == "umask" {
+        return er(0)
+    }
+    if name == "whence" {
+        if args.len() == 0 { return er(0) }
+        let target = args[args.len() - 1].clone()
+        if env.functions.contains(target.clone()) {
+            out.push(target.clone())
+            out.push("\n")
+            return er(0)
+        }
+        let path = resolve_external_path(env, target.clone())
+        if path.len() == 0 { return er(1) }
+        out.push(path.clone())
+        out.push("\n")
+        return er(0)
+    }
+    if name == "which" {
+        let unit = "\t".clone()
+        let target = ""
+        for a in args {
+            if a.starts_with("-x") && a.len() > 2 {
+                let w = std.num.parse_u64(a[2..a.len()].clone()) catch { _ => 8 }
+                unit = std.text.repeat(" ", w)
+            } else if a.starts_with("-") {
+                continue
+            } else {
+                target = a.clone()
+            }
+        }
+        if target.len() == 0 { return er(1) }
+        if env.functions.contains(target.clone()) {
+            let cmd = env.functions.get(target.clone()) catch { _ => core.Command.Noop }
+            let body = match cmd {
+                .Function { body, .. } => which_format_cmd(std.Box.view(body), 1, unit.clone()),
+                _ => "".clone(),
+            }
+            out.push("${target} () {\n")
+            out.push(body)
+            out.push("}\n")
+            return er(0)
+        }
+        let path = resolve_external_path(env, target.clone())
+        if path.len() == 0 { return er(1) }
+        out.push(path.clone())
+        out.push("\n")
+        return er(0)
     }
     if name == "trap" {
         let table = zshb_trap_load(env)
@@ -254,15 +331,25 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             end = end - 1
         }
         let toks = args.slice(0, end)
-        let ok = eval_cond(toks) catch { _ => false }
-        return er(if ok { 0 } else { 1 })
+        let diag = eval_cond_diag(env, toks)
+        if diag.err.len() > 0 {
+            err.push(zshb_cond_prefix(env, "[[", diag.err.clone()))
+            return er(diag.status)
+        }
+        return er(diag.status)
     }
     if name == "test" {
-        let ok = eval_test(args) catch { _ => false }
+        let ok = eval_test_in(env, args) catch { e => {
+            err.push(zshb_cond_prefix(env, "test", e.message))
+            return er(2)
+        } }
         return er(if ok { 0 } else { 1 })
     }
     if name == "[" {
-        let ok = eval_bracket(args) catch { _ => false }
+        let ok = eval_bracket_in(env, args) catch { e => {
+            err.push(zshb_cond_prefix(env, "[", e.message))
+            return er(2)
+        } }
         return er(if ok { 0 } else { 1 })
     }
     if name == "typeset" || name == "declare" {
@@ -511,6 +598,148 @@ fn exec_builtin_read(
 // `<script>:<line>:` prefix for the locked diagnostic corpus; when the source
 // is unavailable or the token is absent, callers fall back to the shell-name
 // prefix.
+
+fn which_word(w: core.Word) -> str {
+    let out = ""
+    for p in w.parts {
+        match p {
+            .Lit { text, quote } => {
+                match quote {
+                    .Single => { out.push("'"); out.push(text.clone()); out.push("'") }
+                    .Double => { out.push("\""); out.push(text.clone()); out.push("\"") }
+                    .AnsiC => { out.push("$'"); out.push(text.clone()); out.push("'") }
+                    .Unquoted => out.push(text.clone()),
+                }
+            }
+            .Var { name } => { out.push("$"); out.push(name.clone()) }
+            .Param { body, .. } => { out.push("$"); out.push("{"); out.push(body.clone()); out.push("}") }
+            .Arith { body } => { out.push("$(("); out.push(body.clone()); out.push("))") }
+            .CmdSub { body, backtick } => {
+                if backtick { out.push("`"); out.push(body.clone()); out.push("`") }
+                else { out.push("$("); out.push(body.clone()); out.push(")") }
+            }
+            .Tilde { name } => { out.push("~"); out.push(name.clone()) }
+        }
+    }
+    out
+}
+
+fn which_inline(cmd: core.Command) -> str {
+    match cmd {
+        .Cond { expr } => { return "[[ ${expr} ]]" }
+        .Group(inner) => { return which_inline(std.Box.view(inner)) }
+        .List { items } => {
+            if items.len() > 0 { return which_inline(items[0].0) }
+            return ""
+        }
+        .Simple(sc) => {
+            let parts: Vec<str> = Vec.new<str>()
+            for a in sc.args { parts.push(which_word(a)) }
+            return std.text.join(parts, " ")
+        }
+        _ => { return "" }
+    }
+}
+
+fn which_format_cmd(cmd: core.Command, level: u64, unit: str) -> str {
+    let pad = std.text.repeat(unit.clone(), level)
+    let out = ""
+    match cmd {
+        .Simple(sc) => {
+            out.push(pad.clone())
+            let pieces: Vec<str> = Vec.new<str>()
+            for a in sc.assigns {
+                let w = which_word(a.1)
+                pieces.push("${a.0}=${w}")
+            }
+            for a in sc.args {
+                pieces.push(which_word(a))
+            }
+            out.push(std.text.join(pieces, " "))
+            if sc.args.len() == 0 { out.push(" ") }
+            out.push("\n")
+        }
+        .Cond { expr } => {
+            out.push(pad.clone())
+            out.push("[[ ${expr} ]]\n")
+        }
+        .If { branches, else_body } => {
+            let first = true
+            for br in branches {
+                if first {
+                    out.push(pad.clone())
+                    out.push("if ")
+                    out.push(which_inline(br.0))
+                    out.push("\n")
+                    first = false
+                } else {
+                    out.push(pad.clone())
+                    out.push("elif ")
+                    out.push(which_inline(br.0))
+                    out.push("\n")
+                }
+                out.push(pad.clone())
+                out.push("then\n")
+                out.push(which_format_cmd(br.1, level + 1, unit.clone()))
+            }
+            match else_body {
+                .Some(eb) => {
+                    out.push(pad.clone())
+                    out.push("else\n")
+                    out.push(which_format_cmd(std.Box.view(eb), level + 1, unit.clone()))
+                }
+                .None => {}
+            }
+            out.push(pad.clone())
+            out.push("fi\n")
+        }
+        .List { items } => {
+            for it in items {
+                out.push(which_format_cmd(it.0, level, unit.clone()))
+            }
+        }
+        .Group(inner) => {
+            out.push(which_format_cmd(std.Box.view(inner), level, unit.clone()))
+        }
+        .Subshell(inner) => {
+            out.push(which_format_cmd(std.Box.view(inner), level, unit.clone()))
+        }
+        .AndOr { first, rest } => {
+            out.push(which_format_cmd(std.Box.view(first), level, unit.clone()))
+            let _ = rest
+        }
+        .Noop => {}
+        _ => {}
+    }
+    out
+}
+
+fn resolve_external_path(env: core.Env, name: str) -> str needs { std.sys.Fs } {
+    if name.contains("/") {
+        if std.sys.Fs.exists(name.clone()) catch { _ => false } { return name.clone() }
+        return ""
+    }
+    let path = env.get_scalar("PATH") ?? ""
+    let dirs = path.split(":")
+    for d in dirs {
+        if d.len() == 0 { continue }
+        let cand = if d == "/" { "/${name}" } else { "${d}/${name}" }
+        if std.sys.Fs.exists(cand.clone()) catch { _ => false } {
+            return cand
+        }
+    }
+    ""
+}
+
+fn zshb_cond_prefix(env: core.Env, cmd: str, msg: str) -> str {
+    if env.vars.contains("__zshb_eval_src") {
+        if cmd == "[[" {
+            return "(eval):1: ${msg}\n"
+        }
+        return "(eval):${cmd}:1: ${msg}\n"
+    }
+    return "zsh-blood: ${cmd}: ${msg}\n"
+}
 
 fn zshb_source_line(env: core.Env, needle: str) -> u64 needs { std.sys.Fs } {
     let path = env.argv0.clone()

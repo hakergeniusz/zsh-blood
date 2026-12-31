@@ -454,6 +454,52 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
     loop {
         if l.at_end() { fail err("unterminated command substitution", start_line) }
         let b = l.peek()
+        if b == 60 && l.peek_at(1) == 60 && l.peek_at(2) != 60 {
+            let q = l.i + 2
+            let strip = false
+            if q < l.len && l.src.byte(q) == 45 { strip = true; q += 1 }
+            while q < l.len && (l.src.byte(q) == 32 || l.src.byte(q) == 9) { q += 1 }
+            let dr = ""
+            while q < l.len {
+                let cq = l.src.byte(q)
+                if cq == 32 || cq == 9 || cq == 10 || cq == 13 || cq == 59 || cq == 41 { break }
+                dr.push(l.src[q..q + 1].clone())
+                q += 1
+            }
+            let delim = ""
+            let di: u64 = 0
+            while di < dr.len() {
+                let d = dr.byte(di)
+                if d == 39 || d == 34 { di += 1; continue }
+                if d == 92 && di + 1 < dr.len() { delim.push(dr[di + 1..di + 2].clone()); di += 2; continue }
+                delim.push(dr[di..di + 1].clone())
+                di += 1
+            }
+            let ok_delim = delim.len() > 0 && !(delim.byte(0) >= 48 && delim.byte(0) <= 57)
+            if ok_delim {
+                while q < l.len && l.src.byte(q) != 10 { q += 1 }
+                if q < l.len { q += 1 }
+                loop {
+                    if q >= l.len { break }
+                    let ls = q
+                    while q < l.len && l.src.byte(q) != 10 { q += 1 }
+                    let line = l.src[ls..q].clone()
+                    let cmp = if strip {
+                        let k: u64 = 0
+                        while k < line.len() && line.byte(k) == 9 { k += 1 }
+                        line[k..line.len()].clone()
+                    } else { line.clone() }
+                    if q < l.len { q += 1 }
+                    if cmp == delim { break }
+                }
+                // Copy raw heredoc bytes into out and advance lexer to q.
+                if q > l.i {
+                    out.push(l.src[l.i..q].clone())
+                    while l.i < q { let _ = l.bump() }
+                }
+                continue
+            }
+        }
         if b == 41 {
             if depth > 1 {
                 out.push(")")
@@ -493,7 +539,24 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
         if b == 96 { out = l.lex_backtick(move out)?; continue }
         if b == 36 { out = l.lex_dollar(move out)?; continue }
         if b == 35 {
-            // comment inside cmdsub? only at word boundary usually, but keep simple: treat as char
+            // '#' starts a comment only when it is the first non-space
+            // character on a line for this raw scanner.
+            let line_start = false
+            let k = l.i
+            while k > 0 && l.src.byte(k - 1) != 10 {
+                let pk = l.src.byte(k - 1)
+                if pk != 32 && pk != 9 && pk != 13 { break }
+                k -= 1
+            }
+            if k == 0 || l.src.byte(k - 1) == 10 { line_start = true }
+            if line_start {
+                while !l.at_end() && l.peek() != 10 {
+                    let chunk = l.src[l.i..l.i + 1]
+                    out.push(chunk)
+                    let _ = l.bump()
+                }
+                continue
+            }
             let chunk = l.src[l.i..l.i + 1]
             out.push(chunk); let _ = l.bump()
             continue
@@ -528,20 +591,32 @@ fn Lexer.lex_arith_sub(mut l: Lexer, move out: str) -> str fails { core.ParseErr
     out.push("(")
     let _ = l.bump() // second (
     let depth: u64 = 2
+    let in_case = false
+    let saw_case = false
     loop {
         if l.at_end() { fail err("unterminated arithmetic expansion", start_line) }
         let b = l.peek()
+        if !saw_case && b == 99 && l.peek_at(1) == 97 && l.peek_at(2) == 115 && l.peek_at(3) == 101 &&
+            l.peek_at(4) == 32 {
+            in_case = true
+            saw_case = true
+        }
+        if in_case && b == 101 && l.peek_at(1) == 115 && l.peek_at(2) == 97 && l.peek_at(3) == 99 {
+            in_case = false
+        }
         if b == 40 {
             out.push("(")
             let _ = l.bump()
-            depth = depth + 1
+            if !in_case { depth = depth + 1 }
             continue
         }
         if b == 41 {
             out.push(")")
             let _ = l.bump()
-            depth = depth - 1
-            if depth == 0 { return out }
+            if !in_case {
+                depth = depth - 1
+                if depth == 0 { return out }
+            }
             continue
         }
         if b == 92 {
@@ -597,6 +672,19 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
     let _ = l.bump()
     if l.at_end() { return out }
     let n = l.peek()
+    if n == 35 && (is_name_start(l.peek_at(1)) || (l.peek_at(1) >= 48 && l.peek_at(1) <= 57)) {
+        // zsh `$#name` is the length of `name` (same as `${#name}`).
+        out.push("{")
+        out.push("#")
+        let _ = l.bump()
+        while !l.at_end() && is_name_cont(l.peek()) {
+            let chunk = l.src[l.i..l.i + 1]
+            out.push(chunk)
+            let _ = l.bump()
+        }
+        out.push("}")
+        return out
+    }
     if n == 63 || n == 35 || n == 64 || n == 42 || n == 33 || n == 36 || n == 45 {
         let chunk = l.src[l.i..l.i + 1]
         out.push(chunk)
@@ -983,6 +1071,8 @@ fn is_assignment_word(s: str) -> bool {
 pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
     let l = Lexer.new(src.clone())
     let out: Vec<core.Token> = []
+    let arith_depth: u64 = 0
+    let prev_lparen = false
     loop {
         // skip spaces and comments
         loop {
@@ -1033,7 +1123,31 @@ pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
         }
         let op_kind = tok.kind
         let op_line = tok.line
+        // Inside a `(( ... ))` arithmetic command `<<`/`>>` are shift
+        // operators, not redirect/heredoc operators, so do not consume a
+        // delimiter word or queue a heredoc body.
+        if arith_depth > 0 && (op_kind == .HereDoc || op_kind == .HereDocStrip) {
+            out.push(make_token(.Word, tok.text.clone(), op_line))
+            prev_lparen = false
+            continue
+        }
         out.push(tok)
+        if op_kind == .Lparen {
+            if arith_depth == 0 {
+                if prev_lparen { arith_depth = 1 }
+            } else {
+                arith_depth = arith_depth + 1
+            }
+            prev_lparen = arith_depth == 0 || (arith_depth == 1 && false)
+            if arith_depth > 1 { prev_lparen = false }
+            if prev_lparen { arith_depth = 0 }
+        } else if op_kind == .Rparen {
+            if arith_depth > 0 { arith_depth = arith_depth - 1 }
+            prev_lparen = false
+        } else if op_kind != .Newline {
+            prev_lparen = false
+        }
+        if arith_depth > 0 && op_kind == .Rparen && prev_lparen { prev_lparen = false }
         if op_kind == .HereDoc || op_kind == .HereDocStrip {
             while !l.at_end() && is_space(l.peek()) {
                 let _ = l.bump()

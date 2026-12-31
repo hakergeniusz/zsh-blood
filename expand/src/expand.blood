@@ -280,6 +280,30 @@ fn trim_prefix(s: str, pref: str) -> str {
 }
 
 
+fn trim_class_match(pat: str, open: u64, ch: u8) -> (bool, u64) {
+    let close = open + 1
+    let neg = false
+    if close < pat.len() && (pat.byte(close) == 33 || pat.byte(close) == 94) {
+        neg = true
+        close += 1
+    }
+    let start = close
+    while close < pat.len() && pat.byte(close) != 93 { close += 1 }
+    if close >= pat.len() { return (ch == 91, open + 1) }
+    let ok = false
+    let j = start
+    while j < close {
+        if j + 2 < close && pat.byte(j + 1) == 45 {
+            if ch >= pat.byte(j) && ch <= pat.byte(j + 2) { ok = true }
+            j += 3
+        } else {
+            if pat.byte(j) == ch { ok = true }
+            j += 1
+        }
+    }
+    (if neg { !ok } else { ok }, close + 1)
+}
+
 fn trim_glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
     if pi >= pat.len() { return ti >= text.len() }
     let pc = pat.byte(pi)
@@ -295,16 +319,35 @@ fn trim_glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
             if nt >= text.len() { break }
             nt += 1
         }
-        false
-    } else if ti < text.len() {
-        if pc == 63 || pc == text.byte(ti) {
-            trim_glob_match(pat, pi + 1, text, ti + 1)
-        } else {
-            false
-        }
-    } else {
-        false
+        return false
     }
+    if pc == 91 {
+        if ti >= text.len() { return false }
+        let cm = trim_class_match(pat, pi, text.byte(ti))
+        if !cm.0 { return false }
+        let next = cm.1
+        if next < pat.len() && pat.byte(next) == 35 {
+            // extendedglob `[class]#`: one or more repetitions
+            let k: u64 = 1
+            while ti + k < text.len() {
+                let cm2 = trim_class_match(pat, pi, text.byte(ti + k))
+                if !cm2.0 { break }
+                k += 1
+            }
+            while k >= 1 {
+                if trim_glob_match(pat, next + 1, text, ti + k) { return true }
+                if k == 1 { break }
+                k -= 1
+            }
+            return false
+        }
+        return trim_glob_match(pat, next, text, ti + 1)
+    }
+    if ti >= text.len() { return false }
+    if pc == 63 || pc == text.byte(ti) {
+        return trim_glob_match(pat, pi + 1, text, ti + 1)
+    }
+    false
 }
 
 fn apply_trim(s: str, op: str, pat: str) -> str {
@@ -587,6 +630,14 @@ fn array_range_values(env: core.Env, values: Vec<str>, lo_text: str, hi_text: st
 
 /// Character (byte under LC_ALL=C) indexing for a scalar subscript.
 fn scalar_subscript(env: core.Env, value: str, idx_text: str) -> str fails { core.ParseError } {
+    if has_prefix(idx_text, "(f)") || has_prefix(idx_text, "(F)") {
+        let idx = eval_arith(env, slice_str(idx_text, 3, idx_text.len()))?
+        let lines = value.split("\n")
+        let n = lines.len().to_i64()
+        let z = if idx > 0 { idx - 1 } else { n + idx }
+        if n == 0 || z < 0 || z >= n { return "" }
+        return lines.get_cloned(z.to_u64()) ?? ""
+    }
     let idx = eval_arith(env, idx_text)?
     let n = value.len().to_i64()
     let z = if idx > 0 { idx - 1 } else { n + idx }
@@ -892,6 +943,29 @@ fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamRes
                 }
             }
             .None => {}
+        }
+    }
+    if body.len() >= 3 && body.byte(0) == 36 && body.byte(1) == 40 && body.byte(2) == 40 {
+        let j: u64 = 3
+        let depth: u64 = 2
+        loop {
+            if j >= body.len() { break }
+            let bj = body.byte(j)
+            if bj == 40 { depth = depth + 1; j = j + 1; continue }
+            if bj == 41 {
+                depth = depth - 1
+                j = j + 1
+                if depth == 0 { break }
+                continue
+            }
+            j = j + 1
+        }
+        if depth == 0 && j >= 2 {
+            let inner = slice_str(body, 3, j - 2)
+            let rest = slice_str(body, j, body.len())
+            let val = eval_arith_text(mut env, inner)?
+            let applied = apply_param_op(mut env, val, "", rest)?
+            return one_param(applied, quoted)
         }
     }
     if body.byte(0) == 35 {
@@ -1315,8 +1389,8 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                 }
             },
             .Arith { body } => {
-                let val = eval_arith_mut(mut env, body)?
-                let r = append_all(open, oact, "${val}", true)
+                let val = eval_arith_text(mut env, body)?
+                let r = append_all(open, oact, val, true)
                 open = r.0
                 oact = r.1
             },

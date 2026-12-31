@@ -193,6 +193,52 @@ struct PartResult {
     next: u64
 }
 
+fn strip_heredoc_delim(raw: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == 39 || b == 34 { i += 1; continue }
+        if b == 92 && i + 1 < raw.len() {
+            out.push(raw[i + 1..i + 2].clone())
+            i += 2
+            continue
+        }
+        out.push(raw[i..i + 1].clone())
+        i += 1
+    }
+    out
+}
+
+fn arith_needs_cmdsub(body: str) -> bool {
+    let t = body.trim()
+    if t.starts_with("echo ") || t.starts_with("print ") || t.starts_with("case ") ||
+       t.starts_with("if ") || t.starts_with("for ") || t.starts_with("while ") ||
+       t.starts_with("until ") || t.starts_with("{ ") {
+        return true
+    }
+    let in_s = false
+    let in_d = false
+    let depth: i64 = 0
+    let i: u64 = 0
+    while i < body.len() {
+        let b = body.byte(i)
+        if b == 39 && !in_d { in_s = !in_s; i += 1; continue }
+        if b == 34 && !in_s { in_d = !in_d; i += 1; continue }
+        if b == 92 && i + 1 < body.len() { i += 2; continue }
+        if !in_s && !in_d {
+            if b == 59 { return true }
+            if b == 40 { depth += 1 }
+            if b == 41 {
+                depth -= 1
+                if depth < 0 { return true }
+            }
+        }
+        i += 1
+    }
+    false
+}
+
 fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind) -> PartResult fails { core.ParseError } {
     // i points at '$'
     if i + 1 >= n {
@@ -229,23 +275,41 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
             // subshell, e.g. `$((cmd one); cmd two)`.
             let j = i + 3
             let depth: u64 = 2
+            let in_case = false
+            let saw_case = false
             loop {
                 if j >= n { fail core.ParseError { message: "unterminated arithmetic expansion", line: line } }
                 let bj = text.byte(j)
-                if bj == 40 { depth = depth + 1; j = j + 1; continue }
+                if !saw_case && bj == 99 && j + 4 < n && text.byte(j + 1) == 97 && text.byte(j + 2) == 115 &&
+                   text.byte(j + 3) == 101 && text.byte(j + 4) == 32 {
+                    in_case = true
+                    saw_case = true
+                }
+                if in_case && bj == 101 && j + 3 < n && text.byte(j + 1) == 115 &&
+                   text.byte(j + 2) == 97 && text.byte(j + 3) == 99 {
+                    in_case = false
+                }
+                if bj == 40 { if !in_case { depth = depth + 1 }; j = j + 1; continue }
                 if bj == 41 {
-                    depth = depth - 1
-                    j = j + 1
-                    if depth == 0 { break }
+                    if !in_case {
+                        depth = depth - 1
+                        j = j + 1
+                        if depth == 0 { break }
+                    } else {
+                        j = j + 1
+                    }
                     continue
                 }
                 if bj == 92 && j + 1 < n { j = j + 2; continue }
                 j = j + 1
             }
-            if j >= 2 && text.byte(j - 2) == 41 {
-                let body = text[i + 3..j - 2].clone()
-                return PartResult { part: core.WordPart.Arith { body: body }, next: j }
+            let body = text[i + 3..j - 2].clone()
+            if arith_needs_cmdsub(body.clone()) {
+                let cbody = text[i + 2..j - 1].clone()
+                let marked = if quote == core.QuoteKind.Unquoted { cbody } else { "\\Q${cbody}" }
+                return PartResult { part: core.WordPart.CmdSub { body: marked, backtick: false }, next: j }
             }
+            return PartResult { part: core.WordPart.Arith { body: body }, next: j }
         }
         // $(...)
         let j = i + 2
@@ -254,6 +318,43 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
         loop {
             if j >= n { fail core.ParseError { message: "unterminated command substitution", line: line } }
             let bj = text.byte(j)
+            // Skip here-document bodies so parentheses inside them do not
+            // affect command-substitution balancing.
+            if bj == 60 && j + 1 < n && text.byte(j + 1) == 60 &&
+               !(j + 2 < n && text.byte(j + 2) == 60) {
+                let q = j + 2
+                let strip = false
+                if q < n && text.byte(q) == 45 { strip = true; q += 1 }
+                while q < n && (text.byte(q) == 32 || text.byte(q) == 9) { q += 1 }
+                let dr = ""
+                while q < n {
+                    let cq = text.byte(q)
+                    if cq == 32 || cq == 9 || cq == 10 || cq == 13 || cq == 59 || cq == 41 { break }
+                    dr.push(text[q..q + 1].clone())
+                    q += 1
+                }
+                let delim = strip_heredoc_delim(dr.clone())
+                let ok_delim = delim.len() > 0 && !(delim.byte(0) >= 48 && delim.byte(0) <= 57)
+                if ok_delim {
+                    while q < n && text.byte(q) != 10 { q += 1 }
+                    if q < n { q += 1 }
+                    loop {
+                        if q >= n { break }
+                        let ls = q
+                        while q < n && text.byte(q) != 10 { q += 1 }
+                        let line = text[ls..q].clone()
+                        let cmp = if strip {
+                            let k: u64 = 0
+                            while k < line.len() && line.byte(k) == 9 { k += 1 }
+                            line[k..line.len()].clone()
+                        } else { line.clone() }
+                        if q < n { q += 1 }
+                        if cmp == delim { break }
+                    }
+                    j = q
+                    continue
+                }
+            }
             if bj == 40 { depth = depth + 1; j = j + 1; continue }
             if bj == 41 {
                 if case_depth > 0 {
@@ -270,6 +371,18 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
                 j = j + 1
                 if depth == 0 { break }
                 continue
+            }
+            if bj == 35 {
+                let k = j
+                while k > 0 && text.byte(k - 1) != 10 {
+                    let pk = text.byte(k - 1)
+                    if pk != 32 && pk != 9 && pk != 13 { break }
+                    k -= 1
+                }
+                if k == 0 || text.byte(k - 1) == 10 {
+                    while j < n && text.byte(j) != 10 { j = j + 1 }
+                    continue
+                }
             }
             if bj == 36 && j + 1 < n && text.byte(j + 1) == 39 {
                 // ANSI-C $'...' quote inside command substitution: backslash
@@ -499,6 +612,9 @@ fn parse_word_text(text: str, line: u64) -> core.Word fails { core.ParseError } 
                         dq = ""
                         dq_active = false
                         dq_emitted = true
+                    }
+                    if !dq_emitted && !dq_active {
+                        parts.push(core.WordPart.Lit { text: "", quote: .Double })
                     }
                     let res = parse_dollar_part(text, i, n, line, .Double)?
                     parts.push(res.part)
