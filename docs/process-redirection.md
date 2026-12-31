@@ -32,7 +32,7 @@ Toolchain and serialization (same as `AGENTS.md`):
 
 ```sh
 export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
-export BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache
+export BLOOD_CACHE_DIR=/mnt/remote-cache/blood-cache
 flock /tmp/opencode/zsh-blood-build.lock \
   nice -n 19 ionice -c 3 env BLOOD_JOBS=1 blood check
 ```

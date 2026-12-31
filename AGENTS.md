@@ -40,7 +40,7 @@ current 1.5-day v0.1 target is the bounded non-interactive slice in
   No toolchain bumps in feature commits.
 - Serialize every `blood` command with
   `flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 env BLOOD_JOBS=1 ...`
-  and set `BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache`.
+  and set `BLOOD_CACHE_DIR=/mnt/remote-cache/blood-cache`.
   Keep persistent targets/stores under `/var/cache/zstd5/`, never `/tmp`.
   Do not run more than one Blood build at a time on this machine.
 - Use `rg`/`fd`/`trash`, never `grep`/`find`/`rm`. Python through `uv` or

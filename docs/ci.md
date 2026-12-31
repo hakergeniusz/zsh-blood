@@ -112,7 +112,7 @@ With the pinned toolchain on `PATH` (see `README.md`):
 
 ```sh
 export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
-export BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache   # host convention
+export BLOOD_CACHE_DIR=/mnt/remote-cache/blood-cache   # host convention
 export ZSH_SOURCE_DIR=/path/to/zsh-5.9.3                  # for ztst
 
 blood check

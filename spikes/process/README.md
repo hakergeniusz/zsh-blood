@@ -17,7 +17,7 @@ All Blood commands were serialized exactly as `AGENTS.md` requires:
 ```sh
 flock /tmp/opencode/zsh-blood-build.lock \
   nice -n 19 ionice -c 3 env BLOOD_JOBS=1 \
-  BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache \
+  BLOOD_CACHE_DIR=/mnt/remote-cache/blood-cache \
   PATH="$HOME/.blood/toolchains/v0.0.26:$PATH" \
   blood build <entry> -o <out>
 ```
@@ -46,7 +46,7 @@ output is also quoted below).
 cat > /tmp/verify_spikes.sh <<'EOF'
 #!/usr/bin/env bash
 set -u
-export BLOOD_JOBS=1 BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache
+export BLOOD_JOBS=1 BLOOD_CACHE_DIR=/mnt/remote-cache/blood-cache
 export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
 ROOT=$PWD/spikes/process
 for d in 01-capture-status:spike_capture.main 02-pipe-two:spike_pipe.main \
