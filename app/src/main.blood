@@ -1167,12 +1167,53 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
             .None => std.sys.Env.var("HOME") ?? "",
         }
         editor.set_completion_env(comp_cwd, comp_path, comp_home)
+        editor.set_scripted(exec.zshb_compsys_armed(env))
         repl_prompt_yield()
-        let result = editor.read_line(prompt) catch { _ => {
-            let _ = (try editor.save_history()).is_ok()
-            std.sys.Stdio.eprintln("zsh-blood: failed to read input")
-            return finish_interactive_shell(mut env, 1, global_dir.clone())
-        } }
+        // Read one line; scripted (compsys) Tab presses round-trip through the
+        // shell-side driver (`exec.zshb_compsys_tab`) and resume editing with
+        // the produced candidates.
+        let result: lineedit.LineResult = {
+            let mut_result: lineedit.LineResult = lineedit.LineResult.Eof
+            let mut_text = ""
+            let mut_cursor: u64 = 0u64
+            let mut_first = true
+            let mut_resolved = false
+            while !mut_resolved {
+                let step: lineedit.LineResult = if mut_first {
+                    mut_first = false
+                    editor.read_line(prompt.clone()) catch { _ => {
+                        let _ = (try editor.save_history()).is_ok()
+                        std.sys.Stdio.eprintln("zsh-blood: failed to read input")
+                        return finish_interactive_shell(mut env, 1, global_dir.clone())
+                    } }
+                } else {
+                    editor.read_line_resuming(prompt.clone(), mut_text.clone(), mut_cursor) catch { _ => {
+                        let _ = (try editor.save_history()).is_ok()
+                        std.sys.Stdio.eprintln("zsh-blood: failed to read input")
+                        return finish_interactive_shell(mut env, 1, global_dir.clone())
+                    } }
+                }
+                match step {
+                    lineedit.LineResult.Complete { text, cursor } => {
+                        mut_text = text.clone()
+                        mut_cursor = cursor
+                        let reply = exec.zshb_compsys_tab(mut env, exec.CompSysRequest {
+                            line: text.clone()
+                            cursor
+                            cwd: comp_cwd.clone()
+                            path: comp_path.clone()
+                            home: comp_home.clone()
+                            matcher: ""
+                        })
+                        editor.arm_external(reply.candidates)
+                    },
+                    .Line(line) => { mut_result = lineedit.LineResult.Line(line); mut_resolved = true }
+                    .Eof => { mut_result = lineedit.LineResult.Eof; mut_resolved = true }
+                    .Interrupt => { mut_result = lineedit.LineResult.Interrupt; mut_resolved = true }
+                }
+            }
+            mut_result
+        }
         match result {
             lineedit.LineResult.Eof => {
                 let _ = (try editor.save_history()).is_ok()
@@ -1184,6 +1225,10 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                 last_status = 130
                 let _ = (try editor.save_history()).is_ok()
                 continue
+            },
+            lineedit.LineResult.Complete { .. } => {
+                // Unreachable: Complete results are resolved inside the read
+                // loop above and never surface here.
             },
             lineedit.LineResult.Line(line) => {
                 let line = history_expand_line(mut hist_state, line.clone())
@@ -1222,6 +1267,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                         let r = exec.run_script_state(mut env, script)
                         env.status = r.status
                         last_status = r.status
+                        editor.set_scripted(exec.zshb_compsys_armed(env))
                         let _ = (try editor.save_history()).is_ok()
                         if r.exit_shell && r.explicit_exit {
                             return finish_interactive_shell(mut env, r.status, global_dir.clone())

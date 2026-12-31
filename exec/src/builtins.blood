@@ -25,7 +25,12 @@ pub fn is_builtin(name: str) -> bool {
         name == "zparseopts" || name == "zformat" || name == "zstyle" ||
         name == "zregexparse" || name == "zstat" || name == "stat" ||
         name == "syserror" || name == "sysread" || name == "syswrite" ||
-        name == "sysopen" || name == "sysseek" || name == "zsystem"
+        name == "sysopen" || name == "sysseek" || name == "zsystem" ||
+        // compsys-style completion builtins (exec/src/compsys.blood).
+        name == "compinit" || name == "compdef" || name == "compadd" ||
+        name == "compset" ||
+        name == "_files" || name == "_directories" || name == "_commands" ||
+        name == "_path_files" || name == "_arguments"
 }
 
 fn zshb_dis_get(mut env: core.Env) -> Vec<str> {
@@ -789,6 +794,33 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             let _ = env.vars.remove("__zshb_eval_src".clone())
         }
         return res
+    }
+    if name == "compinit" {
+        return zshb_builtin_compinit(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "compdef" {
+        return zshb_builtin_compdef(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "compadd" {
+        return zshb_builtin_compadd(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "compset" {
+        return zshb_builtin_compset(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "_files" {
+        return zshb_builtin_files(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "_path_files" {
+        return zshb_builtin_path_files(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "_directories" {
+        return zshb_builtin_directories(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "_commands" {
+        return zshb_builtin_commands(mut env, args.clone(), mut out, mut err)
+    }
+    if name == "_arguments" {
+        return zshb_builtin_arguments(mut env, args.clone(), mut out, mut err)
     }
     if name == "zcompile" {
         let zr = zshb_builtin_zcompile(mut env, args.clone())

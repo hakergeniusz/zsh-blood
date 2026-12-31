@@ -12,22 +12,26 @@ A Blood-language shell aiming for behavioural parity with **zsh 5.9.3**.
 
 ## Status
 
-Measured on `main` `1a51237` (2026-12-31), which includes the stage-4
-prompt/multibyte/history follow-up (`be5ba17`), the stage-6 `V`-module corpus
-(`a6b3fc9`), the standalone [`completion`](completion/README.md) package
-(`0423dab`), [`lineedit`](lineedit/README.md) v2 (`dda4410`), the build-cache
-move to `/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture
-refresh (`109096a`), the zsh startup/CLI flow (`9eeb668`), the sh/ksh
-emulation startup branch (`5b4edc0`), job control (`58dd7b4`), core zsh
-modules (`c635ef8`), the stage-7 interactive and completion corpus
-(`b5183fb`), completion integration into the REPL Tab completion with
-quadratic candidate dedupe/sorting removed, interactive job-control polish
-(`4e5d004`), and the launch soundtrack replacement (`1a51237`).
+Measured on `feat/merge-compsys` from `main` `1ebf798` (2026-12-31). `main`
+includes the stage-4 prompt/multibyte/history follow-up (`be5ba17`), the
+stage-6 `V`-module corpus (`a6b3fc9`), the standalone
+[`completion`](completion/README.md) package (`0423dab`),
+[`lineedit`](lineedit/README.md) v2 (`dda4410`), the build-cache move to
+`/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture refresh
+(`109096a`), the zsh startup/CLI flow (`9eeb668`), the sh/ksh emulation startup
+branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), the
+stage-7 interactive and completion corpus (`b5183fb`), completion integration
+into the REPL Tab completion with quadratic candidate dedupe/sorting removed,
+interactive job-control polish (`4e5d004`), and the launch soundtrack
+replacement (`1a51237`). This branch adds the compsys-style completion builtin
+layer (`88bda81`: `compinit`/`compdef`/`compadd`/`compset`, scripted Tab
+completion driver, and `_files`/`_directories`/`_commands`/`_arguments`
+fallbacks) wired to Tab.
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Type/ownership check | `blood check` | ok |
-| Blood unit/integration tests | `blood test` | **476 passed**, 0 failed/refused |
+| Blood unit/integration tests | `blood test` | **498 passed**, 0 failed/refused (476 baseline + 20 compsys builtin/driver tests + 2 lineedit scripted-completion tests) |
 | Differential corpus | `tools/oracle.py` | **137/137** pass (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
 | Mandatory extracted ztst (`A03/A04/A06/A07`) | `tools/ztst_candidate_report.py` | **209/209** pass |
 | Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_next` | **300/300** pass |
@@ -37,7 +41,7 @@ quadratic candidate dedupe/sorting removed, interactive job-control polish
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `tools/ztst_matrix_stage5.py validate` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded) |
 | Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate --timeout 5` | **92/278** candidate pass at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9` (14 exclusions) |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | `tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated 314/314; candidate parity not recorded yet |
-| REPL PTY smoke + completion PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`) |
+| REPL PTY smoke + completion + compsys PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py`, `app/tests/pty_compsys.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK`) |
 | Job-control PTY + polish | `app/tests/pty_job_control.py`, `app/tests/pty_job_control_polish.py` | **pass** (`pty_job_control: OK`, `PTY JOB CONTROL POLISH OK`) |
 
 Every extracted case set is also oracle-validated against `/usr/bin/zsh`
@@ -196,6 +200,24 @@ On a TTY the REPL uses `lineedit` raw-mode line editing:
   commands on an empty line), grouped ambiguous listings that leave the input
   line intact, and repeated-Tab menu cycling through ambiguous candidates.
   Completion tracks the logical `PWD` after `cd` and synced `PATH`/`HOME`.
+- Compsys-style completion builtins (`exec/src/compsys.blood`): `compinit`
+  (minimal, idempotent; accepts `-C`/`-i`/`-u`/`-d`, `-d` clears `compdef`
+  registrations), `compdef` (define/alias/list/delete; bare `compdef` lists
+  `command function` pairs, `compdef -d name...` deletes), `compadd` (options
+  `-a`, `-d`, `-k`, `-f`, `-Q`, `-q`, `-S`, `-P`, `-p`, `-W`, `-M`, `-X`, `-J`,
+  `-V`, `-o`, `-U`, `-O`, `-D`, `-A`, `-E`; adds candidates to the active Tab
+  completion, errors with status 1 outside a completion function), and `compset`
+  (zsh-style `-P`/`-p`/`-S`/`-s` test-and-strip on `PREFIX`/`SUFFIX` updating
+  `IPREFIX`/`ISUFFIX`, plus zsh-blood state setters `-A`/`-g`/`-d`/`-M`).
+  When a `compdef` function is registered for the command word (or the `_cmd`
+  convention function exists), Tab invokes it in the shell, sets `words`,
+  `CURRENT`, `PREFIX`, `SUFFIX`, `IPREFIX`, `ISUFFIX`, `curcontext` and
+  `compstate`, collects `compadd` results, and feeds them through the normal
+  listing/menu/quoting path. Builtin fallbacks `_files`, `_directories`,
+  `_commands`, `_path_files` and a practical `_arguments` subset resolve file,
+  directory, PATH and option-spec candidates without loading the GPL zsh
+  completion library. Default path/command completion remains in use when no
+  compsys layer is armed (`compinit` not run and no `compdef` entries).
 - Ctrl-C cancels the current line or continuation buffer and sets status 130;
   Ctrl-D exits with the last status.
 - One `core.Env` persists across commands (variables, status, cwd, functions).
@@ -266,9 +288,10 @@ python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --time
 python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5
 # Stage 7 candidate parity is not recorded yet; see docs/parity.md.
 
-# REPL / lineedit PTY smoke, completion, and job control PTY tests
+# REPL / lineedit PTY smoke, completion, compsys, and job control PTY tests
 python3 app/tests/pty_smoke.py out/zsh-blood
 python3 app/tests/pty_completion.py out/zsh-blood
+python3 app/tests/pty_compsys.py out/zsh-blood
 python3 app/tests/pty_job_control.py out/zsh-blood
 python3 app/tests/pty_job_control_polish.py out/zsh-blood
 
@@ -320,12 +343,15 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
   bindkey/keymap support, syntax highlighting, multiline editing, quote-aware
   word boundaries for editing keys, mouse support, full `fc`/history expansion,
   history timestamps, duplicate suppression, and full Unicode width/grapheme
-  handling. Completion is a practical subset: no
-  `compinit`/`compset`/`compadd`/`compdef` shell builtins, no `zstyle`
-  configuration or matcher specs from options, no `_arguments`/`_files`
-  function loading, no `~user`/`$VAR`/glob completion, no executable-bit check
-  for PATH commands, and menu cycling is a simple repeated-Tab cycle rather
-  than a full zle menu widget.
+  handling. Completion is a practical subset: minimal
+  `compinit`/`compdef`/`compadd`/`compset` builtins and builtin `_files`/
+  `_directories`/`_commands`/`_path_files`/`_arguments` helpers exist, but
+  there is no `zstyle` configuration, no fpath/autoload completion-function
+  loading of zsh's completion library, no full `_arguments` state machine, no
+  `~user`/`$VAR`/glob completion, no executable-bit check for PATH commands,
+  and menu cycling is a simple repeated-Tab cycle rather than a full zle menu
+  widget. `compadd` options `-W`, `-Q`, `-U`, `-o` are accepted as no-ops and
+  `-f` is the file-kind form, not zsh's `-f` description flag.
 - **Prompt support is broad but not complete.** Prompt expansion in
   `exec/src/prompt.blood` covers `print -P`, `PS4`, `${(%)...}`, prompt paths
   and named directories; not every zsh prompt escape, truncation or conditional
@@ -364,8 +390,8 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
 - `core/` - AST and shell state
 - `syntax/` - lexer and parser
 - `expand/` - word/arithmetic/glob/brace expansion
-- `exec/` - execution engine, builtins, traps, xtrace, and prompt expansion
-- `completion/` - zsh compsys-style completion core (matchers, quoting, engine, sources, menu/CompState, `_arguments` subset)
+- `exec/` - execution engine, builtins, traps, xtrace, prompt expansion, and compsys builtins (`compinit`/`compdef`/`compadd`/`compset`)
+- `completion/` - standalone zsh compsys-style completion core (matchers, quoting, engine, sources, shell-position helpers, menu/CompState, `_arguments` subset, shared command-position/word-splitting helpers)
 - `lineedit/` - interactive line editor, history, and completion-backed Tab completion
 - `app/` - CLI entry point, startup files, REPL, and history expansion
 - `tools/` - differential oracle, ztst extractor/reporter/matrix validators, fuzzer

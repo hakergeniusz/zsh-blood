@@ -212,10 +212,22 @@ typed tokens. Attached `--opt=value` forms are not interpreted.
   from `CompletionResult.groups` and leaves the line unchanged; subsequent Tabs
   drive `MenuState.next` to cycle candidates (with wrap-around). Any non-Tab
   key or line submission clears the menu.
-- Shell builtins do **not** yet wire `compadd`/`compdef`/`compset` or
-  `compinit`/`zstyle`; `CompState` is available for future builtin integration
-  and is unit-tested only. Completion is built into the REPL, not driven by
-  shell completion functions.
+- Shell builtins (`exec/src/compsys.blood`) now wire a compsys-style layer to
+  this engine: `compinit` (minimal, idempotent, `-d` clears definitions),
+  `compdef` (define/alias/list/delete), `compadd` (practical option subset
+  including `-a`, `-d`, `-k`, `-f`, `-q`, `-S`, `-P`, `-p`, `-M`, `-X`, `-J`,
+  `-V`, `-O`, `-D`, `-A`, `-E`, and no-op `-Q`/`-U`/`-o`/`-W`), `compset`
+  (`-P`/`-p`/`-S`/`-s` test-and-strip on `PREFIX`/`SUFFIX` updating
+  `IPREFIX`/`ISUFFIX`, plus zsh-blood state setters `-A`/`-g`/`-d`/`-M`), and
+  builtin helper fallbacks `_files`, `_directories`, `_commands`,
+  `_path_files`, `_arguments`. The REPL delegates Tab to a registered
+  `compdef` function (or `_cmd` convention function), sets compsys context
+  variables (`words`, `CURRENT`, `PREFIX`, `SUFFIX`, `IPREFIX`, `ISUFFIX`,
+  `curcontext`, `compstate`), collects `compadd` candidates and feeds them
+  through the normal listing/menu/quoting path. Default in-process sources are
+  still used when no `compinit`/`compdef` is active.
+- `completion/src/shellpos.blood` owns `command_position` and
+  `split_line_words`; both `lineedit` and the shell driver use the same rules.
 - Callers supply PATH (`ctx.env_path`), HOME (`ctx.env`), and the
   builtin/function/variable/alias name lists; the REPL syncs logical `PWD`,
   `PATH`, and `HOME` before each prompt. This package does not read shell
@@ -250,6 +262,12 @@ typed tokens. Attached `--opt=value` forms are not interpreted.
 - MenuState tracks selection/cycling; terminal drawing, key handling and line
   mutation stay with the caller (integrated in `lineedit` as a simple
   repeated-Tab cycle, not a full zle menu widget or arrow-key menu).
-- No zsh `compdef`/`compinit`/`compadd`/`compset`/`zstyle` builtin or completion
-  function-loading integration yet; no `~user`, `$VAR` or glob completion; PATH
-  commands are not checked for the executable bit.
+- No `zstyle` configuration, no fpath/autoload loading of zsh's completion
+  functions (`_git`, `_complete`, ...), and no full `_arguments` state machine;
+  the builtin helpers cover `_files`/`_directories`/`_commands`/`_path_files`
+  and a practical `_arguments` subset. `compadd` `-Q`/`-U`/`-o`/`-W` are accepted
+  as no-ops; `-f` marks candidates as file-kind. No `~user`, `$VAR` or glob
+  completion, and PATH commands are not checked for the executable bit.
+- `compinit` is a minimal builtin (does not write/read a compdump or load
+  fpath functions); `compadd` outside a completion function reports zsh's
+  "can only be called from completion function" error and status 1.

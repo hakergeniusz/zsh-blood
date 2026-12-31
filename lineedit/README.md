@@ -275,10 +275,14 @@ Not handled (documented limitations):
   still reads one byte at a time.
 - No multiline editing/continuation prompts: pasted or quoted-inserted newlines/control
   characters are stored literally in the line and hidden during single-line redraw.
-- Completion is a practical subset: no `compinit`/`compadd`/`compdef`/`compset`
-  builtins or `zstyle`, no completion-function loading, no `~user`/`$VAR`/glob
-  completion, no executable-bit check for PATH commands, no hidden-file cycling
-  beyond an explicit leading dot, single-column grouped listings, and
+- Completion is a practical subset: `compinit`/`compadd`/`compdef`/`compset`
+  exist as minimal/practical builtins in `exec` and the editor supports
+  scripted completion round-trips (`EditorConfig.completion_scripted`,
+  `arm_external`, `read_line_resuming`, `LineResult.Complete`) so the REPL can
+  run compdef functions through the shell; there is no `zstyle`, no fpath
+  completion-library loading, no `~user`/`$VAR`/glob completion, no
+  executable-bit check for PATH commands, no hidden-file cycling beyond an
+  explicit leading dot, single-column grouped listings, and
   repeated-Tab menu cycling (no arrow-key/Insert menu widget).
 - No quote-aware word boundaries for editing keys (completion insertion itself
   respects adjacent open quotes).
@@ -318,9 +322,10 @@ python3 tests/pty_smoke.py /tmp/ai-agent/lineedit/lineedit-demo
 ```
 
 Measured results in this worktree (2026-12-31): `blood check --all-errors` ok;
-`blood test src/lineedit_tests.blood --all-errors` 32/32 passed (includes three new
-completion adapter/driver tests for command position, quoting/escaping, tilde,
-hidden files, PATH commands and menu cycling); standalone demo build ok;
+`blood test src/lineedit_tests.blood --all-errors` 34/34 passed (includes completion
+adapter/driver tests for command position, quoting/escaping, tilde, hidden files,
+PATH commands and menu cycling, plus two scripted-completion round-trip tests);
+standalone demo build ok;
 `pty_smoke.py` prints `PTY SMOKE OK` (raw mode + bracketed paste entered, editing, Up
 history, Tab completion common/list/file/dir, bracketed paste literal insert, Alt word
 movement / kill word / Ctrl-Y yank, Ctrl-T transpose, Insert overwrite mode, Ctrl-R

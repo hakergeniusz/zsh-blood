@@ -1,0 +1,514 @@
+/// Unit tests for the compsys completion layer (exec/src/compsys.blood):
+/// compinit/compdef/compadd/compset builtins, the `_files`/`_directories`/
+/// `_commands`/`_arguments` helpers and the Tab driver `zshb_compsys_tab`.
+/// Test names carry a `cs_` prefix for selectability (`blood test exec -k cs_`).
+namespace exec
+
+// ---------------------------------------------------------------------------
+// compinit
+// ---------------------------------------------------------------------------
+
+test "cs_compinit_marks_and_is_idempotent" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        let r1 = zshb_builtin_compinit(mut env, [], mut out, mut err)
+        assert r1.status == 0
+        assert env.get_scalar("__ZSHB_COMPINIT") == .Some("1")
+        let r2 = zshb_builtin_compinit(mut env, [], mut out, mut err)
+        assert r2.status == 0
+        assert zshb_compsys_armed(env)
+        // Flags are accepted without changing the outcome.
+        let r3 = zshb_builtin_compinit(mut env, ["-C", "-i", "-u"], mut out, mut err)
+        assert r3.status == 0
+    }
+}
+
+test "cs_compinit_dash_d_clears_definitions" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        let rd = zshb_builtin_compdef(mut env, ["_t", "tool"], mut out, mut err)
+        assert rd.status == 0
+        assert zshb_compsys_armed(env)
+        let r = zshb_builtin_compinit(mut env, ["-d"], mut out, mut err)
+        assert r.status == 0
+        assert !env.vars.contains("__ZSHB_COMPDEF_tool")
+        assert zshb_compsys_armed(env) // still marked initialized
+    }
+}
+
+// ---------------------------------------------------------------------------
+// compdef
+// ---------------------------------------------------------------------------
+
+test "cs_compdef_define_list_delete" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_compdef(mut env, ["_t", "tool1", "tool2"], mut out, mut err)
+        assert r.status == 0
+        assert env.get_scalar("__ZSHB_COMPDEF_tool1") == .Some("_t")
+        assert env.get_scalar("__ZSHB_COMPDEF_tool2") == .Some("_t")
+
+        let lout = ""
+        let r2 = zshb_builtin_compdef(mut env, [], mut lout, mut err)
+        assert r2.status == 0
+        assert lout == "tool1 _t\ntool2 _t\n"
+
+        let dout = ""
+        let r3 = zshb_builtin_compdef(mut env, ["-d", "tool1"], mut dout, mut err)
+        assert r3.status == 0
+        assert !env.vars.contains("__ZSHB_COMPDEF_tool1")
+        assert env.vars.contains("__ZSHB_COMPDEF_tool2")
+    }
+}
+
+test "cs_compdef_requires_function_and_names" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        let r1 = zshb_builtin_compdef(mut env, ["_only"], mut out, mut err)
+        assert r1.status == 1
+        let r2 = zshb_builtin_compdef(mut env, ["-d", "missing"], mut out, mut err)
+        assert r2.status == 1
+    }
+}
+
+test "cs_compdef_falls_back_to_underscore_convention" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let src = syntax.parse_lines("_mycmd() { : }") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+        match zshb_compsys_function_for(env, "mycmd") {
+            .Some(fnname) => assert fnname == "_mycmd",
+            .None => assert false,
+        }
+        match zshb_compsys_function_for(env, "other") {
+            .Some(_) => assert false,
+            .None => {},
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// compadd
+// ---------------------------------------------------------------------------
+
+priv fn comp_active_env() -> core.Env {
+    let env = core.Env.new()
+    env_set_scalar(mut env, COMP_ACTIVE, "1", false)
+    env
+}
+
+test "cs_compadd_outside_completion_reports_zsh_error" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_compadd(mut env, ["foo"], mut out, mut err)
+        assert r.status == 1
+        assert err.contains("compadd: can only be called from completion function")
+    }
+}
+
+test "cs_compadd_describe_group_and_suffix_options" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = comp_active_env()
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_compadd(mut env, ["-X", "tools", "alpha", "alpine"], mut out, mut err)
+        assert r.status == 0
+        let cands = zshb_compsys_candidates(env)
+        assert cands.len() == 2u64
+        assert cands[0].name == "alpha" && cands[1].name == "alpine"
+        // -X only names the group header; per-candidate descriptions come from -d.
+        assert cands[0].group == "tools" && cands[0].description == ""
+
+        let env2 = comp_active_env()
+        let r2 = zshb_builtin_compadd(mut env2, ["-q", "-S", "=", "foo"], mut out, mut err)
+        assert r2.status == 0
+        let c2 = zshb_compsys_candidates(env2)
+        assert c2.len() == 1u64
+        assert completion.Candidate.insertion_text(c2[0].clone()) == "foo="
+        // unique (trailing space) comes from -q alone, not -S.
+        assert !c2[0].unique
+
+        let env3 = comp_active_env()
+        let r3 = zshb_builtin_compadd(mut env3, ["-P", "pre", "-f", "bar"], mut out, mut err)
+        assert r3.status == 0
+        let c3 = zshb_compsys_candidates(env3)
+        assert c3.len() == 1u64
+        assert c3[0].kind is completion.CandidateKind.File
+        assert c3[0].group == "files"
+        assert completion.Candidate.insertion_text(c3[0].clone()) == "prebar"
+    }
+}
+
+test "cs_compadd_kind_array_descriptions_and_dedup" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = comp_active_env()
+        env.set_array("vals", ["x", "y"])
+        env.set_array("descs", ["ex", "why"])
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_compadd(mut env, ["-a", "vals", "-d", "descs", "-k", "builtin"], mut out, mut err)
+        assert r.status == 0
+        let cands = zshb_compsys_candidates(env)
+        assert cands.len() == 2u64
+        assert cands[0].name == "x" && cands[0].description == "ex"
+        assert cands[1].name == "y" && cands[1].description == "why"
+        assert cands[0].kind is completion.CandidateKind.Builtin
+
+        // Re-adding an existing insertion text is rejected.
+        let r2 = zshb_builtin_compadd(mut env, ["x"], mut out, mut err)
+        assert r2.status == 0
+        assert zshb_compsys_candidates(env).len() == 2u64
+    }
+}
+
+test "cs_compadd_store_and_limit_forms" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let out = ""
+        let err = ""
+        // -A stores the words (sorted) instead of completing them.
+        let env = comp_active_env()
+        let r = zshb_builtin_compadd(mut env, ["-A", "dest", "b", "a"], mut out, mut err)
+        assert r.status == 0
+        assert env.get_array("dest") == .Some(["a", "b"])
+        assert zshb_compsys_candidates(env).len() == 0u64
+
+        // -O stores unsorted.
+        let env2 = comp_active_env()
+        let r2 = zshb_builtin_compadd(mut env2, ["-O", "raw", "b", "a"], mut out, mut err)
+        assert r2.status == 0
+        assert env2.get_array("raw") == .Some(["b", "a"])
+
+        // -E limits; -D collects the words not added.
+        let env3 = comp_active_env()
+        let r3 = zshb_builtin_compadd(mut env3, ["-E", "1", "-D", "rest", "p", "q", "r"], mut out, mut err)
+        assert r3.status == 0
+        assert zshb_compsys_candidates(env3).len() == 1u64
+        assert env3.get_array("rest") == .Some(["q", "r"])
+    }
+}
+
+// ---------------------------------------------------------------------------
+// compset
+// ---------------------------------------------------------------------------
+
+test "cs_compset_prefix_and_suffix_strip" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = comp_active_env()
+        env_set_scalar(mut env, "PREFIX", "fo", false)
+        env_set_scalar(mut env, "SUFFIX", "o", false)
+        env_set_scalar(mut env, "IPREFIX", "", false)
+        env_set_scalar(mut env, "ISUFFIX", "", false)
+        let out = ""
+        let err = ""
+
+        let r1 = zshb_builtin_compset(mut env, ["-P", "f"], mut out, mut err)
+        assert r1.status == 0
+        assert env.get_scalar("IPREFIX") == .Some("f")
+        assert env.get_scalar("PREFIX") == .Some("o")
+
+        let r2 = zshb_builtin_compset(mut env, ["-S", "o"], mut out, mut err)
+        assert r2.status == 0
+        assert env.get_scalar("SUFFIX") == .Some("")
+        assert env.get_scalar("ISUFFIX") == .Some("o")
+
+        // Non-matching strips return status 1 without changing state.
+        let r3 = zshb_builtin_compset(mut env, ["-P", "zz"], mut out, mut err)
+        assert r3.status == 1
+        let r4 = zshb_builtin_compset(mut env, ["-S", "zz"], mut out, mut err)
+        assert r4.status == 1
+    }
+}
+
+test "cs_compset_delete_forms_and_state_setters" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test } {
+        let env = comp_active_env()
+        env_set_scalar(mut env, "PREFIX", "ab", false)
+        env_set_scalar(mut env, "IPREFIX", "", false)
+        let out = ""
+        let err = ""
+        let r1 = zshb_builtin_compset(mut env, ["-p", "a"], mut out, mut err)
+        assert r1.status == 0
+        assert env.get_scalar("PREFIX") == .Some("b")
+        assert env.get_scalar("IPREFIX") == .Some("")
+
+        let r2 = zshb_builtin_compset(mut env, ["-g", "grp"], mut out, mut err)
+        assert r2.status == 0
+        assert env_get_scalar(env, COMP_GROUP) == "grp"
+        let r3 = zshb_builtin_compset(mut env, ["-d", "the group"], mut out, mut err)
+        assert r3.status == 0
+        assert env_get_scalar(env, COMP_GDESC) == "the group"
+        let r4 = zshb_builtin_compset(mut env, ["-M", "m:{a-z}={A-Z}"], mut out, mut err)
+        assert r4.status == 0
+        assert env_get_scalar(env, COMP_MATCHER) == "m:{a-z}={A-Z}"
+        let r5 = zshb_builtin_compset(mut env, ["-A", "ctxname"], mut out, mut err)
+        assert r5.status == 0
+        assert env_get_scalar(env, COMP_CONTEXT_NAME) == "ctxname"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Driver: registered completion functions
+// ---------------------------------------------------------------------------
+
+test "cs_driver_runs_compadd_function_and_restores_vars" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        env_set_scalar(mut env, "PREFIX", "keepme", false)
+        let src = syntax.parse_lines("compinit\n_mytool() { compadd -X tools alpha alpine beta }\ncompdef _mytool mytool") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+
+        let line = "mytool al"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/nowhere"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert reply.handled
+        assert reply.candidates.len() == 2u64
+        assert reply.candidates[0].name == "alpha"
+        assert reply.candidates[1].name == "alpine"
+
+        // Protocol variables are restored or removed after the call.
+        assert !env.vars.contains("__ZSHB_COMP_ACTIVE")
+        assert !env.vars.contains("__ZSHB_COMP_ADDED")
+        assert !env.vars.contains("CURRENT")
+        assert env.get_scalar("PREFIX") == .Some("keepme")
+    }
+}
+
+test "cs_driver_exposes_words_current_and_prefix" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let src = syntax.parse_lines(r#"_probe() { compadd "wo${CURRENT}" "wo${PREFIX}" }"#) catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+        let reg = syntax.parse_lines("compdef _probe cmd") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, reg)
+
+        let line = "cmd wo"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/nowhere"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert reply.handled
+        // words = [cmd, wo], CURRENT = 2 (1-based), PREFIX = wo. Both added
+        // words share the typed prefix so both survive driver filtering.
+        assert reply.candidates.len() == 2u64
+        assert reply.candidates[0].name == "wo2"
+        assert reply.candidates[1].name == "wowo"
+    }
+}
+
+test "cs_driver_files_and_directories_helpers" {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        std.sys.Fs.make_dir_all("/work/sub")?
+        std.sys.Fs.write("/work/data1", b"x")?
+        std.sys.Fs.write("/work/data2", b"y")?
+
+        let env = core.Env.new()
+        env_set_scalar(mut env, "PWD", "/work", false)
+        let src = syntax.parse_lines("_f() { _files 'a file' }\ncompdef _f f\n_d() { _directories 'a dir' }\ncompdef _d d") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+
+        let line = "f da"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/work"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert reply.handled
+        assert reply.candidates.len() == 2u64
+        assert reply.candidates[0].name == "data1"
+        assert reply.candidates[0].description == "a file"
+        assert reply.candidates[0].group == "files"
+
+        let line2 = "d s"
+        let reply2 = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line2.clone()
+            cursor: line2.len()
+            cwd: "/work"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert reply2.handled
+        assert reply2.candidates.len() == 1u64
+        assert reply2.candidates[0].name == "sub"
+        assert reply2.candidates[0].group == "directories"
+    }
+}
+
+test "cs_driver_commands_helper_lists_path_commands" {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        std.sys.Fs.make_dir_all("/bin1")?
+        std.sys.Fs.write("/bin1/toolx", b"#!/bin/sh")?
+        std.sys.Fs.make_dir_all("/bin2")?
+        std.sys.Fs.write("/bin2/tooly", b"#!/bin/sh")?
+
+        let env = core.Env.new()
+        let src = syntax.parse_lines("_c() { _commands 'a command' }\ncompdef _c zcmd") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+
+        let line = "zcmd too"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/nowhere"
+            path: "/bin1:/bin2"
+            home: ""
+            matcher: ""
+        })
+        assert reply.handled
+        assert reply.candidates.len() == 2u64
+        assert reply.candidates[0].name == "toolx"
+        assert reply.candidates[1].name == "tooly"
+    }
+}
+
+test "cs_driver_compset_prefix_restores_iprefix" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let src = syntax.parse_lines("_pre() { if compset -P 'pre:'; then compadd one two; else compadd badstrip; fi }\ncompdef _pre pcmd") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+
+        let line = "pcmd pre:"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/nowhere"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert reply.handled
+        assert reply.candidates.len() == 2u64
+        assert reply.candidates[0].name == "pre:one"
+        assert reply.candidates[1].name == "pre:two"
+        assert completion.Candidate.insertion_text(reply.candidates[0].clone()) == "pre:one"
+    }
+}
+
+test "cs_driver_arguments_specs_complete_options" {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let src = syntax.parse_lines("_a() { _arguments '-x[enable x]' '-y[enable y]' ':file:_files' }\ncompdef _a args") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+
+        let line = "args -"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/nowhere"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert reply.handled
+        assert reply.candidates.len() == 2u64
+        assert reply.candidates[0].name == "-x"
+        assert reply.candidates[0].description == "enable x"
+        assert reply.candidates[1].name == "-y"
+    }
+}
+
+test "cs_driver_falls_back_to_default_sources_without_compdef" {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        std.sys.Fs.make_dir_all("/work")?
+        std.sys.Fs.write("/work/file1", b"x")?
+        std.sys.Fs.make_dir_all("/bin9")?
+        std.sys.Fs.write("/bin9/zed", b"#!/bin/sh")?
+
+        let env = core.Env.new()
+        // Argument position: path candidates from cwd.
+        let line = "echo fi"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/work"
+            path: "/bin9"
+            home: ""
+            matcher: ""
+        })
+        assert !reply.handled
+        assert reply.candidates.len() == 1u64
+        assert reply.candidates[0].name == "file1"
+
+        // Command position: PATH commands.
+        let reply2 = zshb_compsys_tab(mut env, CompSysRequest {
+            line: "ze"
+            cursor: 2u64
+            cwd: "/work"
+            path: "/bin9"
+            home: ""
+            matcher: ""
+        })
+        assert !reply2.handled
+        assert reply2.candidates.len() == 1u64
+        assert reply2.candidates[0].name == "zed"
+    }
+}
+
+test "cs_driver_missing_registered_function_falls_back" {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        std.sys.Fs.make_dir_all("/work")?
+        std.sys.Fs.write("/work/file1", b"x")?
+
+        let env = core.Env.new()
+        // Registered function does not exist and no `_ghost` function either.
+        let src = syntax.parse_lines("compdef _ghost ghost") catch { _ => core.Script { commands: [] } }
+        let _ = run_script_state(mut env, src)
+        let line = "ghost fi"
+        let reply = zshb_compsys_tab(mut env, CompSysRequest {
+            line: line.clone()
+            cursor: line.len()
+            cwd: "/work"
+            path: ""
+            home: ""
+            matcher: ""
+        })
+        assert !reply.handled
+        assert reply.candidates.len() == 1u64
+        assert reply.candidates[0].name == "file1"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Word splitting helper
+// ---------------------------------------------------------------------------
+
+test "cs_split_line_words_quotes_and_current_index" {
+    let (w1, c1) = completion.split_line_words("echo foo bar", 13u64)
+    assert w1.len() == 3u64 && w1[0] == "echo" && w1[1] == "foo" && w1[2] == "bar"
+    assert c1 == 2u64
+
+    let (w2, c2) = completion.split_line_words("echo ", 5u64)
+    assert w2.len() == 1u64 && w2[0] == "echo"
+    assert c2 == 1u64 // cursor starts a new word
+
+    let (w3, c3) = completion.split_line_words("echo 'a b' x", 12u64)
+    assert w3.len() == 3u64 && w3[1] == "'a b'" && w3[2] == "x"
+    assert c3 == 2u64
+
+    let (w4, c4) = completion.split_line_words("cat a\\ b c", 8u64)
+    assert w4.len() == 2u64 && w4[1] == "a\\ b"
+    assert c4 == 1u64
+}

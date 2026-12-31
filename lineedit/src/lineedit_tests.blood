@@ -655,6 +655,62 @@ test "read_line uses completion engine for quoting, tilde, commands and menu cyc
     }
 }
 
+test "read_line scripted completion round-trips through arm_external" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        let ed = LineEditor.with_config(EditorConfig { completion_scripted: true })
+
+        // Tab returns Complete with the buffer text/cursor instead of completing.
+        std.sys.Stdio.Capture.feed(b"mytool al\t")
+        let step = ed.read_line("> ")?
+        match step {
+            .Complete { text, cursor } => {
+                assert text == "mytool al"
+                assert cursor == 9u64
+            },
+            _ => assert false,
+        }
+
+        // Caller arms candidates; resuming applies the sole match and the
+        // following Enter submits the completed line.
+        let candidates: Vec<completion.Candidate> = [
+            completion.Candidate.new("alpha")
+            completion.Candidate.new("beta")
+        ]
+        ed.arm_external(candidates)
+        std.sys.Stdio.Capture.feed(b"\r")
+        assert ed.read_line_resuming("> ", "mytool al".clone(), 9u64)? == LineResult.Line("mytool alpha")
+    }
+}
+
+test "read_line scripted completion lists groups and cycles menu" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        let ed = LineEditor.with_config(EditorConfig { completion_scripted: true, bell: false })
+
+        std.sys.Stdio.Capture.feed(b"mytool \t")
+        let step = ed.read_line("> ")?
+        match step {
+            .Complete { .. } => {},
+            _ => assert false,
+        }
+        let candidates: Vec<completion.Candidate> = [
+            completion.Candidate { name: "alpha", group: "tools", description: "first" }
+            completion.Candidate { name: "alpine", group: "tools", description: "mountain" }
+        ]
+        ed.arm_external(candidates)
+        // Resuming applies the LCP "al" immediately (menu inactive); the next
+        // Tab shows the group listing once, the following Tab starts the menu.
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"\t\t\r")
+        assert ed.read_line_resuming("> ", "mytool ".clone(), 7u64)? == LineResult.Line("mytool alpha")
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("tools:") && err.contains("alpha  alpine")
+    }
+}
+
 test "read_line falls back to cooked input when stdin is not a TTY" {
     provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
         MockTtyControl.reset()

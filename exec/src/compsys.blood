@@ -1,0 +1,1042 @@
+/// compsys-style completion builtins (`compinit`, `compdef`, `compadd`,
+/// `compset`) and the shell-side helper builtins (`_files`, `_directories`,
+/// `_commands`, `_path_files`, `_arguments`), plus the driver that runs a
+/// registered completion function from a Tab press.
+///
+/// Protocol: when the driver invokes a completion function it sets the standard
+/// compsys parameters (`words`, `CURRENT`, `PREFIX`, `SUFFIX`, `IPREFIX`,
+/// `ISUFFIX`, `curcontext`, `compstate`) and marks the active window with
+/// `__ZSHB_COMP_ACTIVE`. `compadd` accumulates serialized candidates in
+/// `__ZSHB_COMP_ADDED`; after the function returns the driver deserializes them
+/// for the line editor. All protocol variables are removed (or restored) after
+/// the driver finishes so user variables with the same names are not clobbered.
+namespace exec
+
+priv const COMP_ACTIVE: str = "__ZSHB_COMP_ACTIVE"
+priv const COMP_ADDED: str = "__ZSHB_COMP_ADDED"
+priv const COMP_GROUP: str = "__ZSHB_ADD_GROUP"
+priv const COMP_GDESC: str = "__ZSHB_ADD_GDESC"
+priv const COMP_STATE_PREFIX: str = "__ZSHB_ADD_PREFIX"
+priv const COMP_MATCHER: str = "__ZSHB_ADD_MATCHER"
+priv const COMP_CONTEXT_NAME: str = "__ZSHB_ADD_CONTEXT"
+priv const COMP_INIT_VAR: str = "__ZSHB_COMPINIT"
+priv const COMPDEF_PREFIX: str = "__ZSHB_COMPDEF_"
+
+/// Field separator for serialized candidate records (unit separator; shell
+/// words can contain spaces and tabs but never an isolated unit separator in
+/// practice).
+priv fn comp_field_sep() -> str {
+    std.text.from_scalar(31u32)
+}
+
+/// Request for one Tab-driven completion evaluation.
+pub struct CompSysRequest {
+    /// Full current line text.
+    pub line: str
+    /// Byte cursor position inside `line`.
+    pub cursor: u64
+    /// Working directory for path completion.
+    pub cwd: str
+    /// `$PATH` for command-position completion.
+    pub path: str
+    /// `$HOME` for tilde expansion.
+    pub home: str
+    /// Matcher spec from the editor config ("" = plain prefix matching).
+    pub matcher: str
+}
+
+/// Result of one Tab-driven completion evaluation.
+pub struct CompSysReply {
+    /// Candidates to complete against (may be empty).
+    pub candidates: Vec<completion.Candidate>
+    /// True when a registered completion function produced the candidates;
+    /// false when the default path/command sources were used.
+    pub handled: bool
+}
+
+// ---------------------------------------------------------------------------
+// Serialization helpers
+// ---------------------------------------------------------------------------
+
+priv fn kind_to_name(k: completion.CandidateKind) -> str {
+    match k {
+        .File => "file",
+        .Dir => "dir",
+        .Alias => "alias",
+        .Function => "function",
+        .Builtin => "builtin",
+        .Option => "option",
+        .Command => "command",
+        .Variable => "variable",
+        .Other => "other",
+    }
+}
+
+priv fn kind_from_name(s: str) -> completion.CandidateKind {
+    if s == "file" { return completion.CandidateKind.File }
+    if s == "dir" { return completion.CandidateKind.Dir }
+    if s == "alias" { return completion.CandidateKind.Alias }
+    if s == "function" { return completion.CandidateKind.Function }
+    if s == "builtin" { return completion.CandidateKind.Builtin }
+    if s == "option" { return completion.CandidateKind.Option }
+    if s == "command" { return completion.CandidateKind.Command }
+    if s == "variable" { return completion.CandidateKind.Variable }
+    completion.CandidateKind.Other
+}
+
+/// Serialized form: name, description, group, kind, suffix, display,
+/// insertion, unique ("1"/"0") - joined with the field separator.
+priv fn serialize_candidate(c: completion.Candidate) -> str {
+    let sep: str = comp_field_sep()
+    let out = std.text.with_capacity(64u64)
+    out.push(c.name.clone())
+    out.push(sep.clone())
+    out.push(c.description.clone())
+    out.push(sep.clone())
+    out.push(c.group.clone())
+    out.push(sep.clone())
+    out.push(kind_to_name(c.kind))
+    out.push(sep.clone())
+    out.push(c.suffix.clone())
+    out.push(sep.clone())
+    out.push(c.display.clone())
+    out.push(sep.clone())
+    out.push(c.insertion.clone())
+    out.push(sep)
+    out.push(if c.unique { "1" } else { "0" })
+    out
+}
+
+/// Splits a serialized record into exactly eight fields.
+priv fn split_record(s: str) -> Option<Vec<str>> {
+    let sep: str = comp_field_sep()
+    let fields: Vec<str> = []
+    let cur = std.text.with_capacity(16u64)
+    let i: u64 = 0u64
+    let sep_len: u64 = sep.len()
+    while i < s.len() {
+        if s.len() - i >= sep_len && s[i..i + sep_len] == sep {
+            fields.push(cur)
+            cur = std.text.with_capacity(16u64)
+            i = i + sep_len
+            continue
+        }
+        let d = std.text.decode_char(s, i)
+        cur.push(s[i..i + d.len])
+        i = i + d.len
+    }
+    fields.push(cur)
+    if fields.len() != 8u64 { return .None }
+    .Some(fields)
+}
+
+priv fn deserialize_candidate(s: str) -> Option<completion.Candidate> {
+    match split_record(s) {
+        .Some(fields) => {
+            let unique: bool = fields[7] == "1"
+            .Some(completion.Candidate {
+                name: fields[0].clone()
+                description: fields[1].clone()
+                group: fields[2].clone()
+                kind: kind_from_name(fields[3].clone())
+                suffix: fields[4].clone()
+                display: fields[5].clone()
+                insertion: fields[6].clone()
+                unique
+            })
+        },
+        .None => .None,
+    }
+}
+
+/// All candidates accumulated by `compadd` during the last completion call.
+pub fn zshb_compsys_candidates(env: core.Env) -> Vec<completion.Candidate> {
+    let out: Vec<completion.Candidate> = Vec.new<completion.Candidate>()
+    match env.get_array(COMP_ADDED) {
+        .Some(records) => {
+            for r in records {
+                match deserialize_candidate(r) {
+                    .Some(c) => out.push(c),
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Registry / arm helpers
+// ---------------------------------------------------------------------------
+
+/// True when the compsys layer is armed: `compinit` ran or any `compdef`
+/// registration exists. The REPL uses this to decide whether Tab is delegated
+/// to the compsys driver.
+pub fn zshb_compsys_armed(env: core.Env) -> bool {
+    if env.vars.contains(COMP_INIT_VAR) {
+        return true
+    }
+    for k in env.vars.keys_view() {
+        if k.starts_with(COMPDEF_PREFIX) {
+            return true
+        }
+    }
+    false
+}
+
+/// The completion function registered for `cmd` (`compdef`), or the compsys
+/// convention name `_<cmd>` when that shell function exists.
+pub fn zshb_compsys_function_for(env: core.Env, cmd: str) -> Option<str> {
+    let key = std.text.with_capacity(COMPDEF_PREFIX.len() + cmd.len())
+    key.push(COMPDEF_PREFIX)
+    key.push(cmd.clone())
+    match env.get_scalar(key) {
+        .Some(fnname) => {
+            if fnname.len() > 0 && env.functions.contains(fnname.clone()) {
+                return .Some(fnname)
+            }
+            // Registration points at a missing function: fall through to the
+            // `_<cmd>` convention instead of returning a broken entry.
+        },
+        .None => {},
+    }
+    let conv = std.text.with_capacity(cmd.len() + 1u64)
+    conv.push("_")
+    conv.push(cmd.clone())
+    if env.functions.contains(conv) {
+        return .Some(conv)
+    }
+    .None
+}
+
+/// Removes every `__ZSHB_COMPDEF_*` registration (`compdef -d` with no names).
+priv fn compdef_clear_all(mut env: core.Env) {
+    let mut_names: Vec<str> = Vec.new<str>()
+    for k in env.vars.keys_view() {
+        if k.starts_with(COMPDEF_PREFIX) {
+            mut_names.push(k.clone())
+        }
+    }
+    for k in mut_names {
+        let _ = env.vars.remove(k)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// compinit
+// ---------------------------------------------------------------------------
+
+/// `compinit [-C|-i|-u|-d]`: minimal initialization. Marks the compsys layer
+/// initialized and is idempotent (a second call returns 0 without re-running).
+/// Flags are accepted for compatibility; `-d` clears the current `compdef`
+/// registrations so a later `compinit` (or a fresh `.zshrc` source) can rebuild
+/// them.
+pub fn zshb_builtin_compinit(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult {
+    for a in args {
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 100 {
+                    compdef_clear_all(mut env)
+                }
+                j += 1
+            }
+        }
+    }
+    let _ = out
+    let _ = err
+    env_set_scalar(mut env, COMP_INIT_VAR, "1", false)
+    er(0)
+}
+
+// ---------------------------------------------------------------------------
+// compdef
+// ---------------------------------------------------------------------------
+
+/// `compdef [-a] FUNCTION NAME...`, `compdef -d NAME...`, `compdef` (list).
+/// Extends zsh: bare `compdef` lists `NAME FUNCTION` pairs sorted by name.
+pub fn zshb_builtin_compdef(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Fs } {
+    let delete: bool = false
+    let positional: Vec<str> = Vec.new<str>()
+    let bad: bool = false
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            let j = i + 1
+            while j < args.len() { positional.push(args[j].clone()); j += 1 }
+            break
+        }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 100 {
+                    delete = true
+                } else if ch == 97 || ch == 112 || ch == 80 || ch == 107 {
+                    // Accepted for compatibility: autoload/pattern/key forms
+                    // behave like a plain definition here.
+                } else {
+                    err.push(zshb_builtin_err_prefix(env, "compdef".clone(), args.clone(), 1))
+                    err.push("compdef: bad option: -")
+                    err.push(std.text.from_scalar(ch.to_u32()))
+                    err.push("\n")
+                    bad = true
+                    break
+                }
+                j += 1
+            }
+            if bad { break }
+            i += 1
+            continue
+        }
+        positional.push(a)
+        i += 1
+    }
+    if bad {
+        return er(1)
+    }
+    if positional.len() == 0u64 {
+        if delete {
+            compdef_clear_all(mut env)
+            return er(0)
+        }
+        // List registrations sorted by command name.
+        let mut_names: Vec<str> = Vec.new<str>()
+        for k in env.vars.keys_view() {
+            if k.starts_with(COMPDEF_PREFIX) {
+                mut_names.push(k[COMPDEF_PREFIX.len()..k.len()].clone())
+            }
+        }
+        mut_names.sort()
+        for nm in mut_names {
+            let key = std.text.with_capacity(COMPDEF_PREFIX.len() + nm.len())
+            key.push(COMPDEF_PREFIX)
+            key.push(nm.clone())
+            let fnname = env.get_scalar(key) ?? ""
+            out.push(nm)
+            out.push(" ")
+            out.push(fnname)
+            out.push("\n")
+        }
+        return er(0)
+    }
+    if delete {
+        let bad2 = false
+        for nm in positional {
+            let key = std.text.with_capacity(COMPDEF_PREFIX.len() + nm.len())
+            key.push(COMPDEF_PREFIX)
+            key.push(nm.clone())
+            if env.vars.contains(key.clone()) {
+                let _ = env.vars.remove(key)
+            } else {
+                if err.len() > 0 { err.push("\n") }
+                err.push(zshb_builtin_err_prefix(env, "compdef".clone(), args.clone(), 1))
+                err.push("compdef: no completion definition for: ")
+                err.push(nm)
+                bad2 = true
+            }
+        }
+        if bad2 {
+            return er(1)
+        }
+        return er(0)
+    }
+    if positional.len() < 2u64 {
+        err.push(zshb_builtin_err_prefix(env, "compdef".clone(), args.clone(), 1))
+        err.push("compdef: arguments required\n")
+        return er(1)
+    }
+    let fnname = positional[0].clone()
+    let ni: u64 = 1u64
+    while ni < positional.len() {
+        let key = std.text.with_capacity(COMPDEF_PREFIX.len() + positional[ni].len())
+        key.push(COMPDEF_PREFIX)
+        key.push(positional[ni].clone())
+        env_set_scalar(mut env, key, fnname.clone(), false)
+        ni += 1
+    }
+    er(0)
+}
+
+// ---------------------------------------------------------------------------
+// compset
+// ---------------------------------------------------------------------------
+
+/// Reads one of the standard compsys context scalars as "" when unset.
+priv fn comp_ctx_scalar(env: core.Env, name: str) -> str needs { std.sys.Env, std.sys.Process } {
+    env_get_scalar(env, name)
+}
+
+priv fn comp_ctx_set(mut env: core.Env, name: str, value: str) {
+    env_set_scalar(mut env, name, value, false)
+}
+
+/// `compset` in two roles:
+///
+/// * zsh-compatible test-and-strip on the context words: `-P`/`-p` prefixes and
+///   `-S`/`-s` suffixes of the current word (`-P`/`-S` move the stripped text
+///   into `IPREFIX`/`ISUFFIX`, `-p`/`-s` delete it). Status 0 when the strip
+///   applied, 1 otherwise.
+/// * state setters feeding `compadd`: `-A NAME` (context name), `-g GROUP`
+///   (candidate group), `-d DESC` (group description), `-M SPEC` (matcher).
+///   The setters are a zsh-blood extension documented in completion/README.md.
+pub fn zshb_builtin_compset(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Process } {
+    let _ = out
+    let _ = err
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-A" && i + 1u64 < args.len() {
+            comp_ctx_set(mut env, COMP_CONTEXT_NAME, args[i + 1].clone())
+            i += 2
+            continue
+        }
+        if a == "-g" && i + 1u64 < args.len() {
+            let group = args[i + 1].clone()
+            env_set_scalar(mut env, COMP_GROUP, group, false)
+            env_set_scalar(mut env, COMP_GDESC, "", false)
+            i += 2
+            continue
+        }
+        if a == "-d" && i + 1u64 < args.len() {
+            env_set_scalar(mut env, COMP_GDESC, args[i + 1].clone(), false)
+            i += 2
+            continue
+        }
+        if a == "-M" && i + 1u64 < args.len() {
+            env_set_scalar(mut env, COMP_MATCHER, args[i + 1].clone(), false)
+            i += 2
+            continue
+        }
+        if (a == "-P" || a == "-p" || a == "-S" || a == "-s") && i + 1u64 < args.len() {
+            let pat = args[i + 1].clone()
+            let is_prefix = a == "-P" || a == "-p"
+            let is_delete = a == "-p" || a == "-s"
+            if is_prefix {
+                let cur_iprefix = comp_ctx_scalar(env, "IPREFIX")
+                let cur_prefix = comp_ctx_scalar(env, "PREFIX")
+                let combined = std.text.with_capacity(cur_iprefix.len() + cur_prefix.len())
+                combined.push(cur_iprefix.clone())
+                combined.push(cur_prefix.clone())
+                if combined.starts_with(pat.clone()) {
+                    let rest: str = combined[pat.len()..combined.len()].clone()
+                    let new_iprefix: str = if is_delete { cur_iprefix } else { pat }
+                    comp_ctx_set(mut env, "IPREFIX", new_iprefix)
+                    comp_ctx_set(mut env, "PREFIX", rest)
+                    i += 2
+                    continue
+                }
+                return er(1)
+            }
+            let cur_isuffix = comp_ctx_scalar(env, "ISUFFIX")
+            let cur_suffix = comp_ctx_scalar(env, "SUFFIX")
+            let combined = std.text.with_capacity(cur_suffix.len() + cur_isuffix.len())
+            combined.push(cur_suffix.clone())
+            combined.push(cur_isuffix.clone())
+            if combined.ends_with(pat.clone()) {
+                let cut: u64 = combined.len() - pat.len()
+                let rest: str = combined[0u64..cut].clone()
+                let new_isuffix: str = if is_delete { cur_isuffix } else { pat }
+                comp_ctx_set(mut env, "ISUFFIX", new_isuffix)
+                comp_ctx_set(mut env, "SUFFIX", rest)
+                i += 2
+                continue
+            }
+            return er(1)
+        }
+        // Unknown argument: zsh's remaining forms (-n, -N, -q, numbers) are not
+        // implemented; treat them as a failed test.
+        return er(1)
+    }
+    er(0)
+}
+
+// ---------------------------------------------------------------------------
+// compadd
+// ---------------------------------------------------------------------------
+
+/// Inserts one serialized candidate record, deduplicating by insertion text
+/// like `completion.CompState.add`.
+priv fn compadd_record(mut env: core.Env, move record: str) -> bool {
+    let inserted: str = match deserialize_candidate(record) {
+        .Some(c) => completion.Candidate.insertion_text(c),
+        .None => record.clone(),
+    }
+    match env.get_array(COMP_ADDED) {
+        .Some(records) => {
+            let i: u64 = 0u64
+            while i < records.len() {
+                match deserialize_candidate(records[i].clone()) {
+                    .Some(existing) => {
+                        if completion.Candidate.insertion_text(existing) == inserted {
+                            return false
+                        }
+                    },
+                    .None => {},
+                }
+                i += 1
+            }
+            let mut_records = records
+            mut_records.push(record.clone())
+            env.set_array(COMP_ADDED, mut_records)
+        },
+        .None => {
+            let one: Vec<str> = [record]
+            env.set_array(COMP_ADDED, one)
+        },
+    }
+    true
+}
+
+/// `compadd [OPTIONS] WORD...` inside a completion function; outside one it
+/// reports zsh's diagnostic and status 1.
+///
+/// Practical option subset:
+/// `-a NAME` (words from array), `-d NAME|DESC` (per-word description from an
+/// array or one description for all words), `-k KIND` (candidate kind), `-f`
+/// (file kind), `-Q`/`-U`/`-o`/`-W DIR` (accepted, no-op here), `-q`
+/// (trailing-space suffix), `-S SFX`, `-P PFX`, `-p HPFX` (hidden insertion
+/// prefix), `-M SPEC` (matcher), `-X GDESC` (group description header),
+/// `-J GROUP`/`-V GROUP` (group name), `-A NAME`/`-O NAME` (store the words in
+/// NAME instead of the completion list; `-A` sorts), `-D NAME` (words not added),
+/// `-E NUM` (add at most NUM words).
+pub fn zshb_builtin_compadd(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = out
+    if !env.vars.contains(COMP_ACTIVE) {
+        err.push(zshb_builtin_err_prefix(env, "compadd".clone(), args.clone(), 1))
+        err.push("compadd: can only be called from completion function\n")
+        return er(1)
+    }
+    let words_from: Option<str> = .None
+    let desc_from: Option<str> = .None
+    let desc_literal: str = ""
+    let kind: completion.CandidateKind = completion.CandidateKind.Other
+    let kind_group: str = ""
+    let suffix: str = ""
+    let ins_prefix: str = ""
+    let hidden_prefix: str = ""
+    let space_suffix: bool = false
+    let store_sorted: Option<str> = .None
+    let store_plain: Option<str> = .None
+    let store_left: Option<str> = .None
+    let limit: Option<u64> = .None
+    let words_arg: Vec<str> = Vec.new<str>()
+    let no_more_opts: bool = false
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if !no_more_opts && a == "--" {
+            no_more_opts = true
+            i += 1
+            continue
+        }
+        if !no_more_opts && a.len() >= 2 && a.byte(0) == 45 {
+            let o = a[1..a.len()].clone()
+            let takes_value: bool = o == "a" || o == "d" || o == "k" || o == "S"
+                || o == "P" || o == "p" || o == "W" || o == "M" || o == "X"
+                || o == "J" || o == "V" || o == "A" || o == "O" || o == "D" || o == "E"
+            let value: str = if takes_value && i + 1u64 < args.len() {
+                let v = args[i + 1].clone()
+                i += 1
+                v
+            } else {
+                "".clone()
+            }
+            if o == "a" {
+                words_from = .Some(value)
+            } else if o == "d" {
+                if env.get_array(value.clone()) is .Some(_) {
+                    desc_from = .Some(value)
+                } else {
+                    desc_literal = value
+                }
+            } else if o == "k" {
+                kind = kind_from_name(value.clone())
+                kind_group = completion.default_group_for(kind)
+            } else if o == "S" {
+                suffix = value
+            } else if o == "P" {
+                ins_prefix = value
+            } else if o == "p" {
+                hidden_prefix = value
+            } else if o == "f" {
+                kind = completion.CandidateKind.File
+                kind_group = "files"
+            } else if o == "q" {
+                space_suffix = true
+            } else if o == "M" {
+                env_set_scalar(mut env, COMP_MATCHER, value, false)
+            } else if o == "X" {
+                env_set_scalar(mut env, COMP_GDESC, value.clone(), false)
+                // The description doubles as the group name so the interactive
+                // listing prints it as the group header.
+                env_set_scalar(mut env, COMP_GROUP, value, false)
+            } else if o == "J" || o == "V" {
+                env_set_scalar(mut env, COMP_GROUP, value, false)
+            } else if o == "A" {
+                store_sorted = .Some(value)
+            } else if o == "O" {
+                store_plain = .Some(value)
+            } else if o == "D" {
+                store_left = .Some(value)
+            } else if o == "E" {
+                limit = .Some(std.num.parse_u64(value) catch { _ => 0 })
+            }
+            // -Q, -U, -o, -W and unknown flags are accepted as no-ops.
+            i += 1
+            continue
+        }
+        words_arg.push(a)
+        i += 1
+    }
+    match words_from {
+        .Some(name) => match env.get_array(name) {
+            .Some(vals) => {
+                for v in vals { words_arg.push(v.clone()) }
+            },
+            .None => {},
+        },
+        .None => {},
+    }
+    // -A/-O: store the words in the named array instead of completing them.
+    match store_sorted {
+        .Some(name) => {
+            let sorted = words_arg.clone()
+            sorted.sort()
+            env.set_array(name, sorted)
+            return er(0)
+        },
+        .None => {},
+    }
+    match store_plain {
+        .Some(name) => {
+            env.set_array(name, words_arg.clone())
+            return er(0)
+        },
+        .None => {},
+    }
+    let group: str = env_get_scalar(env, COMP_GROUP)
+    let sfx: str = if suffix.len() > 0 { suffix } else if space_suffix { " " } else { "" }
+    // `compset -P`/`-S` stripped text lives in IPREFIX/ISUFFIX; compadd words
+    // are matched against the remaining PREFIX, so the hidden parts are
+    // restored on both the match name and the insertion text.
+    let ctx_iprefix: str = comp_ctx_scalar(env, "IPREFIX")
+    let ctx_isuffix: str = comp_ctx_scalar(env, "ISUFFIX")
+    let full_sfx = std.text.with_capacity(sfx.len() + ctx_isuffix.len())
+    full_sfx.push(sfx.clone())
+    full_sfx.push(ctx_isuffix.clone())
+    let added_count: u64 = 0u64
+    let leftover: Vec<str> = Vec.new<str>()
+    let wi: u64 = 0u64
+    while wi < words_arg.len() {
+        let w = words_arg[wi].clone()
+        match limit {
+            .Some(lim) => {
+                if added_count >= lim {
+                    leftover.push(w)
+                    wi += 1
+                    continue
+                }
+            },
+            .None => {},
+        }
+        let description: str = match desc_from {
+            .Some(name) => {
+                match env.get_array(name) {
+                    .Some(vals) => if wi < vals.len() { vals[wi].clone() } else { "" },
+                    .None => "",
+                }
+            },
+            .None => desc_literal.clone(),
+        }
+        let use_group: str = if kind_group.len() > 0 { kind_group } else { group.clone() }
+        let match_name = std.text.with_capacity(ctx_iprefix.len() + w.len())
+        match_name.push(ctx_iprefix.clone())
+        match_name.push(w.clone())
+        let insertion = std.text.with_capacity(hidden_prefix.len() + ins_prefix.len() + match_name.len())
+        insertion.push(hidden_prefix.clone())
+        insertion.push(ins_prefix.clone())
+        insertion.push(match_name.clone())
+        let c = completion.Candidate {
+            name: match_name.clone()
+            description
+            group: use_group
+            priority: 0i64
+            kind
+            suffix: full_sfx.clone()
+            display: ""
+            insertion
+            unique: sfx == " "
+        }
+        let record: str = serialize_candidate(c)
+        if compadd_record(mut env, move record) {
+            added_count += 1
+        } else {
+            leftover.push(w.clone())
+        }
+        wi += 1
+    }
+    match store_left {
+        .Some(name) => {
+            env.set_array(name, leftover)
+        },
+        .None => {},
+    }
+    er(0)
+}
+
+// ---------------------------------------------------------------------------
+// Shell-side helper builtins (_files, _directories, _commands, _arguments)
+// ---------------------------------------------------------------------------
+
+/// Shared tail for the `_x` helpers: adds already-computed candidates with a
+/// description and optional group override.
+priv fn helper_add_candidates(mut env: core.Env, cands: Vec<completion.Candidate>, desc: str, group: str) {
+    for c in cands {
+        let mut_c = c.clone()
+        if group.len() > 0 {
+            mut_c.group = group.clone()
+        }
+        if desc.len() > 0 {
+            mut_c.description = desc.clone()
+        }
+        let record: str = serialize_candidate(mut_c)
+        let _ = compadd_record(mut env, record)
+    }
+}
+
+/// Whether the helper builtins may add candidates right now.
+priv fn comp_helpers_active(env: core.Env) -> bool {
+    env.vars.contains(COMP_ACTIVE)
+}
+
+/// `_files [-G GLOB] [DESC]`: path candidates for the current `PREFIX`.
+pub fn zshb_builtin_files(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = out
+    let _ = err
+    if !comp_helpers_active(env) {
+        return er(1)
+    }
+    let desc: str = ""
+    let include_hidden: bool = false
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-g" || a == "-G" {
+            // Practical subset: the glob pattern is accepted but only `-G`'s
+            // "all files" form is supported, so the value is skipped.
+            i += 2
+            continue
+        }
+        if a == "-/" {
+            include_hidden = true
+            i += 1
+            continue
+        }
+        if a.len() > 0 && a.byte(0) == 45 {
+            i += 1
+            continue
+        }
+        desc = a
+        i += 1
+    }
+    let prefix = comp_ctx_scalar(env, "PREFIX")
+    let cwd = comp_ctx_scalar(env, "PWD")
+    let home = comp_ctx_scalar(env, "HOME")
+    let env_list: Vec<completion.EnvVar> = [completion.EnvVar { name: "HOME", value: home.clone() }]
+    let cands = completion.path_candidates(
+        prefix.clone(),
+        cwd.clone(),
+        completion.PathOptions { append_space: true, include_hidden, home: home.clone() },
+        env_list,
+    )
+    helper_add_candidates(mut env, cands, desc, "")
+    er(0)
+}
+
+/// `_directories [DESC]`: directory-only path candidates.
+pub fn zshb_builtin_directories(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = out
+    let _ = err
+    if !comp_helpers_active(env) {
+        return er(1)
+    }
+    let desc: str = ""
+    for a in args {
+        if a.len() > 0 && a.byte(0) != 45 {
+            desc = a.clone()
+        }
+    }
+    let prefix = comp_ctx_scalar(env, "PREFIX")
+    let cwd = comp_ctx_scalar(env, "PWD")
+    let home = comp_ctx_scalar(env, "HOME")
+    let env_list: Vec<completion.EnvVar> = [completion.EnvVar { name: "HOME", value: home.clone() }]
+    let cands = completion.path_candidates(
+        prefix.clone(),
+        cwd.clone(),
+        completion.PathOptions { append_space: true, include_hidden: false, home: home.clone() },
+        env_list,
+    )
+    let dirs: Vec<completion.Candidate> = Vec.new<completion.Candidate>()
+    for c in cands {
+        if c.kind is completion.CandidateKind.Dir {
+            dirs.push(c.clone())
+        }
+    }
+    helper_add_candidates(mut env, dirs, desc, "directories")
+    er(0)
+}
+
+/// `_commands [DESC]`: command names from `$PATH` for the current `PREFIX`.
+pub fn zshb_builtin_commands(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = out
+    let _ = err
+    if !comp_helpers_active(env) {
+        return er(1)
+    }
+    let desc: str = ""
+    for a in args {
+        if a.len() > 0 && a.byte(0) != 45 {
+            desc = a.clone()
+        }
+    }
+    let prefix = comp_ctx_scalar(env, "PREFIX")
+    let path_var = comp_ctx_scalar(env, "PATH")
+    let cands = completion.command_candidates(
+        prefix.clone(),
+        path_var.clone(),
+        completion.CommandOptions { append_space: true, group: "commands", description: desc.clone() },
+    )
+    helper_add_candidates(mut env, cands, desc, "commands")
+    er(0)
+}
+
+/// `_path_files`: alias for `_files` in this practical subset.
+pub fn zshb_builtin_path_files(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    zshb_builtin_files(mut env, args, mut out, mut err)
+}
+
+/// `_arguments SPEC...`: simple `_arguments` support. Parses each spec with the
+/// completion package parser and completes the current word: option names for
+/// dash prefixes, literal `(a b c)` alternatives and `->state` positions per
+/// the parser. `_files`/`_commands` actions inside specs are resolved as file
+/// and command candidates respectively.
+pub fn zshb_builtin_arguments(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = out
+    let _ = err
+    if !comp_helpers_active(env) {
+        return er(1)
+    }
+    let specs: Vec<completion.OptionSpec> = Vec.new<completion.OptionSpec>()
+    for a in args {
+        match completion.parse_argument_spec(a.clone()) {
+            .Some(spec) => specs.push(spec),
+            .None => {},
+        }
+    }
+    let prefix = comp_ctx_scalar(env, "PREFIX")
+    // Tokens before the current word feed the pending-option analysis.
+    let tokens: Vec<str> = Vec.new<str>()
+    match env.get_array("words") {
+        .Some(words) => {
+            let cur: u64 = std.num.parse_u64(comp_ctx_scalar(env, "CURRENT")) catch { _ => 0 }
+            // words is 1-based in the shell; CURRENT is the 1-based index of
+            // the word being completed. Tokens before it are words 1..CURRENT-1.
+            let ti: u64 = 0u64
+            while ti + 1u64 < cur && ti < words.len() {
+                tokens.push(words[ti].clone())
+                ti += 1
+            }
+        },
+        .None => {},
+    }
+    let res = completion.complete_argument_line(specs.clone(), tokens.clone(), prefix.clone())
+    if !res.candidates.is_empty() {
+        helper_add_candidates(mut env, res.candidates.clone(), "", "")
+        return er(0)
+    }
+    // Resolve the pending option's action, then file/command/state actions.
+    if res.expects_argument && res.option.len() > 0 {
+        let mut_action: str = ""
+        for spec in specs {
+            let mut_found: bool = false
+            for nm in spec.names {
+                if nm == res.option { mut_found = true }
+            }
+            if mut_found {
+                mut_action = spec.action.clone()
+                break
+            }
+        }
+        if mut_action == "_files" {
+            let cands = completion.path_candidates(
+                prefix.clone(),
+                comp_ctx_scalar(env, "PWD"),
+                completion.PathOptions { append_space: true, include_hidden: false, home: comp_ctx_scalar(env, "HOME") },
+                [completion.EnvVar { name: "HOME", value: comp_ctx_scalar(env, "HOME") }],
+            )
+            helper_add_candidates(mut env, cands, "", "")
+            return er(0)
+        }
+        if mut_action == "_commands" {
+            let cands = completion.command_candidates(
+                prefix.clone(),
+                comp_ctx_scalar(env, "PATH"),
+                completion.CommandOptions { append_space: true, group: "commands", description: "" },
+            )
+            helper_add_candidates(mut env, cands, "", "")
+            return er(0)
+        }
+        return er(0)
+    }
+    // Non-dash prefix with a pending action returning state: nothing to add in
+    // the practical subset.
+    er(0)
+}
+
+// ---------------------------------------------------------------------------
+// Driver
+// ---------------------------------------------------------------------------
+
+/// Names touched by the driver, saved and restored around the function call so
+/// user variables of the same names survive a Tab press.
+priv fn driver_scalar_names() -> Vec<str> {
+    [
+        "CURRENT", "PREFIX", "SUFFIX", "IPREFIX", "ISUFFIX", "curcontext",
+        COMP_ACTIVE, COMP_GROUP, COMP_GDESC, COMP_STATE_PREFIX, COMP_MATCHER, COMP_CONTEXT_NAME,
+    ]
+}
+
+priv struct SavedVar {
+    name: str
+    value: Option<core.Variable>
+}
+
+priv fn save_var(env: core.Env, name: str) -> SavedVar {
+    match env.vars.lookup(name) {
+        .Some(v) => SavedVar { name: name.clone(), value: .Some(clone_var(v)) },
+        .None => SavedVar { name: name.clone(), value: .None },
+    }
+}
+
+priv fn restore_var(mut env: core.Env, saved: SavedVar) {
+    match saved.value {
+        .Some(v) => {
+            env.vars.insert(saved.name.clone(), clone_var(v))
+        },
+        .None => {
+            let _ = env.vars.remove(saved.name)
+        },
+    }
+}
+
+/// The unquoted text after the cursor within the current word (simple suffix
+/// without quote handling; documented as a practical subset).
+priv fn word_suffix_after_cursor(line: str, cursor: u64, word_end: u64) -> str {
+    if cursor >= word_end {
+        return ""
+    }
+    let start: u64 = cursor
+    let end: u64 = if word_end > line.len() { line.len() } else { word_end }
+    if start > end {
+        return ""
+    }
+    line[start..end].clone()
+}
+
+/// Runs one Tab completion: delegates to the registered compsys function for
+/// the command word when one exists, otherwise computes the default path/command
+/// candidates exactly like the editor's default sources.
+pub fn zshb_compsys_tab(mut env: core.Env, req: CompSysRequest) -> CompSysReply needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let ctx: completion.CompletionContext = completion.context_from_line(req.line.clone(), req.cursor, req.cwd.clone())
+    ctx.env_path = req.path.clone()
+    let ctx_env: Vec<completion.EnvVar> = [completion.EnvVar { name: "HOME", value: req.home.clone() }]
+    ctx.env = ctx_env.clone()
+    let prefix: str = completion.context_unquoted_prefix(ctx.clone())
+
+    let (words, current) = completion.split_line_words(req.line.clone(), req.cursor)
+    let mut_fnname: Option<str> = .None
+    if words.len() > 0u64 {
+        mut_fnname = zshb_compsys_function_for(env, words[0].clone())
+    }
+
+    match mut_fnname {
+        .Some(fnname) => {
+            // Save every variable the driver will touch.
+            let mut_saved: Vec<SavedVar> = Vec.new<SavedVar>()
+            for nm in driver_scalar_names() {
+                mut_saved.push(save_var(env, nm.clone()))
+            }
+            mut_saved.push(save_var(env, "words"))
+            mut_saved.push(save_var(env, "compstate"))
+            mut_saved.push(save_var(env, COMP_ADDED))
+            mut_saved.push(save_var(env, "PATH"))
+            mut_saved.push(save_var(env, "HOME"))
+
+            // Fresh completion state.
+            let _ = env.vars.remove(COMP_ADDED)
+            let empty: Vec<str> = Vec.new<str>()
+            env.set_array("words", words.clone())
+            env_set_scalar(mut env, "CURRENT", std.text.show(current + 1u64), false)
+            env_set_scalar(mut env, "PREFIX", prefix.clone(), false)
+            env_set_scalar(mut env, "SUFFIX", word_suffix_after_cursor(req.line.clone(), req.cursor, ctx.word_end), false)
+            env_set_scalar(mut env, "IPREFIX", "", false)
+            env_set_scalar(mut env, "ISUFFIX", "", false)
+            let curctx = std.text.with_capacity(words[0].len() + 3u64)
+            curctx.push(":")
+            curctx.push(words[0].clone())
+            curctx.push(":")
+            env_set_scalar(mut env, "curcontext", curctx, false)
+            let compstate: Map<str, str> = Map.new<str, str>()
+            compstate.insert("insert_space", "0")
+            compstate.insert("list", "on")
+            compstate.insert("unambiguous", "")
+            env.set_assoc("compstate", compstate)
+            env_set_scalar(mut env, COMP_ACTIVE, "1", false)
+            env_set_scalar(mut env, COMP_GROUP, "default", false)
+            env_set_scalar(mut env, COMP_GDESC, "", false)
+            env_set_scalar(mut env, COMP_STATE_PREFIX, "", false)
+            env_set_scalar(mut env, COMP_MATCHER, req.matcher.clone(), false)
+            env_set_scalar(mut env, COMP_CONTEXT_NAME, "", false)
+            env_set_scalar(mut env, "PATH", req.path.clone(), false)
+            env_set_scalar(mut env, "HOME", req.home.clone(), false)
+
+            let call = zshb_call_function(mut env, fnname.clone(), Vec.new<str>(), Vec.new<core.Redirect>())
+            let _ = call
+
+            let cands: Vec<completion.Candidate> = zshb_compsys_candidates(env)
+            let matcher_spec: str = env_get_scalar(env, COMP_MATCHER)
+            for s in mut_saved {
+                restore_var(mut env, s)
+            }
+            let opts = completion.MatcherOptions { matcher_spec: matcher_spec.clone() }
+            let filtered: Vec<completion.Candidate> = completion.filter_candidates(prefix.clone(), cands.clone(), opts)
+            CompSysReply { candidates: filtered, handled: true }
+        },
+        .None => {
+            // Default sources, mirroring the editor's complete_line selection:
+            // command names in command position without a slash, else paths.
+            let use_command: bool = !req.path.is_empty()
+                && completion.command_position(req.line.clone(), ctx.word_start)
+                && !prefix.contains("/")
+                && !prefix.starts_with("~")
+            let candidates: Vec<completion.Candidate> = if use_command {
+                completion.command_candidates(
+                    prefix.clone(),
+                    req.path.clone(),
+                    completion.CommandOptions { append_space: true, group: "commands", description: "" },
+                )
+            } else {
+                completion.path_candidates(
+                    prefix.clone(),
+                    req.cwd.clone(),
+                    completion.PathOptions { append_space: true, include_hidden: false, home: req.home.clone() },
+                    ctx_env,
+                )
+            }
+            CompSysReply { candidates, handled: false }
+        },
+    }
+}

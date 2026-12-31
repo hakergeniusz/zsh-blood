@@ -9,6 +9,10 @@ pub enum LineResult {
     Line(str)
     Eof
     Interrupt
+    /// A scripted completion request (Tab with `completion_scripted` armed):
+    /// the caller runs the shell-side compsys driver and resumes with
+    /// `read_line_resuming` after `arm_external`.
+    Complete { text: str, cursor: u64 }
 }
 
 /// Configuration for a `LineEditor`.
@@ -39,6 +43,9 @@ pub struct EditorConfig {
     pub completion_home: str = ""
     /// Matcher spec passed to the completion engine ("" = prefix).
     pub completion_matcher: str = ""
+    /// Delegate Tab completion to the caller (compsys driver): Tab returns
+    /// `LineResult.Complete` instead of completing in-process.
+    pub completion_scripted: bool = false
 }
 
 /// Interactive line editor state persisted across `read_line` calls.
@@ -48,6 +55,13 @@ pub struct LineEditor {
     completion_menu: completion.MenuState
     completion_menu_listed: bool
     completion_menu_listing: str
+    /// Candidates supplied by the caller for scripted completion.
+    external_candidates: Vec<completion.Candidate>
+    /// External candidates should be applied at the start of the next raw
+    /// session (`read_line_resuming`).
+    external_pending: bool
+    /// External candidates are available for Tab presses on the current line.
+    external_active: bool
 }
 
 priv const PASTE_ON: str = "\x1b[?2004h"
@@ -81,6 +95,9 @@ pub fn LineEditor.with_config(cfg: EditorConfig) -> LineEditor {
         completion_menu: completion.MenuState.new(Vec.new<completion.Candidate>(), "")
         completion_menu_listed: false
         completion_menu_listing: ""
+        external_candidates: Vec.new<completion.Candidate>()
+        external_pending: false
+        external_active: false
     }
 }
 
@@ -100,6 +117,34 @@ pub fn LineEditor.set_completion_env(
     ed.cfg.completion_cwd = cwd.clone()
     ed.cfg.completion_path = path_var.clone()
     ed.cfg.completion_home = home.clone()
+}
+
+/// Enables or disables scripted (compsys) Tab delegation.
+pub fn LineEditor.set_scripted(mut ed: LineEditor, on: bool) {
+    ed.cfg.completion_scripted = on
+    if !on {
+        ed.clear_external()
+    }
+}
+
+/// Arms externally produced candidates. The next `read_line_resuming` applies
+/// them immediately (listing/menu/insertion like an in-process Tab) and
+/// subsequent Tab presses on the same line cycle or re-request through the
+/// caller.
+pub fn LineEditor.arm_external(mut ed: LineEditor, candidates: Vec<completion.Candidate>) {
+    ed.completion_menu = completion.MenuState.new(Vec.new<completion.Candidate>(), "")
+    ed.completion_menu_listed = false
+    ed.completion_menu_listing = ""
+    ed.external_candidates = candidates.clone()
+    ed.external_pending = true
+    ed.external_active = true
+}
+
+/// Drops externally supplied candidates (line change, submit, scripted off).
+priv fn LineEditor.clear_external(mut ed: LineEditor) {
+    ed.external_candidates = Vec.new<completion.Candidate>()
+    ed.external_pending = false
+    ed.external_active = false
 }
 
 /// Clears any pending or active completion menu.
@@ -251,15 +296,24 @@ priv fn show_matches(
     redraw(prompt, state, term_width)?
 }
 
+/// Outcome of one Tab press inside the editor loop.
+priv enum TabOutcome {
+    /// Completion was applied (or failed silently) and editing continues.
+    Applied
+    /// Scripted completion requested: leave the raw loop and return
+    /// `LineResult.Complete` to the caller.
+    Request
+}
+
 /// Applies Tab completion for the word containing the cursor.
 priv fn LineEditor.complete_tab(
     mut ed: LineEditor,
     prompt: str,
     mut state: LineState,
     term_width: u64,
-) -> () needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+) -> TabOutcome needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     if !ed.cfg.completion {
-        return
+        return TabOutcome.Applied
     }
     let text: str = state.text()
     let cursor: u64 = state.cursor()
@@ -268,13 +322,23 @@ priv fn LineEditor.complete_tab(
     } else {
         ed.cfg.completion_cwd.clone()
     }
+    if ed.external_pending {
+        // Caller-armed candidates are applied below on this entry.
+        ed.external_pending = false
+    } else if ed.cfg.completion_scripted
+        && ed.completion_menu.len() == 0u64
+        && !ed.completion_menu.is_active()
+        && !ed.external_active
+    {
+        return TabOutcome.Request
+    }
     if ed.completion_menu.len() > 0u64 {
         // A menu is pending or active: first show its listing once, then cycle.
         if !ed.completion_menu_listed && !ed.completion_menu.is_active() {
             let listing: str = ed.completion_menu_listing.clone()
             ed.completion_menu_listed = true
             show_matches(prompt, state, listing, term_width)?
-            return
+            return TabOutcome.Applied
         }
         match ed.completion_menu.next() {
             .Some(_) => {
@@ -289,28 +353,38 @@ priv fn LineEditor.complete_tab(
                     },
                     .None => (),
                 }
-                return
+                return TabOutcome.Applied
             },
             .None => {
                 ed.clear_completion_menu()
+                if ed.external_active {
+                    // The scripted menu is exhausted: ask the caller to
+                    // recompute for the (possibly edited) line.
+                    ed.clear_external()
+                    return TabOutcome.Request
+                }
             },
         }
     }
-    let ic: InteractiveCompletion = complete_line(
-        text.clone(),
-        cursor,
-        cwd,
-        ed.cfg.completion_home.clone(),
-        ed.cfg.completion_path.clone(),
-        ed.cfg.completion_matcher.clone(),
-    )
+    let ic: InteractiveCompletion = if ed.external_active {
+        external_interactive(text.clone(), cursor, cwd, ed.external_candidates.clone(), ed.cfg.completion_matcher.clone())
+    } else {
+        complete_line(
+            text.clone(),
+            cursor,
+            cwd,
+            ed.cfg.completion_home.clone(),
+            ed.cfg.completion_path.clone(),
+            ed.cfg.completion_matcher.clone(),
+        )
+    }
     let result: completion.CompletionResult = ic.result.clone()
     if result.no_match {
         ed.clear_completion_menu()
         if ed.cfg.bell {
             write_err_text("\x07")?
         }
-        return
+        return TabOutcome.Applied
     }
     let fixed = fix_tilde_insertion(ic.ctx.clone(), result.insertion.clone())
     state.set_text(fixed.line.clone())
@@ -331,6 +405,29 @@ priv fn LineEditor.complete_tab(
         ed.clear_completion_menu()
         redraw(prompt, state, term_width)?
     }
+    TabOutcome.Applied
+}
+
+/// Runs the engine over caller-supplied candidates with the same context
+/// building used by `complete_line` (quote/tilde awareness, matcher config
+/// inherited from the editor config through the caller's driver).
+priv fn external_interactive(
+    line: str,
+    cursor: u64,
+    cwd: str,
+    candidates: Vec<completion.Candidate>,
+    matcher_spec: str,
+) -> InteractiveCompletion {
+    let ctx: completion.CompletionContext = completion.context_from_line(line, cursor, cwd)
+    let opts: completion.CompletionOptions = completion.CompletionOptions {
+        matcher: completion.MatcherOptions { matcher_spec: matcher_spec.clone() }
+    }
+    let result: completion.CompletionResult = completion.complete_with(
+        ctx.clone(),
+        candidates,
+        opts,
+    )
+    InteractiveCompletion { ctx, result }
 }
 
 /// Saves history after a submitted line when autosave is enabled; failures are
@@ -443,10 +540,14 @@ priv fn redraw_search(prompt: str, s: SearchState, term_width: u64)
 
 /// Reads one line from a real terminal in raw mode. Always restores the saved
 /// terminal mode and bracketed-paste state before returning (including errors
-/// and interrupts).
+/// and interrupts). `initial_text`/`initial_cursor` restore the buffer of a
+/// scripted-completion session; `ed.external_pending` (if armed) is applied
+/// before the first key is read.
 priv fn LineEditor.read_raw(
     mut ed: LineEditor,
     prompt: str,
+    initial_text: str,
+    initial_cursor: u64,
 ) -> LineResult needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs } fails { std.sys.IoError } {
     let stdin: std.os.Fd = std.os.from_raw(0i32)
     defer { let _ = std.os.into_raw(move stdin) }
@@ -475,8 +576,21 @@ priv fn LineEditor.read_raw(
     }
 
     let state = LineState.new()
+    if !initial_text.is_empty() || initial_cursor > 0u64 {
+        state.set_text(initial_text.clone())
+        if initial_cursor <= state.len() {
+            state.set_cursor(initial_cursor)
+        }
+    }
     state.set_overwrite(ed.cfg.overwrite)
     ed.clear_completion_menu()
+    if ed.external_pending {
+        match ed.complete_tab(prompt.clone(), mut state, width)? {
+            TabOutcome.Applied => {},
+            TabOutcome.Request => {},
+        }
+        ed.external_pending = false
+    }
     let decoder = KeyDecoder.new()
     let chunk = std.bytes.Bytes.with_capacity(1u64)
     let search = search_state_new()
@@ -499,6 +613,7 @@ priv fn LineEditor.read_raw(
         for key in decoder.feed(b) {
             if key != Key.Tab || search.active {
                 ed.clear_completion_menu()
+                ed.clear_external()
             }
             if key == Key.PasteStart {
                 continue
@@ -611,7 +726,14 @@ priv fn LineEditor.read_raw(
                     },
                     .None => (),
                 },
-                KeyOutcome.Complete => ed.complete_tab(prompt, mut state, width)?,
+                KeyOutcome.Complete => match ed.complete_tab(prompt, mut state, width)? {
+                    TabOutcome.Applied => {},
+                    TabOutcome.Request => {
+                        outcome = LineResult.Complete { text: state.text(), cursor: state.cursor() }
+                        done = true
+                        break
+                    },
+                },
                 KeyOutcome.ClearScreen => {
                     write_err_text("\x1b[H\x1b[2J")?
                     redraw(prompt, state, width)?
@@ -637,6 +759,7 @@ priv fn LineEditor.read_raw(
     restored = true
     std.sys.Tty.restore(stdin, saved)?
     ed.clear_completion_menu()
+    ed.clear_external()
     outcome
 }
 
@@ -695,7 +818,24 @@ pub fn LineEditor.read_line(
     prompt: str,
 ) -> LineResult needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Stdio.is_tty(0i32) {
-        ed.read_raw(prompt)?
+        ed.read_raw(prompt, "", 0u64)?
+    } else {
+        read_cooked(prompt)?
+    }
+}
+
+/// Resumes editing after a scripted-completion round trip: the buffer is
+/// restored to `text`/`cursor`, and caller-supplied candidates armed with
+/// `arm_external` are applied before the next key is read. Non-TTY stdin falls
+/// back to the cooked reader (scripted completion cannot trigger there).
+pub fn LineEditor.read_line_resuming(
+    mut ed: LineEditor,
+    prompt: str,
+    text: str,
+    cursor: u64,
+) -> LineResult needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Stdio.is_tty(0i32) {
+        ed.read_raw(prompt, text, cursor)?
     } else {
         read_cooked(prompt)?
     }

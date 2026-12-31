@@ -34,7 +34,7 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `main` `1a51237`, 2026-12-31)
+## Current state (measured on `feat/merge-compsys` from `main` `1ebf798`, 2026-12-31)
 
 `main` at `1a51237` includes the stage-4 follow-up (`be5ba17`), the stage-6
 `V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
@@ -45,12 +45,15 @@ branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), the
 stage-7 interactive/completion corpus (`b5183fb`), completion integration into
 `lineedit` and the app REPL with quadratic candidate dedupe/sorting removed in
 `completion/src/matcher.blood`, interactive job-control polish (`4e5d004`),
-and the launch soundtrack replacement (`1a51237`).
+and the launch soundtrack replacement (`1a51237`). On top of that,
+`feat/merge-compsys` merges the compsys builtins (`88bda81`: `compinit`,
+`compdef`, `compadd`, `compset`, scripted Tab completion driver, and the
+`_files`/`_directories`/`_commands`/`_arguments` builtin fallbacks).
 
 | Gate | Result | Status |
 | --- | --- | --- |
 | `blood check` | ok | green |
-| `blood test` | 476 passed, 0 failed/refused | green |
+| `blood test` | 498 passed, 0 failed/refused | green |
 | Differential corpus (`tests/corpus/`) | 137/137 | green |
 | Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
 | Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
@@ -60,7 +63,8 @@ and the launch soundtrack replacement (`1a51237`).
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
 | Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | 314 extracted, oracle 314/314 at `b5183fb`; candidate parity not recorded yet | corpus ready |
-| Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling); PTY smoke + completion PTY + job control PTY + job-control polish PTY green | active |
+| Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling), compsys builtins (`compinit`/`compdef`/`compadd`/`compset`, `_files`/`_directories`/`_commands`/`_arguments` helpers) and compdef function execution; PTY smoke + completion PTY + compsys PTY + job control PTY + job-control polish PTY green | active |
+
 
 Every extracted case set above is also oracle-validated against `/usr/bin/zsh`
 (209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for stage 6, and
@@ -86,8 +90,23 @@ historical record and reproducible commands.
   by `lineedit`/`app`: quote/escape-aware path completion, `~` via `HOME`,
   hidden-file gating, PATH command completion in command position, grouped
   ambiguous listings, and repeated-Tab menu cycling, covered by Blood adapter
-  tests and `app/tests/pty_completion.py`. Shell `compadd`/`compdef`/`compset`
-  builtins and `zstyle`/`compinit` remain unimplemented and documented.
+  tests and `app/tests/pty_completion.py`.
+- **Compsys-style completion builtins.** `exec/src/compsys.blood` adds
+  `compinit` (minimal, idempotent, `-d` clears definitions), `compdef`
+  (define/alias/list/delete), `compadd` (practical option subset: `-a`, `-d`,
+  `-k`, `-f`, `-Q`, `-q`, `-S`, `-P`, `-p`, `-W`, `-M`, `-X`, `-J`, `-V`, `-o`,
+  `-U`, `-O`, `-D`, `-A`, `-E`) and `compset` (`-P`/`-p`/`-S`/`-s` strip on
+  `PREFIX`/`SUFFIX` + state setters `-A`/`-g`/`-d`/`-M`), plus builtin fallbacks
+  `_files`, `_directories`, `_commands`, `_path_files`, and `_arguments`.
+  Tab invokes the registered `compdef` function (or `_cmd` convention function)
+  with compsys variables (`words`, `CURRENT`, `PREFIX`, `SUFFIX`, `IPREFIX`,
+  `ISUFFIX`, `curcontext`, `compstate`) and feeds `compadd` results through the
+  existing listing/menu/quoting path. Covered by 20 exec unit/driver tests,
+  2 lineedit scripted-completion tests and `app/tests/pty_compsys.py` (which
+  also compares deterministic `compadd` diagnostics and `compinit` idempotence
+  with `/usr/bin/zsh`). `zstyle`, fpath/autoload loading of zsh's completion
+  library, and full `_arguments` state-machine semantics remain unimplemented
+  and documented.
 - **Stage 5 helper subset.** `A09` zwc support, `Z01` is-at-least, `Z02`
   zmathfunc, and `Z03` run-help extracted cases: 23/23.
 - **Stage 4 core and follow-up semantics landed.** Trap/debug/xtrace and the
@@ -139,6 +158,22 @@ historical record and reproducible commands.
   escaping, tilde, hidden files, grouped listings, repeated-Tab menu cycling)
   with candidate dedupe/sorting no longer quadratic. Covered by Blood adapter
   tests, `app/tests/pty_completion.py`, and the PTY smoke suite.
+- **Compsys-style completion builtins.** `exec/src/compsys.blood` adds
+  `compinit` (minimal, idempotent, `-d` clears definitions), `compdef`
+  (define/alias/list/delete), `compadd` (practical option subset: `-a`, `-d`,
+  `-k`, `-f`, `-Q`, `-q`, `-S`, `-P`, `-p`, `-W`, `-M`, `-X`, `-J`, `-V`, `-o`,
+  `-U`, `-O`, `-D`, `-A`, `-E`) and `compset` (`-P`/`-p`/`-S`/`-s` strip on
+  `PREFIX`/`SUFFIX` + state setters `-A`/`-g`/`-d`/`-M`), plus builtin fallbacks
+  `_files`, `_directories`, `_commands`, `_path_files`, and `_arguments`.
+  Tab invokes the registered `compdef` function (or `_cmd` convention function)
+  with compsys variables (`words`, `CURRENT`, `PREFIX`, `SUFFIX`, `IPREFIX`,
+  `ISUFFIX`, `curcontext`, `compstate`) and feeds `compadd` results through the
+  existing listing/menu/quoting path. Covered by 20 exec unit/driver tests,
+  2 lineedit scripted-completion tests and `app/tests/pty_compsys.py` (which
+  also compares deterministic `compadd` diagnostics and `compinit` idempotence
+  with `/usr/bin/zsh`). `zstyle`, fpath/autoload loading of zsh's completion
+  library, and full `_arguments` state-machine semantics remain unimplemented
+  and documented.
 
 ## Active milestones and stop conditions
 
@@ -206,17 +241,21 @@ the measured numbers are recorded in `docs/parity.md`.
   and the REPL Tab completion uses its matcher/quoting/engine/sources
   (command-position PATH completion, quote/escape-aware path completion,
   tilde, hidden-file gating, grouped listings, repeated-Tab menu cycling),
-  covered by Blood adapter tests and `app/tests/pty_completion.py`.
-- **Gap:** not a full ZLE or compsys implementation: no `bindkey`/keymaps, no
-  `compinit`/`compadd`/`compdef`/`compset` builtins or `zstyle`, no function
-  autoloading for completion scripts, and no full `_arguments` integration in
-  the shell. Stage 7 candidate parity (`X02`-`X04`, `Y01`-`Y03`) is not
-  measured yet.
+  covered by Blood adapter tests and `app/tests/pty_completion.py`. On top of
+  that, the compsys builtins (`compinit`, `compdef`, `compadd`, `compset`, the
+  `_files`/`_directories`/`_commands`/`_arguments` fallbacks, and compdef
+  function execution from Tab) are implemented and covered by
+  `app/tests/pty_compsys.py`.
+- **Gap:** not a full ZLE or full compsys implementation: no `bindkey`/keymaps,
+  no `zstyle`, no fpath/autoload loading of zsh's completion library, a
+  minimal `compinit` and practical `compadd`/`compset`/`_arguments` subsets
+  only, and no full `_arguments` state machine. Stage 7 candidate parity
+  (`X02`-`X04`, `Y01`-`Y03`) is not measured yet.
 - **Scope:** `X` editing (keymaps/bindkeys, quote-aware boundaries, escaping,
   multiline editing, incremental parsing, highlighting, menu completion),
-  `Y` completion (shell `compinit`/`compadd`/`_arguments` integration,
-  quote-aware escaping, completion in tracked `PWD` after `cd`), measured
-  stage-7 candidate parity, and `fc`/full history expansion integration.
+  `Y` completion (`compinit`/`compadd`/`_arguments` integration, quote-aware
+  escaping, completion in tracked `PWD` after `cd`), measured stage-7
+  candidate parity, and `fc`/full history expansion integration.
 - **Stop condition:** extracted `X`/`Y` suites and PTY smoke tests pass on
   `main`, or each remaining interactive limitation has a versioned exclusion
   with rationale. Manual TTY smoke must not regress terminal restoration.
