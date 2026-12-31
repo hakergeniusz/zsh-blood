@@ -391,3 +391,32 @@ C04funcdef-29 before/after (reporter on
 - Full-run counts are unchanged by the reporter fix: mandatory **151/209**
   before and after; next-stage **293/300** before and after (the false
   mismatch only affected a correct candidate such as `/usr/bin/zsh`).
+
+## Final sprint gate 2026-12-31
+
+All locked v0.1 and next-stage extracted cases now pass on main with a fresh
+release binary (`main` after merging `feat/fin-a04`, `feat/fin-next`,
+`feat/fin-small`, and `feat/fin-harness`):
+
+```text
+python3 tools/oracle.py --shell out/zsh-blood --timeout 2
+  total=137 passed=137 failed=0 skipped=0 excluded=2 gate_failures=0
+
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2
+  TOTAL 209/209 pass, 0 fail
+  A03 11/11, A04 78/78, A06 103/103, A07 17/17
+
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
+  --cases-dir tests/ztst_cases_next --timeout 2
+  TOTAL 300/300 pass, 0 fail
+  B03 66/66, C01 73/73, C02 55/55, C04 52/52, D08 26/26, D09 28/28
+
+blood test: 312 passed, 0 failed/refused
+blood check: ok
+```
+
+This completes the extracted ztst coverage for A03/A04/A06/A07 and
+B03/C01/C02/C04/D08/D09. Remaining work is the later parity roadmap stages
+(remaining ztst categories such as A01/A02/A05/A09, B01-B13, C03/C05,
+D01-D07, E-series, V modules, W history/jobs, X ZLE, Y completion, Z helpers,
+plus full locales/emulation) tracked in PLAN.md.
