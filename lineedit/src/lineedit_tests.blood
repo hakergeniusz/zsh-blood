@@ -545,6 +545,24 @@ test "read_line raw mode edits, echoes and restores terminal mode" {
     }
 }
 
+test "read_line redraws the whole line when the prompt overflows the width" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        std.sys.Stdio.Capture.feed(b"echo hi\r")
+        let ed = LineEditor.new()
+        // A prompt wider than the 80-column MockTty must not collapse the line
+        // to a single cell; the full line has to appear in the redraw.
+        let wide_prompt = ""
+        wide_prompt.push(std.text.repeat("x", 100u64))
+        wide_prompt.push("> ")
+        let res = ed.read_line(wide_prompt)?
+        assert res == LineResult.Line("echo hi")
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("echo hi")
+    }
+}
+
 test "read_line handles Ctrl-C, Ctrl-D, Ctrl-U, Ctrl-K and Ctrl-W" {
     provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
         MockTtyControl.reset()

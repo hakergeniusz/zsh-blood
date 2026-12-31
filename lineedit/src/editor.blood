@@ -228,7 +228,10 @@ priv fn redraw(prompt: str, state: LineState, term_width: u64)
     let cursor: u64 = state.cursor()
     let width: u64 = if term_width > 0u64 { term_width } else { 80u64 }
     let prompt_w: u64 = visible_width(prompt)
-    let avail: u64 = if width > prompt_w { width - prompt_w } else { 1u64 }
+    // When the prompt alone overflows the terminal, the terminal wraps it and
+    // the line starts on a fresh row, so give the line the full width instead of
+    // collapsing it to a single cell.
+    let avail: u64 = if width > prompt_w { width - prompt_w } else { width }
     // Reserve the rightmost available column so writing the line never triggers
     // an automatic terminal wrap.
     let content_max: u64 = if avail > 1u64 { avail - 1u64 } else { 1u64 }
