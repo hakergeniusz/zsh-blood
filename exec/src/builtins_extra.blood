@@ -3016,6 +3016,8 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
     let want_f = false
     let want_unique = false
     let want_print = false
+    let clear_readonly = false
+    let clear_export = false
     let i: u64 = 0
     let opts_done = false
     while i < args.len() {
@@ -3025,6 +3027,21 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             opts_done = true
             i += 1
             break
+        }
+        if a.len() >= 2 && a.byte(0) == 43 {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 114 { clear_readonly = true }
+                else if ch == 120 { clear_export = true }
+                else if ch == 105 { want_int = false }
+                else if ch == 69 { want_e = false }
+                else if ch == 70 { want_f = false }
+                else if ch == 85 { want_unique = false }
+                j += 1
+            }
+            i += 1
+            continue
         }
         if a.len() >= 2 && a.byte(0) == 45 {
             let j: u64 = 1
@@ -3099,8 +3116,8 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             first_error = "read-only variable"
             continue
         }
-        let export_flag = ex.exported || want_export || base_export
-        let readonly_flag = ex.readonly || want_readonly || base_readonly
+        let export_flag = if clear_export { false } else { ex.exported || want_export || base_export }
+        let readonly_flag = if clear_readonly { false } else { ex.readonly || want_readonly || base_readonly }
         if want_assoc {
             let entries = Map.new<str, str>()
             if is_assign && value.len() > 0 {
@@ -3183,8 +3200,8 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             first_error = "read-only variable"
             continue
         }
-        let export_flag = ex.exported || want_export || base_export
-        let readonly_flag = ex.readonly || want_readonly || base_readonly
+        let export_flag = if clear_export { false } else { ex.exported || want_export || base_export }
+        let readonly_flag = if clear_readonly { false } else { ex.readonly || want_readonly || base_readonly }
         if want_assoc || faux_attr_has(zshb_attr_raw(env, name.clone()), "A") {
             let entries = Map.new<str, str>()
             if lit.append {

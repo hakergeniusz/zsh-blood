@@ -722,6 +722,25 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         let val = env_scalar_opt(env, name.clone()) ?? ""
         return (close + 1, num_i(ar_logical_len(val).to_i64()), no_lv())
     }
+    if b == 36 && starts_with(src, p, "$") && starts_with(src, p + 1, "{") {
+        let close: u64 = p + 2
+        while close < src.len() && src.byte(close) != 125 { close += 1 }
+        if close >= src.len() { fail arith_err("expected '}' in arithmetic") }
+        let body = src[p + 2..close].clone()
+        let (name_end, name) = parse_name(body.clone(), 0)?
+        let q = skip_ws(body.clone(), name_end)
+        let val_n: Num = if q < body.len() && body.byte(q) == 91 {
+            let rb = skip_ws(body.clone(), q + 1)
+            let (after_idx, idx_n, _lv) = parse_expr(mut env, body.clone(), rb, dry)?
+            let cl = skip_ws(body.clone(), after_idx)
+            if cl >= body.len() || body.byte(cl) != 93 { fail arith_err("expected ']' in arithmetic subscript") }
+            array_elem_num(mut env, name.clone(), num_to_i(idx_n))?
+        } else {
+            let raw = env_scalar_opt(env, name.clone()) ?? ""
+            parse_value_string(mut env, raw)?
+        }
+        return (close + 1, val_n, no_lv())
+    }
     if b == 36 {
         // `$name`, `$1`, `$#name`
         let p2 = p + 1

@@ -574,7 +574,9 @@ fn exec_builtin_read(
     mut err: str,
 ) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let result = if stage_in.len() > 0 {
-        builtin_read_bytes(mut env, args, stage_in)
+        let rr = builtin_read_bytes(mut env, args, stage_in)
+        env_set_scalar(mut env, "__zshb_read_remaining".clone(), rr.remaining.clone(), false)
+        rr
     } else {
         let input = zshb_read_buffer(mut env)
         let r = builtin_read(mut env, args, input)
