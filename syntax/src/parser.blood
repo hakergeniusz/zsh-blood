@@ -915,6 +915,27 @@ fn Parser.parse_subshell(mut p: Parser) -> core.Command fails { core.ParseError 
     core.Command.Subshell(Box.new(body))
 }
 
+fn Parser.parse_trailing_redirs(mut p: Parser) -> Vec<core.Redirect> fails { core.ParseError } {
+    let redirs: Vec<core.Redirect> = []
+    loop {
+        let t = p.peek()
+        if t.kind == .IoNumber || is_redirect_kind(t.kind) {
+            redirs.push(p.parse_redirect()?)
+            continue
+        }
+        break
+    }
+    redirs
+}
+
+fn wrap_redirects(move cmd: core.Command, move redirs: Vec<core.Redirect>) -> core.Command {
+    if redirs.len() > 0 {
+        core.Command.Redirected { body: Box.new(cmd), redirs }
+    } else {
+        cmd
+    }
+}
+
 fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError } {
     p.skip_newlines()
     let t = p.peek()
@@ -930,22 +951,62 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
         }
         // subshell or arithmetic command (( ... ))
         if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
-            return p.parse_arith_command()?
+            let cmd = p.parse_arith_command()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
         }
-        return p.parse_subshell()?
+        let cmd = p.parse_subshell()?
+        let rs = p.parse_trailing_redirs()?
+        return wrap_redirects(move cmd, rs)
     }
 
     if t.kind == .Word {
         let txt = t.text.clone()
-        if txt == "{" { return p.parse_group()? }
-        if txt == "if" { return p.parse_if()? }
-        if txt == "while" { return p.parse_while(false)? }
-        if txt == "until" { return p.parse_while(true)? }
-        if txt == "for" { return p.parse_for()? }
-        if txt == "select" { return p.parse_select()? }
-        if txt == "repeat" { return p.parse_repeat()? }
-        if txt == "case" { return p.parse_case()? }
-        if txt == "[[" { return p.parse_cond_command()? }
+        if txt == "{" {
+            let cmd = p.parse_group()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "if" {
+            let cmd = p.parse_if()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "while" {
+            let cmd = p.parse_while(false)?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "until" {
+            let cmd = p.parse_while(true)?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "for" {
+            let cmd = p.parse_for()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "select" {
+            let cmd = p.parse_select()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "repeat" {
+            let cmd = p.parse_repeat()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "case" {
+            let cmd = p.parse_case()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
+        if txt == "[[" {
+            let cmd = p.parse_cond_command()?
+            let rs = p.parse_trailing_redirs()?
+            return wrap_redirects(move cmd, rs)
+        }
         if txt == "function" { return p.parse_function_def()? }
     }
 

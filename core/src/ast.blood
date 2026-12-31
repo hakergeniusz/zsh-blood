@@ -95,6 +95,7 @@ pub enum Command {
     Case { word: Word, arms: Vec<(Vec<Word>, Command)> }
     Function { name: str, body: Box<Command>, redirs: Vec<Redirect> }
     AnonCall { body: Box<Command>, args: Vec<Word>, redirs: Vec<Redirect> }
+    Redirected { body: Box<Command>, redirs: Vec<Redirect> }
     Group(Box<Command>)
     Subshell(Box<Command>)
     Arith { expr: str }

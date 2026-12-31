@@ -266,6 +266,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             if r.return_func { return er(r.status) }
             r
         },
+        .Redirected { body, redirs } => run_with_redirs(mut env, std.Box.view(body), redirs),
         .Group(inner) => run_command(mut env, std.Box.view(inner)),
         .Subshell(inner) => {
             // best-effort subshell: run in cloned env state
@@ -514,6 +515,10 @@ fn clone_command(c: core.Command) -> core.Command {
                 args: cs,
                 redirs: clone_redirs(redirs),
             }
+        },
+        .Redirected { body, redirs } => .Redirected {
+            body: std.Box.new(clone_command(std.Box.view(body))),
+            redirs: clone_redirs(redirs),
         },
         .Group(inner) => .Group(std.Box.new(clone_command(std.Box.view(inner)))),
         .Subshell(inner) => .Subshell(std.Box.new(clone_command(std.Box.view(inner)))),
@@ -2781,7 +2786,14 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                         let path = shell_resolve_path(env, expanded)
                         if !prepare_redir_file(path.clone(), false) { plan.had_error = true }
                         let sink = RedirSink.File { path, append: false }
-                        if r.fd == 2 { plan.err = sink } else { plan.out = sink }
+                        if r.fd == 2 {
+                            plan.err = sink
+                        } else {
+                            // zsh `>&file` redirects both stdout and stderr;
+                            // `2>&file` redirects only stderr.
+                            plan.out = clone_sink(sink)
+                            plan.err = sink
+                        }
                     }
                 }
             },
