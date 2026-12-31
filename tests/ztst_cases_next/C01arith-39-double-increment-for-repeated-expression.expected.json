@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-39-double-increment-for-repeated-expression",
+  "script": "C01arith-39-double-increment-for-repeated-expression.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 39,
+    "status_line": 228,
+    "code_start_line": 219
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "double increment for repeated expression",
+    "stdout": [
+      "2"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "2\n",
+    "stderr": "",
+    "stdout_b64": "Mgo=",
+    "stderr_b64": ""
+  }
+}

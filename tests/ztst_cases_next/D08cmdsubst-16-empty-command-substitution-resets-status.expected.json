@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D08cmdsubst-16-empty-command-substitution-resets-status",
+  "script": "D08cmdsubst-16-empty-command-substitution-resets-status.sh",
+  "source": {
+    "file": "D08cmdsubst.ztst",
+    "block": 16,
+    "status_line": 95,
+    "code_start_line": 93
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Empty command substitution resets status",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

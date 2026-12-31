@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-07-precedence-arithmetic",
+  "script": "C01arith-07-precedence-arithmetic.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 7,
+    "status_line": 49,
+    "code_start_line": 46
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "precedence (arithmetic)",
+    "stdout": [
+      "1591"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1591\n",
+    "stderr": "",
+    "stdout_b64": "MTU5MQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D08cmdsubst-07-nested",
+  "script": "D08cmdsubst-07-nested.sh",
+  "source": {
+    "file": "D08cmdsubst.ztst",
+    "block": 7,
+    "status_line": 43,
+    "code_start_line": 41
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Nested `...`",
+    "stdout": [
+      "\"\"understatement\"\""
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "\"\"understatement\"\"\n",
+    "stderr": "",
+    "stdout_b64": "IiJ1bmRlcnN0YXRlbWVudCIiCg==",
+    "stderr_b64": ""
+  }
+}

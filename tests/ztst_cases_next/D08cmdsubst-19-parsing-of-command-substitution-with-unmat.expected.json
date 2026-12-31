@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D08cmdsubst-19-parsing-of-command-substitution-with-unmat",
+  "script": "D08cmdsubst-19-parsing-of-command-substitution-with-unmat.sh",
+  "source": {
+    "file": "D08cmdsubst.ztst",
+    "block": 19,
+    "status_line": 121,
+    "code_start_line": 110
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Parsing of command substitution with unmatched parentheses: case, basic",
+    "stdout": [
+      "This test worked."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "This test worked.\n",
+    "stderr": "",
+    "stdout_b64": "VGhpcyB0ZXN0IHdvcmtlZC4K",
+    "stderr_b64": ""
+  }
+}

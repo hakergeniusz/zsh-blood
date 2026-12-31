@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-09-test-s-format-specifier",
+  "script": "B03print-09-test-s-format-specifier.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 9,
+    "status_line": 52,
+    "code_start_line": 51
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "test s format specifier",
+    "stdout": [
+      "string"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "string\n",
+    "stderr": "",
+    "stdout_b64": "c3RyaW5nCg==",
+    "stderr_b64": ""
+  }
+}

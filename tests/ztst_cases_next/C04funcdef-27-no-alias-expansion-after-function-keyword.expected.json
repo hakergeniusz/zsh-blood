@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-27-no-alias-expansion-after-function-keyword",
+  "script": "C04funcdef-27-no-alias-expansion-after-function-keyword.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 27,
+    "status_line": 336,
+    "code_start_line": 329
+  },
+  "ztst": {
+    "status": "127",
+    "flags": "",
+    "description": "No alias expansion after \"function\" keyword",
+    "stdout": [
+      "This is function first",
+      "This is function second"
+    ],
+    "stderr": [
+      "(eval):6: command not found: firstfn1",
+      "(eval):7: command not found: secondfn1"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 127,
+    "timed_out": false,
+    "stdout": "This is function first\nThis is function second\n",
+    "stderr": "(eval):6: command not found: firstfn1\n(eval):7: command not found: secondfn1\n",
+    "stdout_b64": "VGhpcyBpcyBmdW5jdGlvbiBmaXJzdApUaGlzIGlzIGZ1bmN0aW9uIHNlY29uZAo=",
+    "stderr_b64": "KGV2YWwpOjY6IGNvbW1hbmQgbm90IGZvdW5kOiBmaXJzdGZuMQooZXZhbCk6NzogY29tbWFuZCBub3QgZm91bmQ6IHNlY29uZGZuMQo="
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-34-with-no-arguments-empty-string-where-strin",
+  "script": "B03print-34-with-no-arguments-empty-string-where-strin.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 34,
+    "status_line": 166,
+    "code_start_line": 165
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "with no arguments empty string where string needed",
+    "stdout": [
+      "x    x"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "x    x\n",
+    "stderr": "",
+    "stdout_b64": "eCAgICB4Cg==",
+    "stderr_b64": ""
+  }
+}

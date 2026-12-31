@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-54-test-compatibility-weirdness-treat-as-a-st",
+  "script": "C02cond-54-test-compatibility-weirdness-treat-as-a-st.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 54,
+    "status_line": 379,
+    "code_start_line": 365
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "test compatibility weirdness: treat ! as a string sometimes",
+    "stdout": [
+      "0",
+      "0",
+      "1",
+      "1",
+      "0",
+      "0",
+      "1",
+      "0",
+      "1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0\n0\n1\n1\n0\n0\n1\n0\n1\n",
+    "stderr": "",
+    "stdout_b64": "MAowCjEKMQowCjAKMQowCjEK",
+    "stderr_b64": ""
+  }
+}

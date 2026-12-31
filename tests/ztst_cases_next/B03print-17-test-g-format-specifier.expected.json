@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-17-test-g-format-specifier",
+  "script": "B03print-17-test-g-format-specifier.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 17,
+    "status_line": 86,
+    "code_start_line": 85
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "test g format specifier",
+    "stdout": [
+      "123.45 678",
+      "90.1 0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "123.45 678\n90.1 0\n",
+    "stderr": "",
+    "stdout_b64": "MTIzLjQ1IDY3OAo5MC4xIDAK",
+    "stderr_b64": ""
+  }
+}

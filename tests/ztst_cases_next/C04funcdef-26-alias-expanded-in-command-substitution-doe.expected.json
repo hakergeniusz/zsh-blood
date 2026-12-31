@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-26-alias-expanded-in-command-substitution-doe",
+  "script": "C04funcdef-26-alias-expanded-in-command-substitution-doe.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 26,
+    "status_line": 323,
+    "code_start_line": 318
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Alias expanded in command substitution does not appear expanded in text",
+    "stdout": [
+      "funcwithalias () {",
+      "\techo $(fooalias)",
+      "}",
+      "This is the correct output."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "funcwithalias () {\n\techo $(fooalias)\n}\nThis is the correct output.\n",
+    "stderr": "",
+    "stdout_b64": "ZnVuY3dpdGhhbGlhcyAoKSB7CgllY2hvICQoZm9vYWxpYXMpCn0KVGhpcyBpcyB0aGUgY29ycmVjdCBvdXRwdXQuCg==",
+    "stderr_b64": ""
+  }
+}

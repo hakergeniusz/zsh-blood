@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-27-unmatched-braces-after-matched-braces-are",
+  "script": "D09brace-27-unmatched-braces-after-matched-braces-are.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 27,
+    "status_line": 117,
+    "code_start_line": 116
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Unmatched braces after matched braces are left alone.",
+    "stdout": [
+      "1{.. 2{.. 3{.. 4{.. 5{.. 6{.. 7{.. 8{.. 9{.. 10{.."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1{.. 2{.. 3{.. 4{.. 5{.. 6{.. 7{.. 8{.. 9{.. 10{..\n",
+    "stderr": "",
+    "stdout_b64": "MXsuLiAyey4uIDN7Li4gNHsuLiA1ey4uIDZ7Li4gN3suLiA4ey4uIDl7Li4gMTB7Li4K",
+    "stderr_b64": ""
+  }
+}

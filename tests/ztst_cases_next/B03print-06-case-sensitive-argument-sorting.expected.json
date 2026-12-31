@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-06-case-sensitive-argument-sorting",
+  "script": "B03print-06-case-sensitive-argument-sorting.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 6,
+    "status_line": 40,
+    "code_start_line": 39
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "case-sensitive argument sorting",
+    "stdout": [
+      "B a c"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "B a c\n",
+    "stderr": "",
+    "stdout_b64": "QiBhIGMK",
+    "stderr_b64": ""
+  }
+}

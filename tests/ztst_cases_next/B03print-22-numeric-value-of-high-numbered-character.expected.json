@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-22-numeric-value-of-high-numbered-character",
+  "script": "B03print-22-numeric-value-of-high-numbered-character.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 22,
+    "status_line": 117,
+    "code_start_line": 116
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "numeric value of high numbered character",
+    "stdout": [
+      "f0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "f0\n",
+    "stderr": "",
+    "stdout_b64": "ZjAK",
+    "stderr_b64": ""
+  }
+}

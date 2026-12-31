@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-04-print-f-needs-a-format-specified",
+  "script": "B03print-04-print-f-needs-a-format-specified.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 4,
+    "status_line": 29,
+    "code_start_line": 28
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "print -f needs a format specified",
+    "stdout": [],
+    "stderr": [
+      "(eval):print:1: argument expected: -f"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):print:1: argument expected: -f\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnByaW50OjE6IGFyZ3VtZW50IGV4cGVjdGVkOiAtZgo="
+  }
+}

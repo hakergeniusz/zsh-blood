@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-69-unary-minus-doesn-t-apply-to-base-but-to-n",
+  "script": "C01arith-69-unary-minus-doesn-t-apply-to-base-but-to-n.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 69,
+    "status_line": 473,
+    "code_start_line": 472
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Unary minus doesn't apply to base but to number as a whole.",
+    "stdout": [
+      "-20"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "-20\n",
+    "stderr": "",
+    "stdout_b64": "LTIwCg==",
+    "stderr_b64": ""
+  }
+}

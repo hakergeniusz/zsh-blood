@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-18-l-cond",
+  "script": "C02cond-18-l-cond.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 18,
+    "status_line": 138,
+    "code_start_line": 137
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "-L cond",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

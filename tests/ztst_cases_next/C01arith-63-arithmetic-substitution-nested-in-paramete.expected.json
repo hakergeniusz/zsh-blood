@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-63-arithmetic-substitution-nested-in-paramete",
+  "script": "C01arith-63-arithmetic-substitution-nested-in-paramete.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 63,
+    "status_line": 419,
+    "code_start_line": 416
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Arithmetic substitution nested in parameter substitution",
+    "stdout": [
+      "3246"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "3246\n",
+    "stderr": "",
+    "stdout_b64": "MzI0Ngo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-19-error-using-unset-variable-as-index",
+  "script": "C01arith-19-error-using-unset-variable-as-index.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 19,
+    "status_line": 111,
+    "code_start_line": 110
+  },
+  "ztst": {
+    "status": "2",
+    "flags": "",
+    "description": "error using unset variable as index",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: newarray: assignment to invalid subscript range"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 2,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: newarray: assignment to invalid subscript range\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IG5ld2FycmF5OiBhc3NpZ25tZW50IHRvIGludmFsaWQgc3Vic2NyaXB0IHJhbmdlCg=="
+  }
+}

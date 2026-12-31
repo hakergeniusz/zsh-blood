@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-53-regression-test-for-examining-code-with-re",
+  "script": "C02cond-53-regression-test-for-examining-code-with-re.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 53,
+    "status_line": 357,
+    "code_start_line": 350
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test for examining code with regular expression match",
+    "stdout": [
+      "crashme () {",
+      "\tif [[ $1 =~ ^http:* ]]",
+      "\tthen",
+      "\t\turl=${1#*=} ",
+      "\tfi",
+      "}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "crashme () {\n\tif [[ $1 =~ ^http:* ]]\n\tthen\n\t\turl=${1#*=} \n\tfi\n}\n",
+    "stderr": "",
+    "stdout_b64": "Y3Jhc2htZSAoKSB7CglpZiBbWyAkMSA9fiBeaHR0cDoqIF1dCgl0aGVuCgkJdXJsPSR7MSMqPX0gCglmaQp9Cg==",
+    "stderr_b64": ""
+  }
+}

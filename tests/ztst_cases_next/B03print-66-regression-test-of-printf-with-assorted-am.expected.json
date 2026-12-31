@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-66-regression-test-of-printf-with-assorted-am",
+  "script": "B03print-66-regression-test-of-printf-with-assorted-am.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 66,
+    "status_line": 348,
+    "code_start_line": 340
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "regression test of printf with assorted ambiguous options or formats",
+    "stdout": [
+      "------x"
+    ],
+    "stderr": [
+      "(eval):printf:3: not enough arguments"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "------x\n",
+    "stderr": "(eval):printf:3: not enough arguments\n",
+    "stdout_b64": "LS0tLS0teAo=",
+    "stderr_b64": "KGV2YWwpOnByaW50ZjozOiBub3QgZW5vdWdoIGFyZ3VtZW50cwo="
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-04-regression-test-function-f",
+  "script": "C04funcdef-04-regression-test-function-f.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 4,
+    "status_line": 38,
+    "code_start_line": 34
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Regression test: 'function f$$ () { ... }'",
+    "stdout": [
+      "regress expansion of function names"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "regress expansion of function names\n",
+    "stderr": "",
+    "stdout_b64": "cmVncmVzcyBleHBhbnNpb24gb2YgZnVuY3Rpb24gbmFtZXMK",
+    "stderr_b64": ""
+  }
+}

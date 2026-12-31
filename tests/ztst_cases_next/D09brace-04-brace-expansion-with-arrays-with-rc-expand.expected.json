@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-04-brace-expansion-with-arrays-with-rc-expand",
+  "script": "D09brace-04-brace-expansion-with-arrays-with-rc-expand.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 4,
+    "status_line": 23,
+    "code_start_line": 22
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Brace expansion with arrays, with RC_EXPAND_PARAM (2)",
+    "stdout": [
+      "a b conefoo ctwofoo cthreefoo conebar ctwobar cthreebar conebaz ctwobaz cthreebaz"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "a b conefoo ctwofoo cthreefoo conebar ctwobar cthreebar conebaz ctwobaz cthreebaz\n",
+    "stderr": "",
+    "stdout_b64": "YSBiIGNvbmVmb28gY3R3b2ZvbyBjdGhyZWVmb28gY29uZWJhciBjdHdvYmFyIGN0aHJlZWJhciBjb25lYmF6IGN0d29iYXogY3RocmVlYmF6Cg==",
+    "stderr_b64": ""
+  }
+}

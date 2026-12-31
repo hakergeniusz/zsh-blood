@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-21-brace-ccl-on",
+  "script": "D09brace-21-brace-ccl-on.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 21,
+    "status_line": 93,
+    "code_start_line": 90
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "BRACE_CCL on",
+    "stdout": [
+      "X1Y X2Y X5Y XaY XbY XcY XdY XeY XfY XgY XhY XiY XjY XkY XlY XmY XnY XoY XpY XqY XzY"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X1Y X2Y X5Y XaY XbY XcY XdY XeY XfY XgY XhY XiY XjY XkY XlY XmY XnY XoY XpY XqY XzY\n",
+    "stderr": "",
+    "stdout_b64": "WDFZIFgyWSBYNVkgWGFZIFhiWSBYY1kgWGRZIFhlWSBYZlkgWGdZIFhoWSBYaVkgWGpZIFhrWSBYbFkgWG1ZIFhuWSBYb1kgWHBZIFhxWSBYelkK",
+    "stderr_b64": ""
+  }
+}

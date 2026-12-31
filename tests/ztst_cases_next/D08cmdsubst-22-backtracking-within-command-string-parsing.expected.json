@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D08cmdsubst-22-backtracking-within-command-string-parsing",
+  "script": "D08cmdsubst-22-backtracking-within-command-string-parsing.sh",
+  "source": {
+    "file": "D08cmdsubst.ztst",
+    "block": 22,
+    "status_line": 154,
+    "code_start_line": 152
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "backtracking within command string parsing with alias still pending",
+    "stdout": [
+      "this just works, OK?"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "this just works, OK?\n",
+    "stderr": "",
+    "stdout_b64": "dGhpcyBqdXN0IHdvcmtzLCBPSz8K",
+    "stderr_b64": ""
+  }
+}

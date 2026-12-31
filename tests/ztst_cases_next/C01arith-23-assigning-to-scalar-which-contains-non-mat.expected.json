@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-23-assigning-to-scalar-which-contains-non-mat",
+  "script": "C01arith-23-assigning-to-scalar-which-contains-non-mat.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 23,
+    "status_line": 134,
+    "code_start_line": 131
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "assigning to scalar which contains non-math string",
+    "stdout": [
+      "32"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "32\n",
+    "stderr": "",
+    "stdout_b64": "MzIK",
+    "stderr_b64": ""
+  }
+}

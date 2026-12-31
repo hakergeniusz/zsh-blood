@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-34-autoload-r-is-permissive",
+  "script": "C04funcdef-34-autoload-r-is-permissive.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 34,
+    "status_line": 409,
+    "code_start_line": 402
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "autoload -r is permissive",
+    "stdout": [
+      "I have been loaded by default path."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "I have been loaded by default path.\n",
+    "stderr": "",
+    "stdout_b64": "SSBoYXZlIGJlZW4gbG9hZGVkIGJ5IGRlZmF1bHQgcGF0aC4K",
+    "stderr_b64": ""
+  }
+}

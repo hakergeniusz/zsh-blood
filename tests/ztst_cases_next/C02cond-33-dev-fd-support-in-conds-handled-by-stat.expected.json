@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-33-dev-fd-support-in-conds-handled-by-stat",
+  "script": "C02cond-33-dev-fd-support-in-conds-handled-by-stat.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 33,
+    "status_line": 215,
+    "code_start_line": 209
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "dD",
+    "description": "/dev/fd support in conds handled by stat",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "#define HAVE_FIFOS 1 #define PATH_DEV_FD 1\n",
+    "stderr": "",
+    "stdout_b64": "I2RlZmluZSBIQVZFX0ZJRk9TIDEgI2RlZmluZSBQQVRIX0RFVl9GRCAxCg==",
+    "stderr_b64": ""
+  }
+}

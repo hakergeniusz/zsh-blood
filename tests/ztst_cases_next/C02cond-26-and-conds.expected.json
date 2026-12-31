@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-26-and-conds",
+  "script": "C02cond-26-and-conds.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 26,
+    "status_line": 184,
+    "code_start_line": 183
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "< and > conds",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

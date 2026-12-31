@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-52-error-message-for-unknown-infix-condition",
+  "script": "C02cond-52-error-message-for-unknown-infix-condition.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 52,
+    "status_line": 347,
+    "code_start_line": 346
+  },
+  "ztst": {
+    "status": "2",
+    "flags": "",
+    "description": "Error message for unknown infix condition",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: unknown condition: -fail"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 2,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: unknown condition: -fail\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IHVua25vd24gY29uZGl0aW9uOiAtZmFpbAo="
+  }
+}

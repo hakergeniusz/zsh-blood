@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-24-width-specified-in-format-specifier",
+  "script": "B03print-24-width-specified-in-format-specifier.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 24,
+    "status_line": 125,
+    "code_start_line": 124
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "width specified in format specifier",
+    "stdout": [
+      "  c"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "  c\n",
+    "stderr": "",
+    "stdout_b64": "ICBjCg==",
+    "stderr_b64": ""
+  }
+}

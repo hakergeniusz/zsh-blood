@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-64-printf-into-an-array-variable",
+  "script": "B03print-64-printf-into-an-array-variable.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 64,
+    "status_line": 331,
+    "code_start_line": 328
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "printf into an array variable",
+    "stdout": [
+      "typeset -a foo=( '1  one' '2  two' '3 three' )"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -a foo=( '1  one' '2  two' '3 three' )\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtYSBmb289KCAnMSAgb25lJyAnMiAgdHdvJyAnMyB0aHJlZScgKQo=",
+    "stderr_b64": ""
+  }
+}

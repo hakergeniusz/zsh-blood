@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-18-numeric-range-expansion-step-alignment-2",
+  "script": "D09brace-18-numeric-range-expansion-step-alignment-2.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 18,
+    "status_line": 79,
+    "code_start_line": 78
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Numeric range expansion, step alignment (2)",
+    "stdout": [
+      "X31Y X28Y X25Y X22Y X19Y X16Y X13Y X10Y X7Y X4Y X1Y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X31Y X28Y X25Y X22Y X19Y X16Y X13Y X10Y X7Y X4Y X1Y\n",
+    "stderr": "",
+    "stdout_b64": "WDMxWSBYMjhZIFgyNVkgWDIyWSBYMTlZIFgxNlkgWDEzWSBYMTBZIFg3WSBYNFkgWDFZCg==",
+    "stderr_b64": ""
+  }
+}

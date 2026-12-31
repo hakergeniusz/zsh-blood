@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-11-numeric-range-expansion-decreasing",
+  "script": "D09brace-11-numeric-range-expansion-decreasing.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 11,
+    "status_line": 51,
+    "code_start_line": 50
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Numeric range expansion, decreasing",
+    "stdout": [
+      "X4Y X3Y X2Y X1Y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X4Y X3Y X2Y X1Y\n",
+    "stderr": "",
+    "stdout_b64": "WDRZIFgzWSBYMlkgWDFZCg==",
+    "stderr_b64": ""
+  }
+}

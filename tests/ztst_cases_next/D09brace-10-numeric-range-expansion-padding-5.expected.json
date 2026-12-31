@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-10-numeric-range-expansion-padding-5",
+  "script": "D09brace-10-numeric-range-expansion-padding-5.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 10,
+    "status_line": 47,
+    "code_start_line": 46
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Numeric range expansion, padding (5)",
+    "stdout": [
+      "X007Y X008Y X009Y X010Y X011Y X012Y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X007Y X008Y X009Y X010Y X011Y X012Y\n",
+    "stderr": "",
+    "stdout_b64": "WDAwN1kgWDAwOFkgWDAwOVkgWDAxMFkgWDAxMVkgWDAxMlkK",
+    "stderr_b64": ""
+  }
+}

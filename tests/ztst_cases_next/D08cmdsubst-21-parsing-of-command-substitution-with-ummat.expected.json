@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D08cmdsubst-21-parsing-of-command-substitution-with-ummat",
+  "script": "D08cmdsubst-21-parsing-of-command-substitution-with-ummat.sh",
+  "source": {
+    "file": "D08cmdsubst.ztst",
+    "block": 21,
+    "status_line": 149,
+    "code_start_line": 138
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Parsing of command substitution with ummatched parentheses: with frills",
+    "stdout": [
+      "before start Universe began with u and ended with a crunch end after"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "before start Universe began with u and ended with a crunch end after\n",
+    "stderr": "",
+    "stdout_b64": "YmVmb3JlIHN0YXJ0IFVuaXZlcnNlIGJlZ2FuIHdpdGggdSBhbmQgZW5kZWQgd2l0aCBhIGNydW5jaCBlbmQgYWZ0ZXIK",
+    "stderr_b64": ""
+  }
+}

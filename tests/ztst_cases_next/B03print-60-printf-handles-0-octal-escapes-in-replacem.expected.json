@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-60-printf-handles-0-octal-escapes-in-replacem",
+  "script": "B03print-60-printf-handles-0-octal-escapes-in-replacem.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 60,
+    "status_line": 284,
+    "code_start_line": 283
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "printf handles \\0... octal escapes in replacement text",
+    "stdout": [
+      "S"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "S\n",
+    "stderr": "",
+    "stdout_b64": "Uwo=",
+    "stderr_b64": ""
+  }
+}

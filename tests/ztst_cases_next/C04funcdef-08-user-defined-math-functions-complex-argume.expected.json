@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-08-user-defined-math-functions-complex-argume",
+  "script": "C04funcdef-08-user-defined-math-functions-complex-argume.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 8,
+    "status_line": 76,
+    "code_start_line": 66
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "User-defined math functions, complex argument handling",
+    "stdout": [
+      "1",
+      "23"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1\n23\n",
+    "stderr": "",
+    "stdout_b64": "MQoyMwo=",
+    "stderr_b64": ""
+  }
+}

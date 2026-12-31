@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-60-another-tricky-case-that-is-actually-a-com",
+  "script": "C01arith-60-another-tricky-case-that-is-actually-a-com.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 60,
+    "status_line": 395,
+    "code_start_line": 393
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Another tricky case that is actually a command substitution",
+    "stdout": [
+      "aone subst",
+      "two substb"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "aone subst\ntwo substb\n",
+    "stderr": "",
+    "stdout_b64": "YW9uZSBzdWJzdAp0d28gc3Vic3RiCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-15-anonymous-function-with-patterns-in-loop",
+  "script": "C04funcdef-15-anonymous-function-with-patterns-in-loop.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 15,
+    "status_line": 196,
+    "code_start_line": 182
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Anonymous function with patterns in loop",
+    "stdout": [
+      "1 is odd",
+      "2 is even",
+      "2 is prime",
+      "3 is odd",
+      "3 is prime",
+      "4 is even",
+      "5 is odd",
+      "5 is prime",
+      "6 is even",
+      "7 is odd",
+      "7 is prime",
+      "8 is even",
+      "9 is odd"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 is odd\n2 is even\n2 is prime\n3 is odd\n3 is prime\n4 is even\n5 is odd\n5 is prime\n6 is even\n7 is odd\n7 is prime\n8 is even\n9 is odd\n",
+    "stderr": "",
+    "stdout_b64": "MSBpcyBvZGQKMiBpcyBldmVuCjIgaXMgcHJpbWUKMyBpcyBvZGQKMyBpcyBwcmltZQo0IGlzIGV2ZW4KNSBpcyBvZGQKNSBpcyBwcmltZQo2IGlzIGV2ZW4KNyBpcyBvZGQKNyBpcyBwcmltZQo4IGlzIGV2ZW4KOSBpcyBvZGQK",
+    "stderr_b64": ""
+  }
+}

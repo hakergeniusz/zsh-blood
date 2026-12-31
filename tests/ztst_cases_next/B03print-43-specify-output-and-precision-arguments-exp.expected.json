@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-43-specify-output-and-precision-arguments-exp",
+  "script": "B03print-43-specify-output-and-precision-arguments-exp.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 43,
+    "status_line": 206,
+    "code_start_line": 205
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "specify output and precision arguments explicitly",
+    "stdout": [
+      "0003"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0003\n",
+    "stderr": "",
+    "stdout_b64": "MDAwMwo=",
+    "stderr_b64": ""
+  }
+}

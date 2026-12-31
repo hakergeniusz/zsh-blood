@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-25-char-char-ranges-reverse",
+  "script": "D09brace-25-char-char-ranges-reverse.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 25,
+    "status_line": 109,
+    "code_start_line": 108
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "{char..char} ranges, reverse",
+    "stdout": [
+      "crumbsyooh crumbsxooh crumbswooh crumbsvooh crumbsuooh crumbstooh crumbssooh crumbsrooh crumbsqooh crumbspooh"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "crumbsyooh crumbsxooh crumbswooh crumbsvooh crumbsuooh crumbstooh crumbssooh crumbsrooh crumbsqooh crumbspooh\n",
+    "stderr": "",
+    "stdout_b64": "Y3J1bWJzeW9vaCBjcnVtYnN4b29oIGNydW1ic3dvb2ggY3J1bWJzdm9vaCBjcnVtYnN1b29oIGNydW1ic3Rvb2ggY3J1bWJzc29vaCBjcnVtYnNyb29oIGNydW1ic3Fvb2ggY3J1bWJzcG9vaAo=",
+    "stderr_b64": ""
+  }
+}

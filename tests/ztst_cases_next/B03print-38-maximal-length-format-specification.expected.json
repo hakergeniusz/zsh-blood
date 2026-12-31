@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-38-maximal-length-format-specification",
+  "script": "B03print-38-maximal-length-format-specification.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 38,
+    "status_line": 186,
+    "code_start_line": 185
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "maximal length format specification",
+    "stdout": [
+      "+00123  x"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "+00123  x\n",
+    "stderr": "",
+    "stdout_b64": "KzAwMTIzICB4Cg==",
+    "stderr_b64": ""
+  }
+}

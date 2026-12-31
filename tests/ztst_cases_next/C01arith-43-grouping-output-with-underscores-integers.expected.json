@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-43-grouping-output-with-underscores-integers",
+  "script": "C01arith-43-grouping-output-with-underscores-integers.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 43,
+    "status_line": 284,
+    "code_start_line": 277
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Grouping output with underscores: integers",
+    "stdout": [
+      "1_000_000",
+      "0x10_000",
+      "0x8000_0000"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1_000_000\n0x10_000\n0x8000_0000\n",
+    "stderr": "",
+    "stdout_b64": "MV8wMDBfMDAwCjB4MTBfMDAwCjB4ODAwMF8wMDAwCg==",
+    "stderr_b64": ""
+  }
+}

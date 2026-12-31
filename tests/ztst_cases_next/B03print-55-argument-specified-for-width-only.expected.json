@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-55-argument-specified-for-width-only",
+  "script": "B03print-55-argument-specified-for-width-only.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 55,
+    "status_line": 263,
+    "code_start_line": 262
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "argument specified for width only",
+    "stdout": [
+      "00"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "00\n",
+    "stderr": "",
+    "stdout_b64": "MDAK",
+    "stderr_b64": ""
+  }
+}

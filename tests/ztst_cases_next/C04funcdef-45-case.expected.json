@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-45-case",
+  "script": "C04funcdef-45-case.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 45,
+    "status_line": 535,
+    "code_start_line": 530
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "",
+    "stdout": [],
+    "stderr": [
+      "fn:4: maximum nested function level reached; increase FUNCNEST?"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "fn:4: maximum nested function level reached; increase FUNCNEST?\n",
+    "stdout_b64": "",
+    "stderr_b64": "Zm46NDogbWF4aW11bSBuZXN0ZWQgZnVuY3Rpb24gbGV2ZWwgcmVhY2hlZDsgaW5jcmVhc2UgRlVOQ05FU1Q/Cg=="
+  }
+}

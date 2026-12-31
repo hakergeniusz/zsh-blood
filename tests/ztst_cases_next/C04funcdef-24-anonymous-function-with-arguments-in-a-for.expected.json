@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-24-anonymous-function-with-arguments-in-a-for",
+  "script": "C04funcdef-24-anonymous-function-with-arguments-in-a-for.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 24,
+    "status_line": 310,
+    "code_start_line": 308
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Anonymous function with arguments in a form nobody sane would ever use but unfortunately we have to support anyway",
+    "stdout": [
+      "anon func",
+      "lsfoo"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "anon func\nlsfoo\n",
+    "stderr": "",
+    "stdout_b64": "YW5vbiBmdW5jCmxzZm9vCg==",
+    "stderr_b64": ""
+  }
+}

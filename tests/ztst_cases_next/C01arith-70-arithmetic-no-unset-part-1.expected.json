@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-70-arithmetic-no-unset-part-1",
+  "script": "C01arith-70-arithmetic-no-unset-part-1.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 70,
+    "status_line": 479,
+    "code_start_line": 476
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Arithmetic, NO_UNSET part 1",
+    "stdout": [],
+    "stderr": [
+      "(eval):2: noexist: parameter not set"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):2: noexist: parameter not set\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjI6IG5vZXhpc3Q6IHBhcmFtZXRlciBub3Qgc2V0Cg=="
+  }
+}

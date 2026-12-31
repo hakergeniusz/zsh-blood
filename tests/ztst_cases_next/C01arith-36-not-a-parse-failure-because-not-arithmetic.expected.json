@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-36-not-a-parse-failure-because-not-arithmetic",
+  "script": "C01arith-36-not-a-parse-failure-because-not-arithmetic.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 36,
+    "status_line": 190,
+    "code_start_line": 188
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "not a parse failure because not arithmetic",
+    "stdout": [
+      "+ OK Worked"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "+ OK Worked\n",
+    "stderr": "",
+    "stdout_b64": "KyBPSyBXb3JrZWQK",
+    "stderr_b64": ""
+  }
+}

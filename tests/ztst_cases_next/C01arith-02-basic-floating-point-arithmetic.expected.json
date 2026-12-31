@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-02-basic-floating-point-arithmetic",
+  "script": "C01arith-02-basic-floating-point-arithmetic.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 2,
+    "status_line": 18,
+    "code_start_line": 12
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "basic floating point arithmetic",
+    "stdout": [
+      "31415"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "31415\n",
+    "stderr": "",
+    "stdout_b64": "MzE0MTUK",
+    "stderr_b64": ""
+  }
+}

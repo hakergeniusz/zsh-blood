@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-59-explicit-null-after-in-format-specifier",
+  "script": "B03print-59-explicit-null-after-in-format-specifier.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 59,
+    "status_line": 280,
+    "code_start_line": 279
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "explicit null after % in format specifier",
+    "stdout": [],
+    "stderr": [
+      "(eval):printf:1: %: invalid directive"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):printf:1: %: invalid directive\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOnByaW50ZjoxOiAlOiBpbnZhbGlkIGRpcmVjdGl2ZQo="
+  }
+}

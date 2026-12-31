@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-23-using-x25-to-print-a-literal-in-format",
+  "script": "B03print-23-using-x25-to-print-a-literal-in-format.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 23,
+    "status_line": 121,
+    "code_start_line": 120
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "using \\x25 to print a literal % in format",
+    "stdout": [
+      "%s"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "%s\n",
+    "stderr": "",
+    "stdout_b64": "JXMK",
+    "stderr_b64": ""
+  }
+}

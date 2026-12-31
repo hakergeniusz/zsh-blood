@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-47-functions-c",
+  "script": "C04funcdef-47-functions-c.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 47,
+    "status_line": 555,
+    "code_start_line": 547
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "functions -c",
+    "stdout": [
+      "This function is called tbc.",
+      "This function is called newcopy.",
+      "This function is called newcopy."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "This function is called tbc.\nThis function is called newcopy.\nThis function is called newcopy.\n",
+    "stderr": "",
+    "stdout_b64": "VGhpcyBmdW5jdGlvbiBpcyBjYWxsZWQgdGJjLgpUaGlzIGZ1bmN0aW9uIGlzIGNhbGxlZCBuZXdjb3B5LgpUaGlzIGZ1bmN0aW9uIGlzIGNhbGxlZCBuZXdjb3B5Lgo=",
+    "stderr_b64": ""
+  }
+}

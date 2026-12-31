@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-28-autoload-containing-eval",
+  "script": "C04funcdef-28-autoload-containing-eval.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 28,
+    "status_line": 349,
+    "code_start_line": 342
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "autoload containing eval",
+    "stdout": [
+      "oops was successfully autoloaded",
+      "oops () {",
+      "  print oops was successfully autoloaded",
+      "}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "oops was successfully autoloaded\noops () {\n  print oops was successfully autoloaded\n}\n",
+    "stderr": "",
+    "stdout_b64": "b29wcyB3YXMgc3VjY2Vzc2Z1bGx5IGF1dG9sb2FkZWQKb29wcyAoKSB7CiAgcHJpbnQgb29wcyB3YXMgc3VjY2Vzc2Z1bGx5IGF1dG9sb2FkZWQKfQo=",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-23-ot-cond",
+  "script": "C02cond-23-ot-cond.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 23,
+    "status_line": 175,
+    "code_start_line": 174
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "-ot cond",
+    "stdout": [],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "stdout_b64": "",
+    "stderr_b64": ""
+  }
+}

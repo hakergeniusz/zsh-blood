@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-35-double-quotes-are-not-treated-specially-in",
+  "script": "C01arith-35-double-quotes-are-not-treated-specially-in.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 35,
+    "status_line": 185,
+    "code_start_line": 183
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Double quotes are not treated specially in arithmetic",
+    "stdout": [
+      "42"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "42\n",
+    "stderr": "",
+    "stdout_b64": "NDIK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-44-grouping-output-with-underscores-floating",
+  "script": "C01arith-44-grouping-output-with-underscores-floating.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 44,
+    "status_line": 290,
+    "code_start_line": 289
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Grouping output with underscores: floating point",
+    "stdout": [
+      "610_351.562_5"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "610_351.562_5\n",
+    "stderr": "",
+    "stdout_b64": "NjEwXzM1MS41NjJfNQo=",
+    "stderr_b64": ""
+  }
+}

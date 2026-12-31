@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-68-allow-rvalue-but-not-lvalue-operations-wit",
+  "script": "C01arith-68-allow-rvalue-but-not-lvalue-operations-wit.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 68,
+    "status_line": 465,
+    "code_start_line": 459
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Allow rvalue but not lvalue operations with result of increment",
+    "stdout": [
+      "4",
+      "3",
+      "6",
+      "4"
+    ],
+    "stderr": [
+      "(eval):6: bad math expression: lvalue required"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "4\n3\n6\n4\n",
+    "stderr": "(eval):6: bad math expression: lvalue required\n",
+    "stdout_b64": "NAozCjYKNAo=",
+    "stderr_b64": "KGV2YWwpOjY6IGJhZCBtYXRoIGV4cHJlc3Npb246IGx2YWx1ZSByZXF1aXJlZAo="
+  }
+}

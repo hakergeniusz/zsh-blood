@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-13-numeric-range-expansion-negative-numbers-1",
+  "script": "D09brace-13-numeric-range-expansion-negative-numbers-1.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 13,
+    "status_line": 59,
+    "code_start_line": 58
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Numeric range expansion, negative numbers (1)",
+    "stdout": [
+      "X-4Y X-3Y X-2Y X-1Y X0Y X1Y X2Y X3Y X4Y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X-4Y X-3Y X-2Y X-1Y X0Y X1Y X2Y X3Y X4Y\n",
+    "stderr": "",
+    "stdout_b64": "WC00WSBYLTNZIFgtMlkgWC0xWSBYMFkgWDFZIFgyWSBYM1kgWDRZCg==",
+    "stderr_b64": ""
+  }
+}

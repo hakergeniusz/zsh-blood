@@ -1,0 +1,45 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C02cond-59-o-invalidoption",
+  "script": "C02cond-59-o-invalidoption.sh",
+  "source": {
+    "file": "C02cond.ztst",
+    "block": 59,
+    "status_line": 437,
+    "code_start_line": 431
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "-o invalidoption",
+    "stdout": [
+      "set: 1",
+      "unset: 3",
+      "in disjunction, true: 0",
+      "in disjunction, false: 1",
+      "negated: 3",
+      "in conjunction: 3"
+    ],
+    "stderr": [
+      "line 1: no warning",
+      "(eval):2: no such option: invalidoption",
+      "(eval):3: no such option: invalidoption",
+      "(eval):4: no such option: invalidoption",
+      "(eval):5: no such option: invalidoption",
+      "(eval):6: no such option: invalidoption"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "set: 1\nunset: 3\nin disjunction, true: 0\nin disjunction, false: 1\nnegated: 3\nin conjunction: 3\n",
+    "stderr": "line 1: no warning\n(eval):2: no such option: invalidoption\n(eval):3: no such option: invalidoption\n(eval):4: no such option: invalidoption\n(eval):5: no such option: invalidoption\n(eval):6: no such option: invalidoption\n",
+    "stdout_b64": "c2V0OiAxCnVuc2V0OiAzCmluIGRpc2p1bmN0aW9uLCB0cnVlOiAwCmluIGRpc2p1bmN0aW9uLCBmYWxzZTogMQpuZWdhdGVkOiAzCmluIGNvbmp1bmN0aW9uOiAzCg==",
+    "stderr_b64": "bGluZSAxOiBubyB3YXJuaW5nCihldmFsKToyOiBubyBzdWNoIG9wdGlvbjogaW52YWxpZG9wdGlvbgooZXZhbCk6Mzogbm8gc3VjaCBvcHRpb246IGludmFsaWRvcHRpb24KKGV2YWwpOjQ6IG5vIHN1Y2ggb3B0aW9uOiBpbnZhbGlkb3B0aW9uCihldmFsKTo1OiBubyBzdWNoIG9wdGlvbjogaW52YWxpZG9wdGlvbgooZXZhbCk6Njogbm8gc3VjaCBvcHRpb246IGludmFsaWRvcHRpb24K"
+  }
+}

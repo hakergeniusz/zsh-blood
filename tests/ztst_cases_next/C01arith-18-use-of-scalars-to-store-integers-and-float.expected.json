@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C01arith-18-use-of-scalars-to-store-integers-and-float",
+  "script": "C01arith-18-use-of-scalars-to-store-integers-and-float.sh",
+  "source": {
+    "file": "C01arith.ztst",
+    "block": 18,
+    "status_line": 106,
+    "code_start_line": 101
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "use of scalars to store integers and floats",
+    "stdout": [
+      "3.5",
+      "4"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "3.5\n4\n",
+    "stderr": "",
+    "stdout_b64": "My41CjQK",
+    "stderr_b64": ""
+  }
+}

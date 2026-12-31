@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-24-char-char-ranges-ascii-ordering",
+  "script": "D09brace-24-char-char-ranges-ascii-ordering.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 24,
+    "status_line": 105,
+    "code_start_line": 104
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "{char..char} ranges, ASCII ordering",
+    "stdout": [
+      "gosh1cripes goshZcripes gosh[cripes gosh\\cripes gosh]cripes gosh^cripes gosh_cripes gosh`cripes goshacripes gosh2cripes"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "gosh1cripes goshZcripes gosh[cripes gosh\\cripes gosh]cripes gosh^cripes gosh_cripes gosh`cripes goshacripes gosh2cripes\n",
+    "stderr": "",
+    "stdout_b64": "Z29zaDFjcmlwZXMgZ29zaFpjcmlwZXMgZ29zaFtjcmlwZXMgZ29zaFxjcmlwZXMgZ29zaF1jcmlwZXMgZ29zaF5jcmlwZXMgZ29zaF9jcmlwZXMgZ29zaGBjcmlwZXMgZ29zaGFjcmlwZXMgZ29zaDJjcmlwZXMK",
+    "stderr_b64": ""
+  }
+}

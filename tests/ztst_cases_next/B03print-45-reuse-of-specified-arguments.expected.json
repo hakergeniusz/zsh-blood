@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-45-reuse-of-specified-arguments",
+  "script": "B03print-45-reuse-of-specified-arguments.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 45,
+    "status_line": 215,
+    "code_start_line": 214
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "reuse of specified arguments",
+    "stdout": [
+      " 1   3     5       7         9.EoL."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": " 1   3     5       7         9.EoL.\n",
+    "stderr": "",
+    "stdout_b64": "IDEgICAzICAgICA1ICAgICAgIDcgICAgICAgICA5LkVvTC4K",
+    "stderr_b64": ""
+  }
+}

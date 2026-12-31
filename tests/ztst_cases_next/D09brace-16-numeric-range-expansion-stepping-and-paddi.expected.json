@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "D09brace-16-numeric-range-expansion-stepping-and-paddi",
+  "script": "D09brace-16-numeric-range-expansion-stepping-and-paddi.sh",
+  "source": {
+    "file": "D09brace.ztst",
+    "block": 16,
+    "status_line": 71,
+    "code_start_line": 70
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Numeric range expansion, stepping and padding (1)",
+    "stdout": [
+      "X04Y X02Y X00Y X-2Y X-4Y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "X04Y X02Y X00Y X-2Y X-4Y\n",
+    "stderr": "",
+    "stdout_b64": "WDA0WSBYMDJZIFgwMFkgWC0yWSBYLTRZCg==",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "C04funcdef-13-command-not-found-handler-failure",
+  "script": "C04funcdef-13-command-not-found-handler-failure.sh",
+  "source": {
+    "file": "C04funcdef.ztst",
+    "block": 13,
+    "status_line": 158,
+    "code_start_line": 151
+  },
+  "ztst": {
+    "status": "42",
+    "flags": "",
+    "description": "Command not found handler, failure",
+    "stdout": [],
+    "stderr": [
+      "Your command:",
+      "ThisCommandDoesNotExistEither",
+      "has gone down the tubes.  Sorry."
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 42,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "Your command:\nThisCommandDoesNotExistEither\nhas gone down the tubes.  Sorry.\n",
+    "stdout_b64": "",
+    "stderr_b64": "WW91ciBjb21tYW5kOgpUaGlzQ29tbWFuZERvZXNOb3RFeGlzdEVpdGhlcgpoYXMgZ29uZSBkb3duIHRoZSB0dWJlcy4gIFNvcnJ5Lgo="
+  }
+}

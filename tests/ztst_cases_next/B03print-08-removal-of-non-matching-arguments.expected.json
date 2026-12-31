@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-08-removal-of-non-matching-arguments",
+  "script": "B03print-08-removal-of-non-matching-arguments.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 8,
+    "status_line": 48,
+    "code_start_line": 47
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "removal of non-matching arguments",
+    "stdout": [
+      "2 4 6"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "2 4 6\n",
+    "stderr": "",
+    "stdout_b64": "MiA0IDYK",
+    "stderr_b64": ""
+  }
+}

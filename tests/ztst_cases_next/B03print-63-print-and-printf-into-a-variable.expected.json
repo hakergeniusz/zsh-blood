@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-63-print-and-printf-into-a-variable",
+  "script": "B03print-63-print-and-printf-into-a-variable.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 63,
+    "status_line": 324,
+    "code_start_line": 319
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "print and printf into a variable",
+    "stdout": [
+      "typeset -g foo='once more'",
+      "typeset -g foo=$'into\\C-@the-breach\\C-@-'"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "typeset -g foo='once more'\ntypeset -g foo=$'into\\C-@the-breach\\C-@-'\n",
+    "stderr": "",
+    "stdout_b64": "dHlwZXNldCAtZyBmb289J29uY2UgbW9yZScKdHlwZXNldCAtZyBmb289JCdpbnRvXEMtQHRoZS1icmVhY2hcQy1ALScK",
+    "stderr_b64": ""
+  }
+}

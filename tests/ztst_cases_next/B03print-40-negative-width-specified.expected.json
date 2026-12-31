@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "B03print-40-negative-width-specified",
+  "script": "B03print-40-negative-width-specified.sh",
+  "source": {
+    "file": "B03print.ztst",
+    "block": 40,
+    "status_line": 194,
+    "code_start_line": 193
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "negative width specified",
+    "stdout": [
+      "good morning"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "good morning\n",
+    "stderr": "",
+    "stdout_b64": "Z29vZCBtb3JuaW5nCg==",
+    "stderr_b64": ""
+  }
+}
