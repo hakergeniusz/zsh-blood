@@ -530,6 +530,42 @@ fn zshb_notfound_message(env: core.Env, name: str) -> str needs { std.sys.Fs } {
     }
 }
 
+/// Emit a zsh-style xtrace line for a simple command when `xtrace`/`set -x`
+/// is enabled. Format: `+<script>:<line>> <command>` (or `+<script>>` when
+/// the line cannot be recovered). Only the common builtin/argument form is
+/// reconstructed; quoting fidelity is a later parity stage.
+pub fn zshb_xtrace(env: core.Env, name: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+    let on = match env.options.lookup("xtrace") {
+        .Some(v) => v,
+        .None => match env.options.lookup("XTRACE") {
+            .Some(v) => v,
+            .None => env.option_enabled("xtrace"),
+        },
+    }
+    if !on { return }
+    let cmd = if args.len() > 0 {
+        "${name} ${std.text.join(args, " ")}"
+    } else {
+        name.clone()
+    }
+    let needle = if args.len() > 0 {
+        args[0].clone()
+    } else {
+        name.clone()
+    }
+    let line = zshb_source_line(env, needle)
+    let path = env.argv0.clone()
+    let text = if line > 0 {
+        "+${path}:${line}> ${cmd}\n"
+    } else if env.argv0.len() > 0 && env.argv0 != "zsh-blood" {
+        "+${path}> ${cmd}\n"
+    } else {
+        "+${path}> ${cmd}\n"
+    }
+    let bytes = std.bytes.of_str(text)
+    std.sys.Stdio.write_err_bytes(bytes.view_of()) catch { _ => () }
+}
+
 /// Location prefix (`path:line: `) for a fatal readonly error. The failing
 /// assignment operand (e.g. `x=20`) disambiguates repeated `readonly x=...`
 /// lines; a bare name is the fallback needle. Returns "" when unlocated.

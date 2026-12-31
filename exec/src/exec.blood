@@ -1557,6 +1557,9 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         i = i + 1
     }
 
+    // xtrace: print the command before executing it while the option is on.
+    zshb_xtrace(env, name.clone(), args.clone())
+
     // Loop control reserved words (must precede function/builtin dispatch).
     if name == "break" {
         return er_break()
