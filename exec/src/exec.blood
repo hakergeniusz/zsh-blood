@@ -4279,6 +4279,22 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
             }
             continue
         }
+        if zshb_redir_is_rw(r) {
+            let target = exec_expand_str(mut env, clone_word(r.target))
+            let path = shell_resolve_path(env, target)
+            let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+            if !exists { let _ = prepare_redir_file(path.clone(), false) }
+            let sink = RedirSink.File { path: path.clone(), append: true }
+            let use_fd = if r.fd < 0 { 0 } else { r.fd }
+            if use_fd == 0 {
+                if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
+                plan.stdin_parts.push(InputPart.File { path: path.clone() })
+                plan_extra_set(mut plan, 0, clone_sink(sink))
+            } else {
+                plan_extra_set(mut plan, use_fd, sink)
+            }
+            continue
+        }
         match r.kind {
             .Read => {
                 if !in_explicit { plan.stdin_parts = Vec.new<InputPart>(); in_explicit = true }
@@ -4416,7 +4432,23 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                     } else {
                         expanded.clone()
                     }
-                    if is_numeric_name(num_text.clone()) {
+                    if expanded == "p" {
+                        let cpath = zshb_scalar(env, "__zshb_coproc_in")
+                        if cpath.len() == 0 {
+                            plan.had_error = true
+                        } else {
+                            let sink = RedirSink.File { path: cpath, append: true }
+                            if r.fd == 2 {
+                                plan.err = clone_sink(sink)
+                                plan.err_explicit = true
+                            } else if r.fd >= 3 {
+                                plan_extra_set(mut plan, r.fd, sink)
+                            } else {
+                                plan.out = sink
+                                plan.out_explicit = true
+                            }
+                        }
+                    } else if is_numeric_name(num_text.clone()) {
                         let n = std.num.parse_i64(num_text) catch { _ => 0 }
                         let target_fd = n.to_i32()
                         let mut_found = false
@@ -4484,7 +4516,37 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                     let num_text = if expanded.starts_with("&") {
                         expanded[1..expanded.len()].clone()
                     } else { expanded.clone() }
-                    if is_numeric_name(num_text.clone()) {
+                    if expanded == "p" {
+                        let cfn = zshb_scalar(env, "__zshb_coproc_fn")
+                        if cfn.len() > 0 && zshb_scalar(env, "__zshb_coproc_done") != "1" {
+                            let inpath = zshb_scalar(env, "__zshb_coproc_in")
+                            let pid = std.sys.Process.pid().to_u64()
+                            let outcap = "/tmp/zshb-coproc-${pid}-out"
+                            let _ = std.sys.Fs.write(outcap.clone(), Vec.new<u8>()) catch { _ => () }
+                            let saved_cap = env_get_scalar(env, "__zshb_cap")
+                            let saved_cap_in = env_get_scalar(env, "__zshb_cap_in")
+                            let saved_cap_err = env_get_scalar(env, "__zshb_cap_err")
+                            env_set_scalar(mut env, "__zshb_cap".clone(), outcap.clone(), false)
+                            env_set_scalar(mut env, "__zshb_cap_in".clone(), inpath.clone(), false)
+                            env_set_scalar(mut env, "__zshb_cap_err".clone(), "__parent_err__".clone(), false)
+                            let cargs_s = zshb_scalar(env, "__zshb_coproc_args")
+                            let cargs: Vec<str> = Vec.new<str>()
+                            if cargs_s.len() > 0 {
+                                let sp = cargs_s.split(" ")
+                                for x in sp { if x.len() > 0 { cargs.push(x.clone()) } }
+                            }
+                            let _ = zshb_call_function(mut env, cfn, cargs, Vec.new<core.Redirect>())
+                            env_set_scalar(mut env, "__zshb_cap".clone(), saved_cap, false)
+                            env_set_scalar(mut env, "__zshb_cap_in".clone(), saved_cap_in, false)
+                            env_set_scalar(mut env, "__zshb_cap_err".clone(), saved_cap_err, false)
+                            let ob = std.sys.Fs.read(outcap.clone()) catch { _ => Vec.new<u8>() }
+                            let ot = std.text.from_utf8_lossy(ob.view_of())
+                            env_set_scalar(mut env, "__zshb_coproc_out".clone(), ot, false)
+                            env_set_scalar(mut env, "__zshb_coproc_done".clone(), "1".clone(), false)
+                        }
+                        let data = zshb_scalar(env, "__zshb_coproc_out")
+                        plan.stdin_parts.push(InputPart.Data { text: data })
+                    } else if is_numeric_name(num_text.clone()) {
                         let n = std.num.parse_i64(num_text) catch { _ => 0 }
                         let fd_n = n.to_i32()
                         if fd_n >= 3 {
@@ -5955,6 +6017,10 @@ fn zshb_dynfd_name_heredoc(h: str) -> str {
     rest[0..colon].clone()
 }
 
+fn zshb_redir_is_rw(r: core.Redirect) -> bool {
+    r.fd != -2 && r.heredoc.starts_with("__zshb_rw__:")
+}
+
 fn zshb_redir_body(r: core.Redirect) -> str {
     let h = r.heredoc.clone()
     let prefix = "__zshb_dynfd__:"
@@ -5980,7 +6046,8 @@ fn zshb_render_redir(r: core.Redirect) -> str {
     } else if r.fd >= 0 {
         out.push_str("${r.fd}")
     }
-    let op = match r.kind {
+    let rw = zshb_redir_is_rw(r)
+    let op = if rw { "<>".clone() } else { match r.kind {
         .Read => "<".clone(),
         .Write => ">".clone(),
         .Append => ">>".clone(),
@@ -5992,12 +6059,12 @@ fn zshb_render_redir(r: core.Redirect) -> str {
         .HereDoc => "<<".clone(),
         .HereDocStrip => "<<".clone(),
         .HereString => "<<<".clone(),
-    }
+    } }
     out.push_str(op)
-    let tight = r.kind == core.RedirectKind.DupIn
+    let tight = !rw && (r.kind == core.RedirectKind.DupIn
         || r.kind == core.RedirectKind.DupOut
         || r.kind == core.RedirectKind.HereDoc
-        || r.kind == core.RedirectKind.HereDocStrip
+        || r.kind == core.RedirectKind.HereDocStrip)
     if !tight { out.push_byte(32) }
     out.push_str(zshb_render_word(clone_word(r.target)))
     out.into_str_lossy()

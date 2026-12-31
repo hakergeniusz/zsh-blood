@@ -517,6 +517,12 @@ fn parse_backtick_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKi
 
 fn parse_word_text(text: str, line: u64) -> core.Word fails { core.ParseError } {
     let parts: Vec<core.WordPart> = []
+    if text.len() >= 3 && text.ends_with(")") {
+        if text.starts_with("=(") || text.starts_with("<(") || text.starts_with(">(") {
+            parts.push(core.WordPart.Lit { text: text.clone(), quote: .Single })
+            return core.Word { parts: parts }
+        }
+    }
     let i: u64 = 0
     let n = text.len()
     let cur = ""
@@ -857,17 +863,23 @@ fn Parser.parse_redirect(mut p: Parser) -> core.Redirect fails { core.ParseError
         fail core.ParseError { message: "expected redirection target", line: p.peek_line() }
     }
     let target_raw = p.bump()
-    let kind = effective_redirect_kind(op_kind, target_raw.text.clone())
+    let is_rw = op_kind == .RedirIn && op.text == "<>"
+    let mut_kind = effective_redirect_kind(op_kind, target_raw.text.clone())
+    if is_rw { mut_kind = .Read }
+    let kind = mut_kind
     let target = token_to_word(target_raw)?
     let raw_heredoc = match p.heredoc_bodies.lookup(op_index) {
         .Some(body) => body.clone(),
         .None => "",
     }
-    let heredoc = if fd == -2 {
+    let mut_heredoc = if fd == -2 {
         "__zshb_dynfd__:${dyn_name}:${raw_heredoc}"
+    } else if is_rw {
+        "__zshb_rw__:"
     } else {
         raw_heredoc
     }
+    let heredoc = mut_heredoc
     core.Redirect { fd: fd, kind: kind, target: target, heredoc: heredoc }
 }
 

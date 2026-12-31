@@ -4,6 +4,7 @@ namespace syntax
 struct HeredocPending {
     delim: str
     strip_tabs: bool
+    quoted: bool
     start_line: u64
 }
 
@@ -491,6 +492,11 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
     loop {
         if l.at_end() { fail err("unterminated command substitution", start_line) }
         let b = l.peek()
+        if b == 60 && l.peek_at(1) == 60 && l.peek_at(2) == 60 {
+            out.push("<<<")
+            let _ = l.bump(); let _ = l.bump(); let _ = l.bump()
+            continue
+        }
         if b == 60 && l.peek_at(1) == 60 && l.peek_at(2) != 60 {
             let q = l.i + 2
             let strip = false
@@ -1035,6 +1041,55 @@ fn heredoc_delim_unquote(raw: str) -> str {
     out
 }
 
+fn heredoc_raw_is_quoted(raw: str) -> bool {
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == 39 || b == 34 || b == 92 { return true }
+        i = i + 1
+    }
+    false
+}
+
+fn heredoc_apply_continuations(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c == 92 && i + 1 < raw.len() {
+            let n = raw.byte(i + 1)
+            if n == 10 {
+                i = i + 2
+                continue
+            }
+            out.push_byte(c)
+            out.push_byte(n)
+            i = i + 2
+            continue
+        }
+        out.push_byte(c)
+        i = i + 1
+    }
+    out.into_str_lossy()
+}
+
+fn heredoc_strip_leading_tabs(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let at_start = true
+    let i: u64 = 0
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if at_start && c == 9 {
+            i = i + 1
+            continue
+        }
+        out.push_byte(c)
+        if c == 10 { at_start = true } else { at_start = false }
+        i = i + 1
+    }
+    out.into_str_lossy()
+}
+
 fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails { core.ParseError } {
     let body = ""
     loop {
@@ -1056,15 +1111,15 @@ fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails 
             if l.peek() == 10 {
                 let _ = l.bump()
             }
-            return make_token(.HereDoc, body, h.start_line)
+            let normalized = if h.quoted {
+                if h.strip_tabs { heredoc_strip_leading_tabs(body.clone()) } else { body.clone() }
+            } else {
+                let cont = heredoc_apply_continuations(body.clone())
+                if h.strip_tabs { heredoc_strip_leading_tabs(cont) } else { cont }
+            }
+            return make_token(.HereDoc, normalized, h.start_line)
         }
-        // With <<- zsh removes all leading tabs from body lines, not just
-        // from the delimiter used for comparison.
-        if h.strip_tabs {
-            body.push(line[skip..line.len()].clone())
-        } else {
-            body.push(line)
-        }
+        body.push(line)
         if l.peek() == 10 {
             body.push("\n")
             let _ = l.bump()
@@ -1230,9 +1285,11 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
             }
             let delim_tok = l.lex_word()?
             let delim = heredoc_delim_value(delim_tok.text.clone())
+            let quoted = heredoc_raw_is_quoted(delim_tok.text.clone())
             l.heredocs.push(HeredocPending {
                 delim: delim,
                 strip_tabs: op_kind == .HereDocStrip,
+                quoted: quoted,
                 start_line: op_line,
             })
             out.push(delim_tok)

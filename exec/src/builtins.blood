@@ -16,12 +16,28 @@ pub fn is_builtin(name: str) -> bool {
         name == "trap" || name == "ulimit" || name == "history" ||
         name == "fc" || name == "time" || name == "emulate" ||
         name == "let" || name == "umask" || name == "whence" || name == "which" ||
-        name == "autoload" || name == "unfunction" || name == "functions" ||
+        name == "autoload" || name == "unfunction" || name == "functions" || name == "coproc" ||
         name == "integer" || name == "float"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if name == ":" || name == "true" { return er(0) }
+    if name == "coproc" {
+        if args.len() == 0 { return er(0) }
+        let cfn = args[0].clone()
+        let cargs: Vec<str> = Vec.new<str>()
+        let ci: u64 = 1
+        while ci < args.len() { cargs.push(args[ci].clone()); ci += 1 }
+        env_set_scalar(mut env, "__zshb_coproc_fn".clone(), cfn, false)
+        env_set_scalar(mut env, "__zshb_coproc_args".clone(), std.text.join(cargs, " "), false)
+        let pid = std.sys.Process.pid().to_u64()
+        let inpath = "/tmp/zshb-coproc-${pid}-in"
+        let _ = std.sys.Fs.write(inpath.clone(), Vec.new<u8>()) catch { _ => () }
+        env_set_scalar(mut env, "__zshb_coproc_in".clone(), inpath, false)
+        let _ = env.vars.remove("__zshb_coproc_out")
+        let _ = env.vars.remove("__zshb_coproc_done")
+        return er(0)
+    }
     if name == "false" { return er(1) }
     if name == "echo" || name == "print" || name == "printf" {
         let plan = if name == "printf" {
