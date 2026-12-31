@@ -729,28 +729,29 @@ fn split_ifs(env: core.Env, value: str) -> Vec<str> {
 
 fn split_on_bytes(value: str, delims: str, collapse_whitespace: bool) -> Vec<str> {
     let out: Vec<str> = Vec.new<str>()
-    let cur = ""
+    let vb = std.bytes.of_str(value)
+    let cur = std.bytes.Bytes.new()
     let i: u64 = 0
-    while i < value.len() {
-        let c = value.byte(i)
+    while i < vb.len() {
+        let c = vb[i]
         let is_delim = byte_in_str(c, delims)
         if is_delim {
             if collapse_whitespace {
                 if cur.len() > 0 {
-                    out.push(cur.clone())
-                    cur = ""
+                    out.push(std.text.from_utf8_lossy(cur.view_of()))
+                    cur = std.bytes.Bytes.new()
                 }
             } else {
-                out.push(cur.clone())
-                cur = ""
+                out.push(std.text.from_utf8_lossy(cur.view_of()))
+                cur = std.bytes.Bytes.new()
             }
         } else {
-            cur.push(value[i..i + 1])
+            cur.push_byte(c)
         }
         i = i + 1
     }
     if !collapse_whitespace || cur.len() > 0 {
-        out.push(cur)
+        out.push(std.text.from_utf8_lossy(cur.view_of()))
     }
     out
 }
@@ -2111,7 +2112,7 @@ fn run_cmdsub_capture(mut env: core.Env, body: str, backtick: bool) -> str
     let res = run_script_state(mut sub, script)
     let bytes = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
     let _ = std.sys.Fs.remove(path) catch { _ => () }
-    let text = std.sys.decode_utf8_lossy(bytes)
+    let text = zshb_bytes_to_internal(bytes.view_of())
     let end = text.len()
     while end > 0 && text.byte(end - 1) == 10 {
         end -= 1
@@ -3783,23 +3784,137 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     r
 }
 
+/// Encode one raw non-ASCII byte into the internal U+E000..U+E07F sentinel
+/// range so arbitrary bytes survive Blood's UTF-8 `str` values.
+fn push_byte_sentinel(mut out: std.bytes.Bytes, b: u8) {
+    let cp: u64 = 0xE000 + (b.to_u64() - 0x80)
+    out.push_byte((0xE0 | (cp >> 12)).to_u8())
+    out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+    out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+}
+
+/// Convert raw bytes into an internal string: valid UTF-8 is kept, isolated
+/// invalid bytes become sentinels in U+E000..U+E07F.
+pub fn zshb_bytes_to_internal(bytes: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let n = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        let b = bytes[i]
+        if b < 128 {
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        let mut_need: u64 = 0
+        if b >= 0xC2 && b <= 0xDF {
+            mut_need = 1
+        } else if b >= 0xE0 && b <= 0xEF {
+            mut_need = 2
+        } else if b >= 0xF0 && b <= 0xF4 {
+            mut_need = 3
+        }
+        let need = mut_need
+        let valid = need > 0 && i + need < n && {
+            let ok = true
+            let k: u64 = 1
+            while k <= need {
+                let c = bytes[i + k]
+                if c < 0x80 || c > 0xBF { ok = false; break }
+                k += 1
+            }
+            if ok && need == 2 {
+                let c1 = bytes[i + 1]
+                if b == 0xE0 && c1 < 0xA0 { ok = false }
+                if b == 0xED && c1 > 0x9F { ok = false }
+            }
+            if ok && need == 3 {
+                let c1 = bytes[i + 1]
+                if b == 0xF0 && c1 < 0x90 { ok = false }
+                if b == 0xF4 && c1 > 0x8F { ok = false }
+            }
+            ok
+        }
+        if valid {
+            let k: u64 = 0
+            while k <= need {
+                out.push_byte(bytes[i + k])
+                k += 1
+            }
+            i = i + need + 1
+        } else {
+            push_byte_sentinel(mut out, b)
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// Convert an internal string back to raw bytes, decoding U+E000..U+E07F
+/// sentinels to their original single bytes.
+pub fn zshb_internal_to_bytes(s: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let src = std.bytes.of_str(s.clone())
+    let n = src.len()
+    let i: u64 = 0
+    while i < n {
+        let b = src[i]
+        if b < 128 {
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        let mut_clen: u64 = 0
+        if b >= 0xC2 && b <= 0xDF { mut_clen = 2 }
+        else if b >= 0xE0 && b <= 0xEF { mut_clen = 3 }
+        else if b >= 0xF0 && b <= 0xF4 { mut_clen = 4 }
+        let clen = mut_clen
+        if clen > 0 && i + clen <= n {
+            let cp: u64 = if clen == 2 {
+                ((b & 31).to_u64() << 6) | (src[i + 1] & 63).to_u64()
+            } else if clen == 3 {
+                ((b & 15).to_u64() << 12) | ((src[i + 1] & 63).to_u64() << 6) |
+                    (src[i + 2] & 63).to_u64()
+            } else {
+                ((b & 7).to_u64() << 18) | ((src[i + 1] & 63).to_u64() << 12) |
+                    ((src[i + 2] & 63).to_u64() << 6) | (src[i + 3] & 63).to_u64()
+            }
+            if cp >= 0xE000 && cp <= 0xE07F {
+                out.push_byte((0x80 + (cp - 0xE000)).to_u8())
+            } else {
+                let k: u64 = 0
+                while k < clen {
+                    out.push_byte(src[i + k])
+                    k += 1
+                }
+            }
+            i += clen
+            continue
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    out.into_vec()
+}
+
 fn append_output_file(path: str, content: str) needs { std.sys.Fs } {
     if content.len() == 0 { return }
     let existing = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
     let bytes = std.bytes.Bytes.with_capacity(existing.len() + content.len())
     for byte in existing { bytes.push_byte(byte) }
-    bytes.push_str(content)
+    for byte in zshb_internal_to_bytes(content) { bytes.push_byte(byte) }
     std.sys.Fs.write(path, bytes.into_vec()) catch { _ => () }
 }
 
 fn emit_stream(sink: RedirSink, content: str) needs { std.sys.Fs, std.sys.Stdio } {
     if content.len() == 0 { return }
+    let raw = zshb_internal_to_bytes(content)
     match sink {
         .ParentOut => {
-            std.sys.Stdio.write_out(std.bytes.of_str(content).view_of()) catch { _ => () }
+            std.sys.Stdio.write_out(raw.view_of()) catch { _ => () }
         },
         .ParentErr => {
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(content).view_of()) catch { _ => () }
+            std.sys.Stdio.write_err_bytes(raw.view_of()) catch { _ => () }
         },
         .File { path, append: _ } => append_output_file(path, content),
     }
@@ -3893,7 +4008,17 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     if is_decl {
         let plan = make_redir_plan(mut env, redirs)
         if plan.had_error { return er(1) }
-        if name == "local" { scope_record_locals(mut env, args.clone()) }
+        if (name == "typeset" || name == "declare") && zshb_decl_has_p(args.clone()) {
+            let printed = builtin_typeset_p(env, args.clone())
+            emit_stream(plan.out, printed)
+            emit_stream(plan.err, "")
+            return er(0)
+        }
+        if name == "local" {
+            scope_record_locals(mut env, args.clone())
+        } else if scope_depth(env) > 0 && !zshb_decl_has_g(args.clone()) {
+            scope_record_locals(mut env, args.clone())
+        }
         let lits: Vec<DeclLit> = Vec.new<DeclLit>()
         for a in assigns {
             let raw = a.0
@@ -4156,7 +4281,7 @@ fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is
             let saved_env = clone_env(env)
             let frame = scope_enter(mut env)
             let r = if input.len() > 0 {
-                let txt = std.text.from_utf8_lossy(input.view_of())
+                let txt = zshb_bytes_to_internal(input.view_of())
                 env.vars.insert("__zshb_read_buf".clone(), core.Variable.Scalar { value: txt, exported: false, readonly: false })
                 let pid = std.sys.Process.pid().to_u64()
                 let n = next_cap_n(mut env)
@@ -4176,7 +4301,7 @@ fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is
             return (Vec.new<u8>(), r)
         }
         _ => {
-            let input_text = std.sys.decode_utf8_lossy(input)
+            let input_text = zshb_bytes_to_internal(input.view_of())
             let saved_read = env_get_scalar(env, "__zshb_read_buf")
             if is_last {
                 restore_scalar(mut env, "__zshb_read_buf", input_text)
@@ -4256,7 +4381,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
             return (Vec.new<u8>(), status)
         }
         emit_stream(plan.err, err)
-        return (std.bytes.of_str(out), status)
+        return (zshb_internal_to_bytes(out), status)
     }
 
     // External command.
@@ -5273,6 +5398,15 @@ fn zshb_builtin_whence(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
                 out.push("${nm}: shell built-in command\n")
             } else {
                 out.push("${nm}\n")
+            }
+            continue
+        }
+        let ext = resolve_external_path(env, nm.clone())
+        if ext.len() > 0 {
+            if verbose {
+                out.push("${nm} is ${ext}\n")
+            } else {
+                out.push("${ext}\n")
             }
             continue
         }

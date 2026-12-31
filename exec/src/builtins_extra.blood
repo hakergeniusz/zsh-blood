@@ -634,7 +634,7 @@ fn latin1_text(b: [u8]) -> str {
 
 fn finalize_plan(move out: std.bytes.Bytes, fd: i32, status: i32, err: str, err_kind: i32) -> PrintPlan {
     let bytes = out.into_vec()
-    let text = latin1_text(bytes.view_of())
+    let text = zshb_bytes_to_internal(bytes.view_of())
     PrintPlan { text: text, bytes: bytes, fd: fd, status: status, err: err.clone(), err_kind: err_kind }
 }
 
@@ -917,6 +917,13 @@ fn char_quote_value(s: str) -> i64 {
     let c0 = b[i]
     if c0 < 128 {
         return c0.to_i64()
+    }
+    if c0 == 0xEE && i + 2 < n {
+        let cp = ((c0 & 15).to_i64() << 12) | ((b[i + 1] & 63).to_i64() << 6) |
+            (b[i + 2] & 63).to_i64()
+        if cp >= 0xE000 && cp <= 0xE07F {
+            return 0x80 + (cp - 0xE000)
+        }
     }
     if c0 >= 240 && i + 3 < n {
         let cp = ((c0 & 7).to_i64() << 18) | ((b[i + 1] & 63).to_i64() << 12) |
@@ -2025,7 +2032,7 @@ fn render_format_env(mut env: core.Env, conf: PConf, args_in: Vec<str>) -> Print
             while si < segs {
                 let lo = if si == 0 { 0 } else { pass_starts.get_cloned(si - 1) ?? 0 }
                 let hi = if si + 1 < segs { pass_starts.get_cloned(si) ?? bytes.len() } else { bytes.len() }
-                vals.push(std.text.from_utf8_lossy(bytes[lo..hi]))
+                vals.push(zshb_bytes_to_internal(bytes[lo..hi]))
                 si += 1
             }
             let exported = false
@@ -2050,7 +2057,7 @@ fn render_format_env(mut env: core.Env, conf: PConf, args_in: Vec<str>) -> Print
             return finalize_plan(move empty, conf.fd, status, err_msg, err_kind)
         }
         let bytes = out.into_vec()
-        let value = std.text.from_utf8_lossy(bytes.view_of())
+        let value = zshb_bytes_to_internal(bytes.view_of())
         let exported = false
         let readonly = false
         match env.vars.lookup(conf.var_name.clone()) {
@@ -2069,6 +2076,8 @@ fn render_format_env(mut env: core.Env, conf: PConf, args_in: Vec<str>) -> Print
             exported: exported,
             readonly: readonly,
         })
+        let cleaned = zshb_attr_without(zshb_attr_raw(env, conf.var_name.clone()), "aA")
+        zshb_attr_set(mut env, conf.var_name.clone(), cleaned)
         let empty = std.bytes.Bytes.new()
         return finalize_plan(move empty, conf.fd, status, err_msg, err_kind)
     }
@@ -2137,7 +2146,7 @@ fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintP
     }
     if conf.has_var {
         let bytes = out.into_vec()
-        let value = std.text.from_utf8_lossy(bytes.view_of())
+        let value = zshb_bytes_to_internal(bytes.view_of())
         let exported = false
         let readonly = false
         match env.vars.lookup(conf.var_name.clone()) {
@@ -2156,6 +2165,8 @@ fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintP
             exported: exported,
             readonly: readonly,
         })
+        let cleaned = zshb_attr_without(zshb_attr_raw(env, conf.var_name.clone()), "aA")
+        zshb_attr_set(mut env, conf.var_name.clone(), cleaned)
         let empty = std.bytes.Bytes.new()
         return finalize_plan(move empty, conf.fd, 0, "", 0)
     }

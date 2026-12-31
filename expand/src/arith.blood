@@ -656,9 +656,18 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         return (q, val, no_lv())
     }
     if b == 36 && starts_with(src, p, "$") && starts_with(src, p + 1, "{") && starts_with(src, p + 2, "#") {
-        let (q, name) = parse_name(src, p + 3)?
-        let close = skip_ws(src, q)
+        let np = p + 3
+        let after = if np < src.len() && is_digit(src.byte(np)) {
+            let q = np
+            while q < src.len() && is_digit(src.byte(q)) { q += 1 }
+            q
+        } else {
+            let (q, _name) = parse_name(src, np)?
+            q
+        }
+        let close = skip_ws(src, after)
         if !starts_with(src, close, "}") { fail arith_err("expected '}' in arithmetic") }
+        let name = src[np..after].clone()
         let val = env_scalar_opt(env, name.clone()) ?? ""
         return (close + 1, num_i(val.len().to_i64()), no_lv())
     }
@@ -666,8 +675,19 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         // `$name`, `$1`, `$#name`
         let p2 = p + 1
         let .Some(n) = peek(src, p2) else { fail arith_err("expected name after $") }
-        if n == 35 { // $#name -> length
-            let (q, name) = parse_name(src, p2 + 1)?
+        if n == 35 { // $#name / $#1 / $# -> length of parameter or positional count
+            let after = p2 + 1
+            if after < src.len() && is_digit(src.byte(after)) {
+                let q = after
+                while q < src.len() && is_digit(src.byte(q)) { q += 1 }
+                let name = src[after..q].clone()
+                let val = env_scalar_opt(env, name.clone()) ?? ""
+                return (q, num_i(val.len().to_i64()), no_lv())
+            }
+            if after >= src.len() || !is_alpha(src.byte(after)) {
+                return (after, num_i(env.positional.len().to_i64()), no_lv())
+            }
+            let (q, name) = parse_name(src, after)?
             let val = env_scalar_opt(env, name.clone()) ?? ""
             return (q, num_i(val.len().to_i64()), no_lv())
         }

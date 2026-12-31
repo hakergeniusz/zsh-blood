@@ -185,20 +185,6 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     if name == "umask" {
         return er(0)
     }
-    if name == "whence" {
-        if args.len() == 0 { return er(0) }
-        let target = args[args.len() - 1].clone()
-        if env.functions.contains(target.clone()) {
-            out.push(target.clone())
-            out.push("\n")
-            return er(0)
-        }
-        let path = resolve_external_path(env, target.clone())
-        if path.len() == 0 { return er(1) }
-        out.push(path.clone())
-        out.push("\n")
-        return er(0)
-    }
     if name == "which" {
         let unit = "\t".clone()
         let target = ""

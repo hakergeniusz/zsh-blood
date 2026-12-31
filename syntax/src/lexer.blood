@@ -1138,6 +1138,14 @@ pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
             prev_lparen = false
             continue
         }
+        if arith_depth > 0 && (op_kind == .RedirIn || op_kind == .RedirOut)
+            && !l.at_end() && l.peek() == 61 {
+            let _ = l.bump()
+            let combined = if op_kind == .RedirIn { "<=" } else { ">=" }
+            out.push(make_token(.Word, combined.clone(), op_line))
+            prev_lparen = false
+            continue
+        }
         out.push(tok)
         if op_kind == .Lparen {
             if arith_depth == 0 {

@@ -79,6 +79,9 @@ fn get_array_values(env: core.Env, name: str) -> Vec<str> {
 fn get_value_len(env: core.Env, name: str) -> u64 {
     if str_eq(name, "@") || str_eq(name, "*") { return env.positional.len() }
     if str_eq(name, "#") { return "${env.positional.len()}".len() }
+    if name.len() > 0 && is_digit(name.byte(0)) {
+        return get_scalar(env, name.clone()).len()
+    }
     let .Some(v) = env.vars.lookup(name.clone()) else { return 0 }
     match v {
         .Scalar { value, .. } => value.len(),
