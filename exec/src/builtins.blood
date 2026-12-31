@@ -1121,6 +1121,19 @@ fn zshb_key_go_idx() -> str { "__zshb_go_idx" }
 fn zshb_key_go_off() -> str { "__zshb_go_off" }
 fn zshb_key_read() -> str { "__zshb_read_buf" }
 
+/// True when the enclosing command captured stdin explicitly (heredoc,
+/// `< file`, `< <(...)`). Once those bytes are consumed the body still reads
+/// from that capture, i.e. at EOF, never from the inherited fd 0.
+fn zshb_cap_stdin_active(env: core.Env) -> bool {
+    zshb_scalar(env, "__zshb_cap_in_on".clone()) == "1"
+}
+
+/// True when a pipeline stage or `eval` supplied the read stream directly
+/// (`__zshb_read_buf`), which outranks both the captured stdin and fd 0.
+fn zshb_read_buf_explicit(env: core.Env) -> bool {
+    zshb_scalar(env, "__zshb_read_buf_on".clone()) == "1"
+}
+
 /// Read a reserved scalar without triggering capability needs.
 fn zshb_scalar(env: core.Env, key: str) -> str {
     match env.vars.lookup(key) {
@@ -1580,6 +1593,19 @@ fn exec_builtin_read(
         let rr = builtin_read_bytes(mut env, args, stage_in)
         env_set_scalar(mut env, "__zshb_read_remaining".clone(), rr.remaining.clone(), false)
         rr
+    } else if zshb_read_buf_explicit(env) {
+        // Pipeline stage / eval stream: keep consuming that buffer. Once it is
+        // empty `read` sees EOF, so it must not fall through to fd 0 either.
+        let input = zshb_read_buffer(mut env)
+        let r = builtin_read(mut env, args, input)
+        zshb_read_store(mut env, r.remaining.clone())
+        r
+    } else if zshb_cap_stdin_active(env) {
+        // The captured stdin of the enclosing command is exhausted. Report
+        // EOF instead of slurping inherited fd 0; the builtin still handles
+        // modes that do not consume the stream (`read -z`, `read -k`).
+        // The cached fd 0 buffer is left untouched.
+        builtin_read(mut env, args, "".clone())
     } else {
         let input = zshb_read_buffer(mut env)
         let r = builtin_read(mut env, args, input)

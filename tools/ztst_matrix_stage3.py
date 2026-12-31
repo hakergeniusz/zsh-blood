@@ -591,6 +591,9 @@ def render_case(block: base.Block, prep_lines: list[str], oracle: str,
 # ───────────────────────── clean-env runner ────────────────────────────────
 
 def _kill_group(proc: subprocess.Popen[bytes]) -> None:
+    # Shared session sweep: a candidate that hangs (or moves a child into its
+    # own process group) must not survive the case timeout as an orphan.
+    base.kill_process_tree(proc.pid)
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError, OSError):

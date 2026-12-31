@@ -773,3 +773,52 @@ test "unset and unalias empty arguments and readonly unset diagnostics" {
         assert env.get_scalar("RO") == .Some("1")
     }
 }
+
+// ---------------------------------------------------------------------------
+// Captured stdin (heredoc / `< file`) must not fall back to inherited fd 0.
+//
+// `read` used to keep reading the shell's own stdin once the bytes captured
+// for the enclosing loop ran out. With a terminal or an open pipe on stdin the
+// loop blocked forever (Misc/globtests hung after its last pattern); with a
+// live producer it spun at ~100% CPU and grew the heap without bound.
+// ---------------------------------------------------------------------------
+
+test "read inside a heredoc loop stops at the heredoc end" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-heredoc-eof")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let out_path = "${dir_path}/out.txt"
+        // Extra inherited stdin: the loop must not consume any of it.
+        std.sys.Stdio.Capture.feed(b"extra1\nextra2\n")
+        let src = "while read x; do print hit >> ${out_path}; done <<EOT\n1\n2\nEOT\nprint done >> ${out_path}\n"
+        // Parse without `?`: an early return would leak the linear TempDir.
+        let empty = core.Script { commands: Vec.new<core.Command>() }
+        let script = syntax.parse(src) catch { _ => empty }
+        let env = core.Env.new()
+        let status = exec.run_script(env, script)
+        let got = std.sys.Fs.read_text(out_path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert status == 0
+        assert got == "hit\nhit\ndone\n"
+    }
+}
+
+test "read inside a redirected loop stops at the file end" {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-redir-eof")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let out_path = "${dir_path}/out.txt"
+        let in_path = "${dir_path}/in.txt"
+        let _ = std.sys.Fs.write(in_path.clone(), std.bytes.of_str("a\nb\n")) catch { _ => () }
+        std.sys.Stdio.Capture.feed(b"extra\n")
+        let src = "while read x; do print hit >> ${out_path}; done < ${in_path}\nprint done >> ${out_path}\n"
+        let empty = core.Script { commands: Vec.new<core.Command>() }
+        let script = syntax.parse(src) catch { _ => empty }
+        let env = core.Env.new()
+        let status = exec.run_script(env, script)
+        let got = std.sys.Fs.read_text(out_path.clone()) catch { _ => "READ_FAILED" }
+        std.r#test.TempDir.close(move dir)?
+        assert status == 0
+        assert got == "hit\nhit\ndone\n"
+    }
+}

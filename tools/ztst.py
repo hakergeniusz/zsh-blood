@@ -40,6 +40,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -313,6 +314,62 @@ def parse_output(stdout: str, stderr: str, static_blocks: list[dict[str, str]],
 
 # ───────────────────────── per-file execution ───────────────────────────
 
+def kill_process_tree(pid: int) -> None:
+    """SIGKILL a timed-out run and every process it left behind.
+
+    ``subprocess.run(timeout=...)`` only kills the direct child, so a candidate
+    that hangs (or a shell it spawned) survives the timeout as an orphan
+    burning a CPU core. Cases run as session leaders, so the group/session
+    sweep catches most of it; a full ``/proc`` ppid walk catches descendants
+    that moved into their own session (coprocesses, ``setsid``).
+    """
+    try:
+        sid = os.getsid(pid)
+    except OSError:
+        sid = -1
+    own_sid = os.getsid(0)
+    own_pid = os.getpid()
+    parents: dict[int, int] = {}
+    victims: set[int] = {pid}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        child = int(entry)
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as fh:
+                # `pid (comm) state ppid pgrp session ...`; comm can contain
+                # spaces and parentheses, so split after the last ")".
+                fields = fh.read().rsplit(b")", 1)[1].split()
+            ppid = int(fields[1])
+            pgrp = int(fields[2])
+            session = int(fields[3])
+        except (OSError, IndexError, ValueError):
+            continue
+        parents[child] = ppid
+        if pgrp == pid or (sid > 0 and sid != own_sid and session == sid):
+            victims.add(child)
+    # Descendants of the run, including ones reparented inside the tree.
+    changed = True
+    while changed:
+        changed = False
+        for child, ppid in parents.items():
+            if child in victims:
+                continue
+            if ppid == pid or ppid in victims:
+                victims.add(child)
+                changed = True
+    victims.discard(own_pid)
+    for victim in victims:
+        try:
+            os.kill(victim, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def run_file(ztst_file: Path, candidate: Path, host: str, ztst_dir: Path,
              timeout: float, keep_scratch: bool,
              continue_on_fail: bool = True) -> dict[str, Any]:
@@ -340,21 +397,30 @@ def run_file(ztst_file: Path, candidate: Path, host: str, ztst_dir: Path,
     cmd = [host, "+Z", "-f", str(ztst_dir / "runtests.zsh")]
     started = time.monotonic()
     timed_out = False
+    # Own session + group so a timed-out file cannot leave the candidate (or a
+    # shell it spawned) running after the run: `subprocess.run(timeout=...)`
+    # only kills the direct child, and a spinning candidate survives as an
+    # orphan holding a CPU core.
+    proc = subprocess.Popen(
+        cmd, cwd=str(test_cwd), env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
     try:
-        proc = subprocess.run(
-            cmd, cwd=str(test_cwd), env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=timeout,
-        )
+        out_b, err_b = proc.communicate(timeout=timeout)
         rc = proc.returncode
-        stdout = proc.stdout.decode("utf-8", "replace")
-        stderr = proc.stderr.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired as exc:
+    except subprocess.TimeoutExpired:
         timed_out = True
         rc = -9
-        stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else ""
-        stderr = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else ""
+        kill_process_tree(proc.pid)
+        try:
+            out_b, err_b = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out_b, err_b = b"", b""
+    stdout = (out_b or b"").decode("utf-8", "replace")
+    stderr = (err_b or b"").decode("utf-8", "replace")
     duration = round(time.monotonic() - started, 3)
 
     result = parse_output(stdout, stderr, static_blocks, ztst_file.name)

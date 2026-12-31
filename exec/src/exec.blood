@@ -1480,9 +1480,13 @@ fn zshb_coproc_send(mut env: core.Env, text: str) needs { std.sys.Env, std.sys.F
         let saved_cap = env_get_scalar(env, "__zshb_cap")
         let saved_cap_err = env_get_scalar(env, "__zshb_cap_err")
         let saved_read = zshb_scalar(env, "__zshb_read_buf".clone())
+        let saved_read_on = zshb_scalar(env, "__zshb_read_buf_on".clone())
         env_set_scalar(mut env, "__zshb_cap".clone(), cap.clone(), false)
         env_set_scalar(mut env, "__zshb_cap_err".clone(), cap.clone(), false)
         zshb_read_store(mut env, text.clone())
+        // The coprocess body reads the text sent with `print -p`; that stream
+        // outranks any captured stdin of the enclosing command.
+        restore_scalar(mut env, "__zshb_read_buf_on", "1".clone())
         let cargs = zshb_scalar(env, "__zshb_coproc_args".clone())
         let arglist: Vec<str> = Vec.new<str>()
         if cargs.len() > 0 {
@@ -1494,6 +1498,7 @@ fn zshb_coproc_send(mut env: core.Env, text: str) needs { std.sys.Env, std.sys.F
         restore_scalar(mut env, "__zshb_cap", saved_cap)
         restore_scalar(mut env, "__zshb_cap_err", saved_cap_err)
         zshb_read_store(mut env, saved_read)
+        restore_scalar(mut env, "__zshb_read_buf_on", saved_read_on)
         let prev = zshb_scalar(env, "__zshb_coproc_out".clone())
         env_set_scalar(mut env, "__zshb_coproc_out".clone(), "${prev}${outb}", false)
         return
@@ -3604,7 +3609,14 @@ fn run_select(mut env: core.Env, var_name: str, words: Option<Vec<core.Word>>, b
     let capdata = env_get_scalar(env, "__zshb_cap_in_data")
     let init_input = if capin.len() > 0 {
         std.sys.Fs.read_text(capin.clone()) catch { _ => "".clone() }
-    } else if capdata.len() > 0 { capdata } else { zshb_read_buffer(mut env) }
+    } else if capdata.len() > 0 {
+        capdata
+    } else if zshb_cap_stdin_active(env) {
+        // Captured stdin is exhausted: `select` sees EOF, not inherited fd 0.
+        "".clone()
+    } else {
+        zshb_read_buffer(mut env)
+    }
     zshb_read_store(mut env, init_input)
     // The menu is printed once; PS3 is printed before each read.
     let max_len: u64 = 0
@@ -10325,9 +10337,18 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     let mut_in_temp = ""
     let mut_in_file = ""
     let mut_in_data = ""
+    let s_in_on = env_get_scalar(env, "__zshb_cap_in_on")
+    let s_read_on = env_get_scalar(env, "__zshb_read_buf_on")
     if plan_has_stdin(plan.clone()) {
         let all = plan_stdin_bytes(plan.clone())
         mut_in_data = zshb_bytes_to_internal(all.view_of())
+        // An explicit stdin stays the body's stdin even after its bytes are
+        // consumed; `read` must report EOF there instead of falling back to
+        // the inherited fd 0 (which blocks on a terminal or slurps a pipe).
+        // It also outranks a read stream inherited from an enclosing pipeline
+        // stage, so that stream is suspended for the body and restored after.
+        restore_scalar(mut env, "__zshb_cap_in_on", "1".clone())
+        let _ = env.vars.remove("__zshb_read_buf_on".clone())
     }
     restore_scalar(mut env, "__zshb_cap", cap_out_new)
     restore_scalar(mut env, "__zshb_cap_err", cap_err_new)
@@ -10359,6 +10380,8 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     restore_scalar(mut env, "__zshb_cap_err", s_err)
     restore_scalar(mut env, "__zshb_cap_in", s_in)
     restore_scalar(mut env, "__zshb_cap_in_data", s_data)
+    restore_scalar(mut env, "__zshb_cap_in_on", s_in_on)
+    restore_scalar(mut env, "__zshb_read_buf_on", s_read_on)
     r
 }
 
@@ -11022,6 +11045,7 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     }
     let had_cap_in = env_get_scalar(env, "__zshb_cap_in").len() > 0
         || env_get_scalar(env, "__zshb_cap_in_data").len() > 0
+        || zshb_cap_stdin_active(env)
     let out = ""
     let err = ""
     let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err, stage_in.clone())
@@ -11647,6 +11671,7 @@ fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is
             let r = if input.len() > 0 {
                 let txt = zshb_bytes_to_internal(input.view_of())
                 env.vars.insert("__zshb_read_buf".clone(), core.Variable.Scalar { value: txt, exported: false, readonly: false })
+                env.vars.insert("__zshb_read_buf_on".clone(), core.Variable.Scalar { value: "1".clone(), exported: false, readonly: false })
                 let pid = std.sys.Process.pid().to_u64()
                 let n = next_cap_n(mut env)
                 let path = "/tmp/zshb-pipe-${pid}-${n}"
@@ -11668,10 +11693,15 @@ fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is
         _ => {
             let input_text = zshb_bytes_to_internal(input.view_of())
             let saved_read = env_get_scalar(env, "__zshb_read_buf")
+            let saved_read_on = env_get_scalar(env, "__zshb_read_buf_on")
             if is_last {
                 restore_scalar(mut env, "__zshb_read_buf", input_text)
+                if input.len() > 0 {
+                    restore_scalar(mut env, "__zshb_read_buf_on", "1".clone())
+                }
                 let r = run_command(mut env, cmd)
                 restore_scalar(mut env, "__zshb_read_buf", saved_read)
+                restore_scalar(mut env, "__zshb_read_buf_on", saved_read_on)
                 return (Vec.new<u8>(), r)
             }
             let saved_cap = env_get_scalar(env, "__zshb_cap")
@@ -11685,10 +11715,14 @@ fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is
             zshb_subshell_trap_reset(mut stage)
             restore_scalar(mut stage, "__zshb_cap", path.clone())
             restore_scalar(mut stage, "__zshb_read_buf", input_text)
+            if input.len() > 0 {
+                restore_scalar(mut stage, "__zshb_read_buf_on", "1".clone())
+            }
             let r = run_command(mut stage, cmd)
             let sr = zshb_run_exit_trap(mut stage, r.status)
             restore_scalar(mut stage, "__zshb_cap", saved_cap)
             restore_scalar(mut env, "__zshb_read_buf", saved_read)
+            restore_scalar(mut env, "__zshb_read_buf_on", saved_read_on)
             let bytes = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
             let _ = std.sys.Fs.remove(path) catch { _ => () }
             let rr = r
@@ -11888,6 +11922,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
         let _ = std.sys.Fs.write(cap_path.clone(), Vec.new<u8>()) catch { _ => () }
         let saved_cap_in_data = env_get_scalar(env, "__zshb_cap_in_data")
         let saved_read_buf = env_get_scalar(env, "__zshb_read_buf")
+        let saved_read_buf_on = env_get_scalar(env, "__zshb_read_buf_on")
         env_set_scalar(mut env, "__zshb_cap".clone(), cap_path.clone(), false)
         if plan_has_stdin(plan) {
             env_set_scalar(mut env, "__zshb_cap_in_data".clone(), zshb_bytes_to_internal(plan_stdin_bytes(plan).view_of()), false)
@@ -11896,10 +11931,12 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
         }
         if input.len() > 0 {
             env_set_scalar(mut env, "__zshb_read_buf".clone(), zshb_bytes_to_internal(input.view_of()), false)
+            env_set_scalar(mut env, "__zshb_read_buf_on".clone(), "1".clone(), false)
         }
         let r = zshb_call_function(mut env, name.clone(), args, clone_redirs(sc.redirs))
         restore_scalar(mut env, "__zshb_cap_in_data", saved_cap_in_data)
         restore_scalar(mut env, "__zshb_read_buf", saved_read_buf)
+        restore_scalar(mut env, "__zshb_read_buf_on", saved_read_buf_on)
         let bytes = std.sys.Fs.read(cap_path.clone()) catch { _ => Vec.new<u8>() }
         let _ = std.sys.Fs.remove(cap_path.clone()) catch { _ => () }
         restore_scalar(mut env, "__zshb_cap", saved_cap)

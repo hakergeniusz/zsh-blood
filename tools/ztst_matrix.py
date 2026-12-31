@@ -36,6 +36,7 @@ import base64
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -583,6 +584,62 @@ def clean_env(home: Path, tmp: Path, shell_under_test: str) -> dict[str, str]:
     return env
 
 
+def kill_process_tree(pid: int) -> None:
+    """SIGKILL a timed-out case and everything it left behind.
+
+    ``subprocess.run(timeout=...)`` only kills the direct child, so a candidate
+    that hangs (or a shell it spawned) survives the timeout as an orphan
+    burning a CPU core. Cases run as session leaders, so the group/session
+    sweep catches most of it; a full ``/proc`` ppid walk catches descendants
+    that moved into their own session (coprocesses, ``setsid``).
+    """
+    try:
+        sid = os.getsid(pid)
+    except OSError:
+        sid = -1
+    own_sid = os.getsid(0)
+    own_pid = os.getpid()
+    parents: dict[int, int] = {}
+    victims: set[int] = {pid}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        child = int(entry)
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as fh:
+                # `pid (comm) state ppid pgrp session ...`; comm can contain
+                # spaces and parentheses, so split after the last ")".
+                fields = fh.read().rsplit(b")", 1)[1].split()
+            ppid = int(fields[1])
+            pgrp = int(fields[2])
+            session = int(fields[3])
+        except (OSError, IndexError, ValueError):
+            continue
+        parents[child] = ppid
+        if pgrp == pid or (sid > 0 and sid != own_sid and session == sid):
+            victims.add(child)
+    # Descendants of the run, including ones reparented inside the tree.
+    changed = True
+    while changed:
+        changed = False
+        for child, ppid in parents.items():
+            if child in victims:
+                continue
+            if ppid == pid or ppid in victims:
+                victims.add(child)
+                changed = True
+    victims.discard(own_pid)
+    for victim in victims:
+        try:
+            os.kill(victim, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def run_case(shell: str, script: Path, timeout: float) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="zb-ztst-run-") as td:
         root = Path(td)
@@ -593,27 +650,34 @@ def run_case(shell: str, script: Path, timeout: float) -> dict[str, Any]:
         home.mkdir()
         tmp.mkdir()
         env = clean_env(home, tmp, str(Path(shell).resolve()))
+        proc = subprocess.Popen(
+            [shell, "-f", str(script)],
+            cwd=str(work),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
         try:
-            proc = subprocess.run(
-                [shell, "-f", str(script)],
-                cwd=str(work),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=timeout,
-            )
+            out, err = proc.communicate(timeout=timeout)
             return {
                 "exit": proc.returncode,
-                "stdout": proc.stdout,
-                "stderr": proc.stderr,
+                "stdout": out,
+                "stderr": err,
                 "timed_out": False,
             }
-        except subprocess.TimeoutExpired as exc:
+        except subprocess.TimeoutExpired:
+            kill_process_tree(proc.pid)
+            try:
+                out, err = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, err = b"", b""
             return {
                 "exit": -9,
-                "stdout": exc.stdout or b"",
-                "stderr": exc.stderr or b"",
+                "stdout": out or b"",
+                "stderr": err or b"",
                 "timed_out": True,
             }
 
