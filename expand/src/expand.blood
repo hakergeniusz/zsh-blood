@@ -147,6 +147,20 @@ fn push_utf8_cp(mut out: std.bytes.Bytes, cp: i64) {
     }
 }
 
+/// Append one logical byte for ANSI-C decoding. Bytes >= 0x80 cannot live in
+/// Blood's UTF-8 `str`, so carry them as U+E000..U+E07F sentinels for the
+/// brace expander's byte-oriented range path.
+fn ansi_push(mut out: std.bytes.Bytes, b: u8) {
+    if b < 128 {
+        out.push_byte(b)
+        return
+    }
+    let cp: u64 = 0xE000 + (b.to_u64() - 0x80)
+    out.push_byte((0xE0 | (cp >> 12)).to_u8())
+    out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+    out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+}
+
 fn decode_ansi_c(s: str) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -201,7 +215,7 @@ fn decode_ansi_c(s: str) -> str {
                 i += 1
                 count += 1
             }
-            out.push_byte(val.to_u8())
+            ansi_push(mut out, val.to_u8())
             continue
         }
         if e >= 48 && e <= 55 {
@@ -216,10 +230,10 @@ fn decode_ansi_c(s: str) -> str {
                 i += 1
                 count += 1
             }
-            out.push_byte(val.to_u8())
+            ansi_push(mut out, val.to_u8())
             continue
         }
-        out.push_byte(e)
+        ansi_push(mut out, e)
         i += 1
     }
     bytes_to_str(out)
@@ -1001,6 +1015,10 @@ fn sh_word_split_enabled(env: core.Env) -> bool {
     option_is_true(env, "SH_WORD_SPLIT") || option_is_true(env, "shwordsplit")
 }
 
+fn rc_expand_enabled(env: core.Env) -> bool {
+    option_is_true(env, "RC_EXPAND_PARAM") || option_is_true(env, "rc_expand_param")
+}
+
 fn ifs_contains(ifs: str, b: u8) -> bool {
     if ifs.len() == 0 { return false }
     let k: u64 = 0
@@ -1039,21 +1057,79 @@ fn split_ifs_basic(env: core.Env, value: str) -> Vec<str> {
     out
 }
 
-fn append_separate(mut fields: Vec<str>, mut cur: std.bytes.Bytes, active: bool, values: Vec<str>) -> bool {
+fn append_all(open: Vec<str>, oact: Vec<bool>, text: str, force_active: bool) -> (Vec<str>, Vec<bool>) {
+    let new_open: Vec<str> = Vec.new<str>()
+    let new_act: Vec<bool> = Vec.new<bool>()
     let i: u64 = 0
-    loop {
-        if i >= values.len() { break }
-        let v = values.get_cloned(i) ?? ""
-        if i == 0 {
-            cur.push_str(v)
-        } else {
-            fields.push(bytes_to_str(cur))
-            cur.clear()
-            cur.push_str(v)
+    while i < open.len() {
+        let cur = open.get_cloned(i) ?? ""
+        new_open.push("${cur}${text}")
+        let was = oact.get_cloned(i) ?? false
+        new_act.push(was || force_active || text.len() > 0)
+        i += 1
+    }
+    (new_open, new_act)
+}
+
+fn flush_open(done: Vec<str>, open: Vec<str>, oact: Vec<bool>) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for d in done {
+        out.push(d.clone())
+    }
+    let i: u64 = 0
+    while i < open.len() {
+        if oact.get_cloned(i) ?? false {
+            out.push(open.get_cloned(i) ?? "")
         }
         i += 1
     }
-    if values.len() > 0 { true } else { active }
+    out
+}
+
+/// Normal (non-RC) array expansion: the first element attaches to every open
+/// field, intermediate elements become completed fields, and the last element
+/// stays open for any following text.
+fn apply_separated(done: Vec<str>, open: Vec<str>, oact: Vec<bool>, values: Vec<str>) -> (Vec<str>, Vec<str>, Vec<bool>) {
+    let d = done.clone()
+    let o = open.clone()
+    let a = oact.clone()
+    if values.len() == 0 { return (d, o, a); }
+    let first = values.get_cloned(0) ?? ""
+    let appended = append_all(o, a, first, true)
+    o = appended.0
+    a = appended.1
+    if values.len() == 1 { return (d, o, a); }
+    let d2 = flush_open(d, o, a)
+    let d3 = d2
+    let j: u64 = 1
+    while j + 1 < values.len() {
+        d3.push(values.get_cloned(j) ?? "")
+        j += 1
+    }
+    let last = values.get_cloned(values.len() - 1) ?? ""
+    (d3, [last], [true])
+}
+
+/// RC_EXPAND_PARAM / `${^arr}`: every open field crosses with every array
+/// element, keeping all combinations open for following text.
+fn apply_rc_array(open: Vec<str>, oact: Vec<bool>, values: Vec<str>) -> (Vec<str>, Vec<bool>) {
+    if values.len() == 0 { return (open.clone(), oact.clone()); }
+    let new_open: Vec<str> = Vec.new<str>()
+    let new_act: Vec<bool> = Vec.new<bool>()
+    let i: u64 = 0
+    while i < open.len() {
+        let cur = open.get_cloned(i) ?? ""
+        let was = oact.get_cloned(i) ?? false
+        let j: u64 = 0
+        while j < values.len() {
+            let v = values.get_cloned(j) ?? ""
+            new_open.push("${cur}${v}")
+            new_act.push(was || v.len() > 0 || values.len() > 0)
+            j += 1
+        }
+        i += 1
+    }
+    (new_open, new_act)
 }
 
 /// Expand a single word into zero or more fields, mutating env for `${name:=...}`.
@@ -1062,9 +1138,9 @@ fn append_separate(mut fields: Vec<str>, mut cur: std.bytes.Bytes, active: bool,
 /// while arrays and `@` expansions produce separate fields. Quoted `"${arr[@]}"`
 /// preserves empty elements and an empty array yields no field.
 pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core.ParseError } {
-    let fields: Vec<str> = []
-    let cur = std.bytes.Bytes.new()
-    let active = false
+    let done: Vec<str> = Vec.new<str>()
+    let open: Vec<str> = [""]
+    let oact: Vec<bool> = [false]
     let i: u64 = 0
     loop {
         if i >= w.parts.len() { break }
@@ -1073,11 +1149,12 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
             .Lit { text, quote } => {
                 match quote {
                     .Single => {
-                        active = true
-                        cur.push_str(text)
+                        let r = append_all(open, oact, text, true)
+                        open = r.0
+                        oact = r.1
                     },
                     .Double => {
-                        active = true
+                        let buf = std.bytes.Bytes.new()
                         let j: u64 = 0
                         loop {
                             if j >= text.len() { break }
@@ -1085,34 +1162,41 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                             if b == 92 && j + 1 < text.len() {
                                 let n = text.byte(j + 1)
                                 if n == 36 || n == 34 || n == 92 || n == 96 {
-                                    cur.push_byte(n)
+                                    buf.push_byte(n)
                                     j += 2
                                     continue
                                 }
                             }
-                            cur.push_byte(b)
+                            buf.push_byte(b)
                             j += 1
                         }
+                        let r = append_all(open, oact, bytes_to_str(buf), true)
+                        open = r.0
+                        oact = r.1
                     },
                     .AnsiC => {
-                        active = true
                         let decoded = decode_ansi_c(text)
-                        cur.push_str(decoded)
+                        let r = append_all(open, oact, decoded, true)
+                        open = r.0
+                        oact = r.1
                     },
                     .Unquoted => {
-                        if text.len() > 0 { active = true }
+                        let buf = std.bytes.Bytes.new()
                         let j: u64 = 0
                         loop {
                             if j >= text.len() { break }
                             let b = text.byte(j)
                             if b == 92 && j + 1 < text.len() {
-                                cur.push_byte(text.byte(j + 1))
+                                buf.push_byte(text.byte(j + 1))
                                 j += 2
                                 continue
                             }
-                            cur.push_byte(b)
+                            buf.push_byte(b)
                             j += 1
                         }
+                        let r = append_all(open, oact, bytes_to_str(buf), text.len() > 0)
+                        open = r.0
+                        oact = r.1
                     },
                 }
             },
@@ -1120,7 +1204,10 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                 if str_eq(name, "@") || str_eq(name, "*") {
                     let pos_vals: Vec<str> = Vec.new<str>()
                     for pv in env.positional { if pv.len() > 0 { pos_vals.push(pv.clone()) } }
-                    active = append_separate(mut fields, mut cur, active, pos_vals)
+                    let r = apply_separated(done, open, oact, pos_vals)
+                    done = r.0
+                    open = r.1
+                    oact = r.2
                 } else {
                     let is_array = match env.vars.lookup(name.clone()) {
                         .Some(.Array { .. }) => true,
@@ -1134,64 +1221,118 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                         let vals = get_array_values(env, name)
                         let kept: Vec<str> = Vec.new<str>()
                         for av in vals { if av.len() > 0 { kept.push(av.clone()) } }
-                        active = append_separate(mut fields, mut cur, active, kept)
+                        if rc_expand_enabled(env) {
+                            let r = apply_rc_array(open, oact, kept)
+                            open = r.0
+                            oact = r.1
+                        } else {
+                            let r = apply_separated(done, open, oact, kept)
+                            done = r.0
+                            open = r.1
+                            oact = r.2
+                        }
                     } else if is_array && !ksh_arrays_enabled(env) {
                         let vals = get_array_values(env, name)
                         let kept: Vec<str> = Vec.new<str>()
                         for av in vals { if av.len() > 0 { kept.push(av.clone()) } }
-                        active = append_separate(mut fields, mut cur, active, kept)
+                        if rc_expand_enabled(env) {
+                            let r = apply_rc_array(open, oact, kept)
+                            open = r.0
+                            oact = r.1
+                        } else {
+                            let r = apply_separated(done, open, oact, kept)
+                            done = r.0
+                            open = r.1
+                            oact = r.2
+                        }
                     } else {
                         let val = get_scalar(env, name)
                         if sh_word_split_enabled(env) {
                             let parts = split_ifs_basic(env, val)
-                            active = append_separate(mut fields, mut cur, active, parts)
-                        } else if val.len() > 0 {
-                            active = true
-                            cur.push_str(val)
+                            let r = apply_separated(done, open, oact, parts)
+                            done = r.0
+                            open = r.1
+                            oact = r.2
+                        } else {
+                            let r = append_all(open, oact, val, false)
+                            open = r.0
+                            oact = r.1
                         }
                     }
                 }
             },
             .Param { body, quote } => {
-                let pr = expand_param(mut env, body, quote)?
-                if pr.separate {
-                    let pv: Vec<str> = Vec.new<str>()
-                    for item in pr.values {
-                        if pr.quoted || item.len() > 0 { pv.push(item.clone()) }
+                if body.len() > 1 && body.byte(0) == 94 {
+                    let rest = slice_str(body, 1, body.len())
+                    if quote_is_quoted(quote) {
+                        let pr = expand_param(mut env, rest, quote)?
+                        let val = pr.values.get_cloned(0) ?? ""
+                        let r = append_all(open, oact, val, true)
+                        open = r.0
+                        oact = r.1
+                    } else {
+                        let pr = expand_param(mut env, rest, .Unquoted)?
+                        let vals = if pr.separate { pr.values } else { pr.values }
+                        let r = apply_rc_array(open, oact, vals)
+                        open = r.0
+                        oact = r.1
                     }
-                    active = append_separate(mut fields, mut cur, active, pv)
                 } else {
-                    let val = pr.values.get_cloned(0) ?? ""
-                    if pr.quoted {
-                        active = true
-                        cur.push_str(val)
-                    } else if sh_word_split_enabled(env) {
-                        let parts = split_ifs_basic(env, val)
-                        active = append_separate(mut fields, mut cur, active, parts)
-                    } else if val.len() > 0 {
-                        active = true
-                        cur.push_str(val)
+                    let pr = expand_param(mut env, body, quote)?
+                    if pr.separate {
+                        if !pr.quoted && rc_expand_enabled(env) {
+                            let r = apply_rc_array(open, oact, pr.values)
+                            open = r.0
+                            oact = r.1
+                        } else {
+                            let pv: Vec<str> = Vec.new<str>()
+                            for item in pr.values {
+                                if pr.quoted || item.len() > 0 { pv.push(item.clone()) }
+                            }
+                            let r = apply_separated(done, open, oact, pv)
+                            done = r.0
+                            open = r.1
+                            oact = r.2
+                        }
+                    } else {
+                        let val = pr.values.get_cloned(0) ?? ""
+                        if pr.quoted {
+                            let r = append_all(open, oact, val, true)
+                            open = r.0
+                            oact = r.1
+                        } else if sh_word_split_enabled(env) {
+                            let parts = split_ifs_basic(env, val)
+                            let r = apply_separated(done, open, oact, parts)
+                            done = r.0
+                            open = r.1
+                            oact = r.2
+                        } else {
+                            let r = append_all(open, oact, val, false)
+                            open = r.0
+                            oact = r.1
+                        }
                     }
                 }
             },
             .Arith { body } => {
                 let val = eval_arith_mut(mut env, body)?
-                active = true
-                cur.push_str("${val}")
+                let r = append_all(open, oact, "${val}", true)
+                open = r.0
+                oact = r.1
             },
             .CmdSub { .. } => {
                 fail arith_err("command substitution $(...) is not expanded by expand; exec must replace it with Lit/Param or call a resolver before expand")
             },
             .Tilde { name } => {
                 let val = expand_tilde(env, name)
-                active = true
-                cur.push_str(val)
+                let r = append_all(open, oact, val, true)
+                open = r.0
+                oact = r.1
             },
         }
         i += 1
     }
-    if active { fields.push(bytes_to_str(cur)) }
-    fields
+    flush_open(done, open, oact)
 }
 
 /// Read-only compatibility wrapper. Assignments inside `${name:=...}` are evaluated
