@@ -16,3 +16,45 @@ test "history expansion substitutions and modifiers" {
     assert history_expand_line(mut st, "print !1:2-3:gs/a/A/") == "print metAphor, MAlAchi,"
     assert history_expand_line(mut st, "echo !1:2:h") == "echo ."
 }
+
+test "history expansion prefix events and quick substitution" {
+    let st = HistState.new()
+    assert history_expand_checked(mut st, "print -r -- HXBASE one two")
+        == HistExpandResult.Expanded("print -r -- HXBASE one two")
+    assert history_expand_checked(mut st, "!!")
+        == HistExpandResult.Expanded("print -r -- HXBASE one two")
+    assert history_expand_checked(mut st, "echo last:!$")
+        == HistExpandResult.Expanded("echo last:two")
+    assert history_expand_checked(mut st, "!-1")
+        == HistExpandResult.Expanded("echo last:two")
+    assert history_expand_checked(mut st, "!1")
+        == HistExpandResult.Expanded("print -r -- HXBASE one two")
+    assert history_expand_checked(mut st, "^HXBASE^REPL^")
+        == HistExpandResult.Expanded("print -r -- REPL one two")
+    assert history_expand_checked(mut st, "echo prefix:!print")
+        == HistExpandResult.Expanded("echo prefix:print -r -- REPL one two")
+    assert history_expand_checked(mut st, "print -r -- QUOTED:'!!'")
+        == HistExpandResult.Expanded("print -r -- QUOTED:'!!'")
+}
+
+test "history expansion failures and literal bangs" {
+    let st = HistState.new()
+    assert history_expand_checked(mut st, "^a^b^") == HistExpandResult.Failed("zsh-blood: no such event: 0")
+    assert history_expand_checked(mut st, "echo !") == HistExpandResult.Expanded("echo !")
+    assert history_expand_checked(mut st, "echo hi!") == HistExpandResult.Expanded("echo hi!")
+    assert history_expand_line(mut st, "print -r -- ok") == "print -r -- ok"
+    assert history_expand_checked(mut st, "echo !99") == HistExpandResult.Failed("zsh-blood: event not found: 99")
+    assert history_expand_checked(mut st, "!NOPE") == HistExpandResult.Failed("zsh-blood: event not found: NOPE")
+    assert history_expand_checked(mut st, "^absent^X^") == HistExpandResult.Failed("zsh-blood: substitution failed")
+    assert st.events.len() == 3u64
+}
+
+test "history expansion preserves multibyte lines" {
+    let st = HistState.new()
+    assert history_expand_checked(mut st, "echo 日本 e\u{301}x")
+        == HistExpandResult.Expanded("echo 日本 e\u{301}x")
+    assert history_expand_checked(mut st, "echo !:$")
+        == HistExpandResult.Expanded("echo e\u{301}x")
+    assert history_expand_checked(mut st, "!!")
+        == HistExpandResult.Expanded("echo e\u{301}x")
+}

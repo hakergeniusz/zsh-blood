@@ -357,6 +357,8 @@ test "trailing continuation operators request another line" {
     assert !needs_continuation_operator("echo 'a |'")
     assert !needs_continuation_operator("echo a |\ncat")
     assert !needs_continuation_operator("")
+    assert !needs_continuation_operator("echo 日本")
+    assert needs_continuation_operator("echo 日本 &&")
 }
 
 test "explicit exit is distinguished from internal error exits" {

@@ -834,8 +834,10 @@ pub fn needs_continuation_operator(src: str) -> bool {
         return true
     }
     if end >= 2 {
-        let pair = src[end - 2..end].clone()
-        if pair == "&&" || pair == "||" || pair == "|&" {
+        let prev = src.byte(end - 2)
+        if (prev == 38 && last == 38) || (prev == 124 && last == 124)
+            || (prev == 124 && last == 38)
+        {
             return true
         }
     }
@@ -1234,7 +1236,17 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                 // loop above and never surface here.
             },
             lineedit.LineResult.Line(line) => {
-                let line = history_expand_line(mut hist_state, line.clone())
+                if env.option_enabled("BANG_HIST") {
+                    match app.history_expand_checked(mut hist_state, line.clone()) {
+                        app.HistExpandResult.Expanded(expanded) => line = expanded,
+                        app.HistExpandResult.Failed(message) => {
+                            std.sys.Stdio.eprintln(message)
+                            env.status = 1
+                            last_status = 1
+                            continue
+                        },
+                    }
+                }
                 if !raw_input {
                     // The raw editor records submitted lines itself; the cooked
                     // fallback does not, so keep history consistent for -i pipes.
