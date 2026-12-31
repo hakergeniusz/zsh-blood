@@ -51,6 +51,23 @@ pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env
     let state = clone_env(env)
     init_env(mut state)
     let r = run_script_state(mut state, script)
+    // Run the EXIT trap exactly once at the end of a top-level script. Eval,
+    // source and runtime alias expansion call run_script_state directly, so
+    // they do not re-enter this hook. The trap preserves the script's status
+    // unless the trap itself calls `exit`.
+    let exit_trap = zshb_exit_trap(state)
+    match exit_trap {
+        .Some(trap_src) => {
+            let trap_script = syntax.parse(trap_src) catch {
+                _ => { return r.status }
+            }
+            let tr = run_script_state(mut state, trap_script)
+            if tr.exit_shell {
+                return tr.status
+            }
+        }
+        .None => {}
+    }
     r.status
 }
 
@@ -1554,6 +1571,31 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         return run_exec_builtin(mut env, sc.redirs)
     }
 
+    // Runtime alias expansion. Whole files/-c strings are parsed before
+    // execution, so an alias defined on an earlier line is not visible to the
+    // parser. Resolve it here at command lookup and evaluate its expansion in
+    // the current shell. This covers the file-script corpus case
+    // (`alias greet=...` then `greet`); parse-time alias expansion remains a
+    // later parity stage.
+    match zshb_runtime_alias(env, name.clone()) {
+        .Some(alias_value) => {
+            let alias_line = if args.len() > 0 {
+                let joined = std.text.join(args.clone(), " ")
+                "${alias_value} ${joined}"
+            } else {
+                alias_value
+            }
+            let alias_script = syntax.parse(alias_line) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("zsh-blood: bad alias expansion: $name")
+                    return er(127)
+                }
+            }
+            return run_script_state(mut env, alias_script)
+        }
+        .None => {}
+    }
+
     // function?
     if env.functions.contains(name.clone()) {
         let body = clone_command(env.functions.get(name.clone()) catch { _ => core.Command.Noop })
@@ -1644,6 +1686,13 @@ fn clone_sink(sink: RedirSink) -> RedirSink {
 }
 
 fn prepare_redir_file(path: str, append: bool) -> bool needs { std.sys.Fs } {
+    // Device nodes such as /dev/null must not be created/truncated through
+    // the regular-file write path (the runtime write fails on the device),
+    // which previously marked the whole redirection plan failed and skipped
+    // the command for `cmd 2>/dev/null`.
+    if path == "/dev/null" {
+        return true
+    }
     if append {
         let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
         if exists { return true }
@@ -2013,7 +2062,7 @@ fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str,
     }
 
     let out = std.sys.Process.run_status(mut_cmd) catch { e => {
-        std.sys.Stdio.eprintln("zsh-blood: command not found: $name")
+        std.sys.Stdio.eprintln(zshb_notfound_message(env, name.clone()))
         return er(127)
     } }
 
@@ -2071,10 +2120,21 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     let plan = make_redir_plan(mut env, redirs)
     if plan.had_error { return er(1) }
 
+    // Explicit stdin source for builtins such as `read`: heredoc/here-string
+    // data or a `< file` target. Empty means "inherit the shell stdin", which
+    // the read builtin buffers itself.
+    let stage_in: Vec<u8> = if plan.stdin_data.len() > 0 {
+        std.bytes.of_str(plan.stdin_data.clone())
+    } else if plan.stdin_file.len() > 0 {
+        std.sys.Fs.read(plan.stdin_file.clone()) catch { _ => Vec.new<u8>() }
+    } else {
+        Vec.new<u8>()
+    }
+
     // capture output by building a string for redirectable builtins
     let out = ""
     let err = ""
-    let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err)
+    let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err, stage_in)
     emit_stream(plan.out, out)
     emit_stream(plan.err, err)
     status
@@ -2290,7 +2350,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     if is_builtin(name) {
         let out = ""
         let err = ""
-        let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err)
+        let status = run_builtin_inner(mut env, name.clone(), args, mut out, mut err, stage_input)
         if is_last {
             emit_stream(plan.out, out)
             emit_stream(plan.err, err)
@@ -2312,7 +2372,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     let options = std.sys.SpawnOptions.piped()
     let child = std.sys.spawn_io(mut_cmd, options) catch { _ => {
         if is_last {
-            std.sys.Stdio.eprintln("zsh-blood: command not found: $name")
+            std.sys.Stdio.eprintln(zshb_notfound_message(env, name.clone()))
         }
         return (Vec.new<u8>(), er(127))
     } }
