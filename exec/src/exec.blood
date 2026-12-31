@@ -974,7 +974,7 @@ fn run_cmdsub(mut env: core.Env, body: str) -> str {
     // Since parser is currently a stub, this only works once parser is implemented.
     let script = syntax.parse(body) catch { _ => return "" }
     // Run with capture by spawning ourselves? No. Instead run in-process and capture via temp file.
-    // Pragmatic: execute via system sh as fallback for now? No, that breaks clean-room semantics of behavior.
+    // Pragmatic: execute via system sh as fallback for now? No, that breaks behavioral semantics.
     // Better: run script against cloned env, but we need to capture stdout. We don't have capture.
     // Fallback: return empty for now.
     let _ = script

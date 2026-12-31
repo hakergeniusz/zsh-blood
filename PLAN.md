@@ -51,20 +51,21 @@ emulation, multibyte/UTF-8 edge cases, and other alphabet categories
 (`W`, `X`, `Y`, `Z`, remaining `V` modules, etc.). These are part of the final
 all-features parity target, just not part of v0.1. GPL-only completion
 functions remain excluded from copied code; behavioural parity can still be
-implemented clean-room.
+implemented in Blood without copying GPL completion code.
 
 If a phase does not converge, **cut scope or stop**; do not extend the
 deadline indefinitely.
 
-## Licensing and clean-room boundary
+## Licensing and reference boundary
 
 - zsh's core licence is permissive (MIT-style) and allows use, modification
   and distribution with the copyright notice. If we translate code from
   `zsh-source/` into Blood, we are creating a derived work and must keep the
   zsh copyright/licence notice and avoid GPL-only completion functions.
-- Preferred default for v0.1: **clean-room implementation in Blood**, using
-  `zsh-source/` and the system `zsh` only as behaviour/specification and test
-  oracle. Do not paste C code into Blood; write specs/notes and Blood code.
+- The implementation is written in Blood against zsh behaviour, documentation,
+  and tests. `zsh-source/` and system `zsh` are behavioural references and test
+  oracles. Do not paste GPL-only completion code into Blood. Do not claim a
+  clean-room implementation unless a separate audit actually establishes it.
 - Never mix code from projects with different licences. Record the boundary in
   `NOTICE` and `README.md` before the first commit.
 - `zsh-source/` stays untracked (or as a pinned read-only reference); do not
@@ -211,7 +212,7 @@ Planned parity stages cover every upstream ztst category and subsystem:
   editing/bindkeys/highlighting, `Y` completion (`compinit`, `compadd`,
   `_arguments`), `Z` helpers (`is-at-least`, mathfunc, run-help).
 - Full sh/ksh/POSIX emulation, multibyte/UTF-8 locales, signals/job control,
-  startup files and completion-function behaviour (clean-room).
+  startup files and completion-function behaviour.
 
 Each stage requires the relevant upstream ztst files plus its own differential
 corpus to pass with zero diff (or a versioned exclusion list with rationale),
@@ -245,8 +246,8 @@ the sprint.
 8. **Pin tools and models.** Blood 0.0.26 pinned and CI in sync. Model IDs
    expire; keep a backup list. Use allowed free/NVIDIA non-Nemotron models
    only per global rules.
-9. **Licence/clean-room boundary is set before code.** Do not paste zsh C or
-   GPL completion code into Blood; keep zsh-source as reference/oracle.
+9. **Licence/reference boundary is set before code.** Do not copy GPL
+   completion code into Blood; keep zsh-source as reference/oracle.
 10. **Repeated forced stops mean stop or cut scope.** If a test group stays
     stubborn after its timebox, document the limit, cut it from v0.1, and
     move on. Shipping a documented subset beats endless parity chasing.

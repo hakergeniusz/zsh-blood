@@ -1,4 +1,4 @@
- /// Clean-room helper APIs for the missing builtins seen in the zsh-blood
+ /// Helper APIs for the missing builtins seen in the zsh-blood
  /// parity corpus: `read`, `getopts`, `alias`/`unalias`, `readonly`,
  /// `setopt`/`unsetopt`, `trap`, `ulimit`, and small `history`/`fc` stubs.
  ///

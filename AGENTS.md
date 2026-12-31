@@ -19,12 +19,13 @@ current 1.5-day v0.1 target is the bounded non-interactive slice in
 - If a test group stalls after two work windows, record it in the exclusion
   list in `docs/parity.md` and move on.
 
-## Clean-room and licence
+## Licence and reference boundary
 
-- `zsh-source/` is a read-only reference and test oracle. Do not paste zsh C
-  code into Blood and do not touch GPL-only completion functions.
-- Keep the implementation independent; use specs, zsh documentation, and
-  observed system `zsh` 5.9.3 behaviour.
+- `zsh-source/` is a read-only reference and test oracle under zsh's permissive
+  MIT-style licence. Do not copy GPL-only completion functions.
+- The implementation was developed against zsh behaviour, documentation, and
+  its test suite. Do not claim it is clean-room verified unless a separate
+  audit actually establishes that.
 
 ## Verification (non-negotiable)
 

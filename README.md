@@ -1,10 +1,11 @@
 # zsh-blood
 
-A clean-room, Blood-language shell aiming for parity with **zsh 5.9.3**.
+A Blood-language shell aiming for parity with **zsh 5.9.3**.
 
 - License: MIT (see `LICENSE` and `NOTICE`)
 - Toolchain: Blood 0.0.26
 - Reference oracle: system `zsh 5.9.3` (`zsh-source/` is a read-only reference checkout, not vendored)
+- No clean-room guarantee is claimed: the implementation was developed against zsh behaviour, documentation, and its test suite
 
 ## Status
 

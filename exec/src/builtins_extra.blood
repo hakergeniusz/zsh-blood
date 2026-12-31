@@ -1,7 +1,7 @@
 /// Extra builtin helpers for zsh-blood: print/echo formatting, test/`[[ ]]`
 /// evaluation, declaration/option builtins, and cd/pwd path planning.
 ///
-/// Clean-room implementation. Behaviour was derived from the system zsh 5.9.3
+/// Implementation. Behaviour was derived from the system zsh 5.9.3
 /// binary used as an oracle (`zsh -f -c ...`), the zshbuiltins manual page, and
 /// observed exit status / stdout / stderr bytes. No zsh C source was copied.
 ///

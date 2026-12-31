@@ -574,7 +574,7 @@ Not bug scope of this review, but the current architecture will block those stag
 - Shell state: `core.Env` is a flat map with positional/options/functions/cwd/pid/last_bg_pid only; no scope stack, no attributes (integer/float/unique/readonly-export variants), no aliases, traps, getopts state, fd table, stdin buffers, job table, or source-location stack. Adding these as ad-hoc marker variables (current `__zshb_*`) will cause visibility/collision bugs and makes nested functions/eval/source hard to restore correctly.
 - Parser/AST: whole-script parse at startup with stringly lowering for `[[ ]]`, redirects missing fd-var/heredoc provenance, no distinct `AnonymousCall`, `ForArith`, `Select`, `Repeat`, `CaseFallthrough`, `ProcessSub` nodes, no function source retention. Interactive input (ZLE) needs incremental line/command parsing with continuation prompts and parse-time option/alias state; `eval`/source/diagnostics need origin and line tracking.
 - Modules/introspection: no `zmodload` or module namespace; `zsh/parameter` projections (`functions`, `options`, `pipestatus`, `parameters`, `builtins`, `aliases`) are partial or absent; completion (later `Y` stage) needs module/autoload/`compadd`/builtin introspection; ZLE (`X`) needs terminal/raw-mode line editing, keymaps, widget/dispatch inputs not present in `app`/`std.sys`; multibyte stage needs byte-preserving strings plus locale-aware character/cell width (current `str` is UTF-8-lossy in places and `len()` is bytes).
-- GPL boundary: continue clean-room for completion functions and never copy the GPL completion library; keep zsh-source as oracle only.
+- GPL boundary: never copy the GPL completion library; keep zsh-source as oracle only.
 
 ---
 

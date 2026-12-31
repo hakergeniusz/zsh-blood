@@ -1,4 +1,4 @@
-/// Clean-room zsh-like pathname expansion (globbing).
+/// Zsh-like pathname expansion (globbing) in Blood.
 ///
 /// Two layers are provided:
 ///

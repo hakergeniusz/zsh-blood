@@ -1,4 +1,4 @@
-/// Clean-room zsh-like brace expansion.
+/// Zsh-like brace expansion in Blood.
 ///
 /// Input contract (important): `expand_braces` takes ONE shell word that is
 /// already past quote removal at the quote-delimiter level.  The syntax lexer
