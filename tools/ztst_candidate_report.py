@@ -6,7 +6,9 @@ environment and compares exit/stdout/stderr with the committed
 ``.expected.json`` sidecar.  Unlike ``tools/ztst_matrix.py validate`` this tool
 does not need the upstream ``Test/*.ztst`` tree: it works from the extracted
 cases alone and produces a triaged JSON + Markdown report grouped by source
-file (A03/A04/A06/A07) and failure category.
+file (A03/A04/A06/A07 by default, or the stage 3-7 corpora) and failure
+category.  ``--jobs`` runs cases concurrently, each in its own process group
+and sandbox.
 
 Stdlib only.
 """
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import concurrent.futures
 import json
 import os
 import re
@@ -36,6 +39,14 @@ SOURCE_FILES = {
     "A05execution": "A05",
     "A06assign": "A06",
     "A07control": "A07",
+    "W02jobs": "W02",
+    "W03jobparameters": "W03",
+    "X02zlevi": "X02",
+    "X03zlebindkey": "X03",
+    "X04zlehighlight": "X04",
+    "Y01completion": "Y01",
+    "Y02compmatch": "Y02",
+    "Y03arguments": "Y03",
 }
 
 SOURCE_TITLES = {
@@ -46,6 +57,14 @@ SOURCE_TITLES = {
     "A05": "execution",
     "A06": "assignment",
     "A07": "control",
+    "W02": "jobs",
+    "W03": "jobparameters",
+    "X02": "zlevi",
+    "X03": "zlebindkey",
+    "X04": "zlehighlight",
+    "Y01": "completion",
+    "Y02": "compmatch",
+    "Y03": "arguments",
 }
 
 CATEGORIES = [
@@ -290,7 +309,7 @@ def source_id(case_id: str, sidecar: dict[str, Any], script_name: str) -> str:
     for prefix, fid in SOURCE_FILES.items():
         if case_id.startswith(prefix) or script_name.startswith(prefix) or stem == prefix:
             return fid
-    m = re.match(r"(A\d\d)", script_name)
+    m = re.match(r"([A-Z]\d\d)", script_name)
     return m.group(1) if m else "other"
 
 
@@ -496,13 +515,14 @@ def render_markdown(report: dict[str, Any], top: int = 20) -> str:
     add("")
     add("## Failures by category")
     add("")
+    present_sources = sorted(report["by_source"])
     if not report["by_category"]:
         add("No failures.")
     else:
-        add("| Category | Count | " + " | ".join(sorted(SOURCE_TITLES)) + " |")
-        add("| --- | ---: | " + " | ".join("---:" for _ in sorted(SOURCE_TITLES)) + " |")
+        add("| Category | Count | " + " | ".join(present_sources) + " |")
+        add("| --- | ---: | " + " | ".join("---:" for _ in present_sources) + " |")
         for cat, entry in sorted(report["by_category"].items(), key=lambda kv: (-kv[1]["count"], kv[0])):
-            per = " | ".join(str(entry.get("by_source", {}).get(fid, 0)) for fid in sorted(SOURCE_TITLES))
+            per = " | ".join(str(entry.get("by_source", {}).get(fid, 0)) for fid in present_sources)
             add(f"| {cat} | {entry['count']} | {per} |")
     add("")
     add("### Field mismatch counts (a case may fail several fields)")
@@ -559,6 +579,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--markdown", metavar="PATH", help="write Markdown report to PATH")
     ap.add_argument("--limit", type=int, default=None, help="run only first N cases")
     ap.add_argument("--cases-dir", default=str(DEFAULT_CASES_DIR), help="case directory")
+    ap.add_argument("--jobs", type=int, default=1, help="parallel case workers (default 1)")
     ap.add_argument("--top", type=int, default=20, help="max failures listed per category in Markdown")
     args = ap.parse_args(argv)
 
@@ -581,10 +602,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ztst-candidate-report: no cases found in {cases_dir}", file=sys.stderr)
         return 2
 
-    results = [
-        evaluate_case(candidate, script, sidecar, args.timeout)
-        for script, sidecar in pairs
-    ]
+    jobs = max(1, args.jobs)
+    if jobs == 1:
+        results = [
+            evaluate_case(candidate, script, sidecar, args.timeout)
+            for script, sidecar in pairs
+        ]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(
+                lambda pair: evaluate_case(candidate, pair[0], pair[1], args.timeout),
+                pairs,
+            ))
     report = build_report(candidate, args.timeout, results)
 
     if args.json:

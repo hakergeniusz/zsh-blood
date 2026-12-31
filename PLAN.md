@@ -34,9 +34,10 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `main` `35db9fa`, 2026-12-31)
+## Current state (measured on `main` `09c6d42`, 2026-12-31)
 
-`main` at `35db9fa` includes the stage-4 follow-up (`be5ba17`), the stage-6
+`main` at `09c6d42` (shell code identical to `35db9fa`, plus CI corpus
+coverage `03ad667`) includes the stage-4 follow-up (`be5ba17`), the stage-6
 `V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
 (`0423dab`), `lineedit` v2 (`dda4410`), the cache move to
 `/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture refresh
@@ -64,7 +65,7 @@ parity fixes (`9e5fb23`), the stage-3 glob/procsubst/POSIX cluster
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
 | Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions; repeat-run determinism 275/278 at `35db9fa` | parity active |
-| Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | 314 extracted, oracle 314/314 at `b5183fb`; candidate parity not recorded yet | corpus ready |
+| Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | **0/314** candidate pass at timeout 15; W02 0/11, W03 0/3, X02 0/94, X03 0/9, X04 0/12, Y01 0/30, Y02 0/58, Y03 0/97; all blocked by missing `zsh/zpty` | baseline measured, active |
 | Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling), compsys builtins (`compinit`/`compdef`/`compadd`/`compset`, `_files`/`_directories`/`_commands`/`_arguments` helpers) and compdef function execution; PTY smoke + completion PTY + compsys PTY + job control PTY + job-control polish PTY green | active |
 
 
@@ -161,6 +162,12 @@ historical record and reproducible commands.
 - **Stage 7 corpus extracted.** Main `b5183fb` adds `tools/ztst_matrix_stage7.py`
   and 314 oracle-validated interactive/PTY cases (`W02`/`W03` jobs,
   `X02`-`X04` ZLE, `Y01`-`Y03` completion) under `tests/ztst_cases_stage7/`.
+  Candidate parity is now measured on `09c6d42` with the standalone reporter:
+  **0/314** at timeout 15 (W02 0/11, W03 0/3, X02 0/94, X03 0/9, X04 0/12,
+  Y01 0/30, Y02 0/58, Y03 0/97), every case blocked by the missing `zsh/zpty`
+  module and downstream ZLE/bindkey/compsys gaps. Reports:
+  `docs/ztst/candidate-report-stage7.{json,md}` and
+  `docs/ztst/stage7-triage.md`.
 - **Completion integration on `main`.** The `completion` package is a
   workspace member and `lineedit`/`app` dependency; the REPL Tab completion
   uses its matcher/quoting/engine/sources (command position, quoting and
@@ -201,11 +208,15 @@ the measured numbers are recorded in `docs/parity.md`.
   specs, `$jobstates`/`$jobtexts`/`$jobdirs`/`$pipestatus`, zsh-style
   notifications at prompt boundaries, and differential PTY gates
   (`pty_job_control.py`, `pty_job_control_polish.py`). The stage-5 helper set
-  stays 23/23; the `W02`/`W03` blocks are now extracted in the stage-7 corpus
-  (candidate parity not yet measured).
-- **Gap:** terminal foreground process-group handoff (foreground Ctrl-Z),
-  asynchronous notifications during line editing, independent per-stage
-  pipeline wait statuses, and measured stage-7 candidate parity.
+  stays 23/23; the `W02`/`W03` blocks are now extracted in the stage-7 corpus.
+  The measured stage-7 baseline on `09c6d42` is **0/314**: W02 0/11, W03 0/3,
+  X02 0/94, X03 0/9, X04 0/12, Y01 0/30, Y02 0/58, Y03 0/97 (timeout 15,
+  `--jobs 8`, see `docs/ztst/stage7-triage.md`); every case is blocked at
+  `zmodload zsh/zpty` because the candidate has no `zpty` module/builtin.
+- **Gap:** missing `zsh/zpty`/PTY harness module (blocks all 314 stage-7
+  cases), terminal foreground process-group handoff (foreground Ctrl-Z),
+  asynchronous notifications during line editing, and independent per-stage
+  pipeline wait statuses.
 - **Stop condition:** the extracted stage-7 `W02`/`W03` cases pass with PTY
   validation against the candidate, or each remaining job-control limitation
   has a versioned exclusion with concrete missing-feature reasons; the
@@ -244,7 +255,10 @@ the measured numbers are recorded in `docs/parity.md`.
   no `zstyle`, no fpath/autoload loading of zsh's completion library, a
   minimal `compinit` and practical `compadd`/`compset`/`_arguments` subsets
   only, and no full `_arguments` state machine. Stage 7 candidate parity
-  (`X02`-`X04`, `Y01`-`Y03`) is not measured yet.
+  (`X02`-`X04`, `Y01`-`Y03`) is measured at baseline **0/314** on `09c6d42`
+  (X02 0/94, X03 0/9, X04 0/12, Y01 0/30, Y02 0/58, Y03 0/97), blocked first
+  by the missing `zsh/zpty` module and then by missing `bindkey`/ZLE widgets,
+  `region_highlight`, and full compsys (`zstyle`/`complist`/`_arguments`).
 - **Scope:** `X` editing (keymaps/bindkeys, quote-aware boundaries, escaping,
   multiline editing, incremental parsing, highlighting, menu completion),
   `Y` completion (`compinit`/`compadd`/`_arguments` integration, quote-aware

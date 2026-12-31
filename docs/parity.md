@@ -4,15 +4,18 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
-## Current snapshot: `main` `35db9fa` (2026-12-31)
+## Current snapshot: `main` `09c6d42` (2026-12-31)
 
-Measured state of `main` at commit `35db9fa`, which merges the fuzz-found
-robustness and parity fixes (`0dd3f7a`, 12 new Blood tests and fuzz seeds
-58-60) and the compsys-style completion builtins (`2fc61fe`) on top of
-`c9489ed`. The compsys branch snapshot below and the `1a51237` release
-snapshot are retained as history; this section supersedes them.
+Measured on branch `feat/stage7-baseline` at commit `09c6d42`, whose shell
+code is identical to `35db9fa` (the fuzz-found robustness and parity fixes
+`0dd3f7a` and compsys-style completion builtins `2fc61fe` on top of
+`c9489ed`) plus CI corpus coverage `03ad667`. All gates below were re-run
+with a fresh Blood 0.0.26 release binary; the stage-7 candidate baseline is
+now measured (previously unrecorded). The compsys branch snapshot below and
+the `1a51237` release snapshot are retained as history; this section
+supersedes them.
 
-| Gate | Command | Result on `main` `35db9fa` |
+| Gate | Command | Result on `main` `09c6d42` |
 | --- | --- | --- |
 | Type/ownership check | `blood check` | ok |
 | Blood tests | `blood test` | **523 passed**, 0 failed/refused |
@@ -24,7 +27,7 @@ snapshot are retained as history; this section supersedes them.
 | Stage 4 | `python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **166/166** pass |
 | Stage 5 | `python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **23/23** pass |
 | Stage 6 | `python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **92/278** candidate pass (186 remaining; 14 documented exclusions; repeat-run determinism 275/278) |
-| Stage 7 interactive/PTY corpus | `python3 tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated **314/314**; **candidate parity not measured yet** |
+| Stage 7 interactive/PTY corpus | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_stage7 --timeout 15 --jobs 8` | **0/314** candidate pass (baseline; W02 0/11, W03 0/3, X02 0/94, X03 0/9, X04 0/12, Y01 0/30, Y02 0/58, Y03 0/97; primary categories timeout=283, missing builtin/command=30, stdout mismatch=1); corpus extracted and oracle-validated **314/314** |
 | PTY smoke / completion / compsys | `python3 app/tests/pty_smoke.py out/zsh-blood`, `python3 app/tests/pty_completion.py out/zsh-blood`, `python3 app/tests/pty_compsys.py out/zsh-blood` | `PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK` |
 | PTY job control / polish | `python3 app/tests/pty_job_control.py out/zsh-blood`, `python3 app/tests/pty_job_control_polish.py out/zsh-blood` | `pty_job_control: OK`, `PTY JOB CONTROL POLISH OK` |
 
@@ -54,18 +57,26 @@ Interactive job control remains on `main` with all five PTY gates green
 Open gaps at this snapshot, kept explicit:
 
 - **Stage 3: 44 of 667 extracted cases still fail** (623/667 at timeout 5),
-  measured on the `35db9fa` release binary. The residual clusters remain
+  measured on the `09c6d42` release binary. The residual clusters remain
   active parity work.
 - **Stage 6: 186 of 278 candidate cases still fail** (92/278 at timeout 5,
   repeat-run determinism 275/278); loadable modules such as `zpty`, `pcre`,
   `db/gdbm`, `zsh/regex`, and `zsh/zprof` are not implemented, so `V`-module
   candidate parity is active.
-- **Stage 7: candidate parity is not measured yet.** The 314 interactive/PTY
-  cases (`W02`/`W03` jobs, `X02`-`X04` ZLE, `Y01`-`Y03` completion) are
-  extracted and oracle-validated, but no zsh-blood candidate run has been
-  recorded. Measure with
-  `python3 tools/ztst_matrix_stage7.py validate --shell "$PWD/out/zsh-blood"`
-  and record the counts here before quoting any stage-7 parity number.
+- **Stage 7: candidate baseline is 0/314 at timeout 15** (measured on
+  `09c6d42` with the standalone reporter, `--jobs 8`; full JSON/Markdown in
+  [`docs/ztst/candidate-report-stage7.json`](ztst/candidate-report-stage7.json)
+  / [`docs/ztst/candidate-report-stage7.md`](ztst/candidate-report-stage7.md),
+  triage in [`docs/ztst/stage7-triage.md`](ztst/stage7-triage.md)). Every
+  interactive/PTY script probes `zmodload zsh/zpty`; the candidate has no
+  `zpty` module or builtin, so the harness helpers are never defined: W02/W03
+  and X04 fail immediately with `command not found: zpty_start`-style
+  diagnostics, while X/Y enter the 20s `zb_zpty_wait` loop and hit the
+  reporter's 15s timeout (122 cases have stderr suppressed by generated
+  carried-state setup/redirects). Downstream layers required after `zpty`
+  include `bindkey`/keymaps and ZLE widgets (`X02`/`X03`),
+  `region_highlight` (`X04`), and full compsys (`Y01`-`Y03`). One secondary
+  X03 multibyte skip-path mismatch (`X03-06`) is independent of `zpty`.
 - **Interactive job control:** monitor job control and the polish pass
   (`4e5d004`) are on `main` with PTY gates green; the terminal foreground
   process-group handoff (foreground Ctrl-Z), asynchronous notifications while
@@ -122,7 +133,7 @@ their original dates and numbers.
 | Stage 4 extracted ztst | `python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **166/166** pass (6 documented exclusions) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded; they are extracted in stage 7) |
 | Stage 6 `V` modules / `P01` | `python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **92/278** candidate pass (186 remaining; 14 documented exclusions) |
-| Stage 7 interactive/PTY corpus | `python3 tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated **314/314**; **candidate parity not measured yet** |
+| Stage 7 interactive/PTY corpus | `python3 tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated **314/314**; candidate parity not measured at this snapshot (baseline later measured **0/314** on `09c6d42`) |
 | PTY smoke | `python3 app/tests/pty_smoke.py out/zsh-blood` | `PTY SMOKE OK` |
 | PTY completion | `python3 app/tests/pty_completion.py out/zsh-blood` | `PTY COMPLETION OK` |
 | PTY job control | `python3 app/tests/pty_job_control.py out/zsh-blood` | `pty_job_control: OK` |
@@ -140,12 +151,10 @@ Open gaps at this snapshot, kept explicit:
 - **Stage 6: 186 of 278 candidate cases still fail** (92/278 at timeout 5);
   loadable modules such as `zpty`, `pcre`, `db/gdbm`, `zsh/regex`, and
   `zsh/zprof` are not implemented, so `V`-module candidate parity is active.
-- **Stage 7: candidate parity is not measured yet.** The 314 interactive/PTY
-  cases (`W02`/`W03` jobs, `X02`-`X04` ZLE, `Y01`-`Y03` completion) are
-  extracted and oracle-validated, but no zsh-blood candidate run has been
-  recorded. Measure with
-  `python3 tools/ztst_matrix_stage7.py validate --shell "$PWD/out/zsh-blood"`
-  and record the counts here before quoting any stage-7 parity number.
+- **Stage 7 at this snapshot (historical):** candidate parity was not
+  measured yet when this snapshot was recorded; the baseline was later
+  measured at **0/314** on `09c6d42` (see the current snapshot above and
+  `docs/ztst/stage7-triage.md`).
 - **Interactive job control:** monitor job control and the polish pass
   (`4e5d004`) are on `main` with PTY gates green; the terminal foreground
   process-group handoff (foreground Ctrl-Z), asynchronous notifications while

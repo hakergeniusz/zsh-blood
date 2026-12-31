@@ -14,7 +14,8 @@ A Blood-language shell aiming for behavioural parity with **zsh 5.9.3**.
 
 ## Status
 
-Measured on `main` `35db9fa` (2026-12-31). `main` includes the stage-4
+Measured on `main` `09c6d42` (2026-12-31; shell code identical to `35db9fa`
+plus CI corpus coverage `03ad667`). `main` includes the stage-4
 prompt/multibyte/history follow-up (`be5ba17`), the stage-6 `V`-module corpus
 (`a6b3fc9`), the standalone [`completion`](completion/README.md) package
 (`0423dab`), [`lineedit`](lineedit/README.md) v2 (`dda4410`), the build-cache
@@ -44,7 +45,7 @@ fallbacks) wired to Tab and covered by `app/tests/pty_compsys.py`.
 | Stage 4 extracted ztst (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`) | `tools/ztst_matrix_stage4.py validate` | **166/166** pass (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `tools/ztst_matrix_stage5.py validate` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded) |
 | Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate --timeout 5` | **92/278** candidate pass at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9` (14 exclusions); repeat-run determinism 275/278 at `35db9fa` |
-| Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | `tools/ztst_matrix_stage7.py` | **314** extracted and oracle-validated 314/314; candidate parity not recorded yet |
+| Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_stage7 --timeout 15 --jobs 8` | **0/314** candidate pass on `09c6d42` (blocked by missing `zsh/zpty`; per-file triage in [`docs/ztst/stage7-triage.md`](docs/ztst/stage7-triage.md)); corpus extracted and oracle-validated 314/314 |
 | REPL PTY smoke + completion + compsys PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py`, `app/tests/pty_compsys.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK`) |
 | Job-control PTY + polish | `app/tests/pty_job_control.py`, `app/tests/pty_job_control_polish.py` | **pass** (`pty_job_control: OK`, `PTY JOB CONTROL POLISH OK`) |
 
@@ -58,7 +59,9 @@ exclusions are in [`docs/ztst/`](docs/ztst/) and the historical record in
 behaviour is strong on the locked corpora, and an interactive REPL backed by the
 [`lineedit`](lineedit/README.md) package is available on a TTY. Still
 incomplete: the remaining 44 stage-3 ztst cases, stage-6 module candidate
-parity, stage-7 interactive/PTY candidate parity (not yet measured), the full
+parity, stage-7 interactive/PTY candidate parity (0/314 measured baseline;
+the missing `zsh/zpty` module blocks all 314, with ZLE/bindkey/compsys gaps
+behind it), the full
 `W`/`X`/`Y` history, job-control, ZLE, and compsys suites, full sh/ksh/POSIX
 emulation and complete startup-file semantics, and broad multibyte/locale
 behaviour. Compsys builtins are now on `main`, but they are a practical subset
@@ -259,7 +262,7 @@ The ztst cases are standalone scripts extracted from the upstream zsh 5.9.3
 | `tests/ztst_cases_stage4/` | `C03` 74, `C05` 8, `D01` 13, `D07` 50, `E02` 14, `W01` 7 | 166 | 166/166 | **166/166** | 6 excluded; timeout 5 (111/166 at `c41a544`) |
 | `tests/ztst_cases_stage5/` | `A09` 2, `Z01` 3, `Z02` 6, `Z03` 12 | 23 | 23/23 | **23/23** | 14 `W02`/`W03` job-control blocks excluded |
 | `tests/ztst_cases_stage6/` | `V01`-`V14` modules, `P01` exclusions | 278 | 278/278 | **92/278** at timeout 5 | 14 exclusions; oracle validation and determinism 278/278 at `a6b3fc9` (current repeat-run determinism 275/278) |
-| `tests/ztst_cases_stage7/` | `W02`/`W03` jobs, `X02`-`X04` ZLE, `Y01`-`Y03` completion | 314 | 314/314 | not recorded yet | interactive/PTY corpus; oracle validation and determinism 314/314 at `b5183fb` |
+| `tests/ztst_cases_stage7/` | `W02`/`W03` jobs, `X02`-`X04` ZLE, `Y01`-`Y03` completion | 314 | 314/314 | **0/314** at timeout 15 (baseline `09c6d42`) | interactive/PTY baseline measured; all 314 blocked by missing `zsh/zpty` plus downstream ZLE/compsys gaps; oracle validation and determinism 314/314 |
 
 See each directory's `README.md` for extraction/regeneration details, and
 [`docs/ztst/matrix-stage3.md`](docs/ztst/matrix-stage3.md),
@@ -293,7 +296,9 @@ python3 tools/ztst_matrix_stage3.py validate --shell "$PWD/out/zsh-blood" --time
 python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 10
 python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 10
 python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5
-# Stage 7 candidate parity is not recorded yet; see docs/parity.md.
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
+  --cases-dir tests/ztst_cases_stage7 --timeout 15 --jobs 8
+python3 tools/ztst_matrix_stage7.py validate --shell "$PWD/out/zsh-blood"
 
 # REPL / lineedit PTY smoke, completion, compsys, and job control PTY tests
 python3 app/tests/pty_smoke.py out/zsh-blood
@@ -338,10 +343,12 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
 - **Parity is partial and measured per corpus.** Stage 3 is at 623/667 (44
   remaining at timeout 5), stage 6 extracted 278 oracle-validated `V`-module
   cases (92/278 candidate pass at timeout 5) with candidate parity still
-  active, stage 7 extracted 314 interactive/PTY cases (oracle-validated,
-  candidate parity not recorded yet), and the `W02`/`W03` job-control blocks
-  remain excluded from stage 5. Passing the extracted suites is not a claim of
-  full zsh 5.9.3 compatibility; see [`docs/parity.md`](docs/parity.md) and the
+  active, stage 7 extracted 314 interactive/PTY cases (oracle-validated
+  314/314, candidate baseline **0/314** at timeout 15 on `09c6d42`, all
+  blocked by missing `zsh/zpty` plus downstream ZLE/bindkey/compsys gaps), and
+  the `W02`/`W03` job-control blocks remain excluded from stage 5. Passing the
+  extracted suites is not a claim of full zsh 5.9.3 compatibility; see
+  [`docs/parity.md`](docs/parity.md) and the
   generated matrix exclusions.
 - **Interactive editing is not full ZLE/compsys.** `lineedit` covers Alt/Meta
   word movement, kill ring, transpose, quoted insert, overwrite mode, reverse

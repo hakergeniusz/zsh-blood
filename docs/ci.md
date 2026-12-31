@@ -176,13 +176,22 @@ python3 tools/ztst_matrix_stage6.py validate --shell out/zsh-blood --timeout 5
 ```
 
 **Stage 7 candidate parity is deliberately not run in CI.** The 314-case
-interactive corpus is heavy (PTY per case, determinism repeat) and has no
-recorded candidate baseline yet (`docs/parity.md`). Run it manually when
-measuring stage-7 parity and record the numbers in `docs/parity.md` first:
+interactive corpus is heavy (PTY per case, determinism repeat). Its baseline
+is now recorded: **0/314** candidate pass on `main` `09c6d42` at timeout 15
+with `--jobs 8`, all blocked by the missing `zsh/zpty` module (see
+`docs/parity.md`, `docs/ztst/stage7-triage.md`, and
+`docs/ztst/candidate-report-stage7.{json,md}`). Run it manually when
+measuring stage-7 parity:
 
 ```sh
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
+  --cases-dir tests/ztst_cases_stage7 --timeout 15 --jobs 8
 python3 tools/ztst_matrix_stage7.py validate --shell "$PWD/out/zsh-blood"
 ```
+
+`tools/ztst_candidate_report.py` maps the stage-7 `W02`/`W03`/`X02`-`X04`/
+`Y01`-`Y03` sources and supports `--jobs` for bounded parallel runs; each case
+still runs in its own sandbox and process group.
 
 ## Artifacts
 
