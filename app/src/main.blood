@@ -40,6 +40,12 @@ pub struct CliInvocation {
     pub positional: Vec<str>
     pub message: str
     pub exit_code: u8
+    pub options: Vec<(str, bool)>
+}
+
+fn with_options(move inv: CliInvocation, move opts: Vec<(str, bool)>) -> CliInvocation {
+    inv.options = opts
+    inv
 }
 
 /// Build a version request.
@@ -52,6 +58,7 @@ pub fn cli_version() -> CliInvocation {
         positional: [],
         message: "",
         exit_code: 0,
+        options: [],
     }
 }
 
@@ -65,6 +72,7 @@ pub fn cli_help() -> CliInvocation {
         positional: [],
         message: "",
         exit_code: 0,
+        options: [],
     }
 }
 
@@ -79,6 +87,7 @@ pub fn cli_usage(message: str, code: u8) -> CliInvocation {
         positional: [],
         message: message.clone(),
         exit_code: code,
+        options: [],
     }
 }
 
@@ -92,6 +101,7 @@ pub fn cli_command(command: str, name: str, positional: Vec<str>) -> CliInvocati
         positional: positional.clone(),
         message: "",
         exit_code: 0,
+        options: [],
     }
 }
 
@@ -106,6 +116,7 @@ pub fn cli_script(script: str, positional: Vec<str>) -> CliInvocation {
         positional: positional.clone(),
         message: "",
         exit_code: 0,
+        options: [],
     }
 }
 
@@ -120,6 +131,7 @@ pub fn cli_stdin(positional: Vec<str>) -> CliInvocation {
         positional: positional.clone(),
         message: "",
         exit_code: 0,
+        options: [],
     }
 }
 
@@ -147,15 +159,16 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
     let i = 0
     let force_stdin = false
     let options_done = false
+    let opts: Vec<(str, bool)> = []
     while i < args.len() {
         let tok = args[i].clone()
 
         // After `--` every token is an operand (script or, with `-s`, `$1..`).
         if options_done {
             if force_stdin {
-                return cli_stdin(collect_from(args, i))
+                return with_options(move cli_stdin(collect_from(args, i)), opts.clone())
             }
-            return cli_script(args[i].clone(), collect_from(args, i + 1))
+            return with_options(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone())
         }
 
         if tok == "--" {
@@ -166,7 +179,18 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
             // Remaining tokens are this script's arguments. (Observed zsh
             // 5.9.3 instead treats a lone `-` much like `--`; documented in
             // the handoff report.)
-            return cli_stdin(collect_from(args, i + 1))
+            return with_options(move cli_stdin(collect_from(args, i + 1)), opts.clone())
+        } else if tok == "-o" || tok == "+o" {
+            let on = tok == "-o"
+            if i + 1 >= args.len() {
+                return cli_usage("option name expected", 1)
+            }
+            opts.push((args[i + 1].clone(), on))
+            i += 2
+        } else if (tok.starts_with("-o") || tok.starts_with("+o")) && tok.len() > 2 {
+            let on = tok.starts_with("-o")
+            opts.push((tok[2..].clone(), on))
+            i += 1
         } else if tok.starts_with("--") {
             if tok == "--no-rcs" {
                 i += 1
@@ -207,20 +231,20 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                 let has_name = i + 2 < args.len()
                 let name = if has_name { args[i + 2].clone() } else { "zsh" }
                 let pos_start = if has_name { i + 3 } else { i + 2 }
-                return cli_command(command, name, collect_from(args, pos_start))
+                return with_options(move cli_command(command, name, collect_from(args, pos_start)), opts.clone())
             }
             i += 1
         } else {
             // First non-option operand: the script, unless `-s` forced stdin.
             if force_stdin {
-                return cli_stdin(collect_from(args, i))
+                return with_options(move cli_stdin(collect_from(args, i)), opts.clone())
             }
-            return cli_script(args[i].clone(), collect_from(args, i + 1))
+            return with_options(move cli_script(args[i].clone(), collect_from(args, i + 1)), opts.clone())
         }
     }
 
     // No `-c` and no script operand: read commands from stdin.
-    cli_stdin([])
+    with_options(move cli_stdin([]), opts)
 }
 
 /// Convert an engine status to a process exit code. Blood's integer
@@ -322,6 +346,15 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     // zsh would. The oracle runs with a clean env that deliberately omits PWD.
     let inherited = std.sys.Env.vars()
     env.import_environment(inherited)
+
+    // Command-line `-o OPTION` / `+o OPTION` switches.
+    for opt in invocation.options {
+        if opt.1 {
+            let _ = env.set_option(opt.0.clone())
+        } else {
+            let _ = env.unset_option(opt.0.clone())
+        }
+    }
 
     // Shell PID for `$$` (exec also projects it into the `$` parameter).
     env.pid = std.sys.Process.pid().to_u64()
