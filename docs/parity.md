@@ -297,3 +297,26 @@ python3 tools/ztst_matrix.py validate --shell /usr/bin/zsh
 
 These are harness/oracle self-checks, not candidate parity claims. Candidate
 numbers must be regenerated after the parity-integration branch lands.
+
+## Sprint result 2026-12-31
+
+Main now passes the locked v0.1 mandatory differential corpus completely.
+Measured with a fresh release binary built from commit `08c7d9f` plus the
+emulate stub:
+
+```text
+python3 tools/oracle.py --shell out/zsh-blood --timeout 2:
+  total=137 passed=137 failed=0 skipped=0 excluded=2 gate_failures=0
+blood test: 312 passed, 0 failed/refused
+```
+
+The two tagged "excluded" cases (time/background) also pass in this run;
+the exclusion tags remain only as historical flake guards.
+
+Extracted ztst candidate status (honest next-stage baseline, not a v0.1
+claim): `python3 tools/ztst_candidate_report.py --candidate out/zsh-blood`
+reports **12/209 pass** (A03 0/11, A04 5/78, A06 2/103, A07 5/17). After
+adding a minimal `emulate` stub, no case is blocked by a missing wrapper
+command; failures are real next-stage semantics (array/slice assignment,
+anonymous function invocation, fd variance, quoting/parser edge cases,
+diagnostic wording), matching `docs/review-parity-final.md`.
