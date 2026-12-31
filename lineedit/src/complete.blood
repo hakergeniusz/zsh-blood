@@ -1,0 +1,137 @@
+/// Tab completion over directory entries, split into a pure matching core and a
+/// thin `std.sys.Fs` wrapper for the active directory.
+namespace lineedit
+
+/// One directory entry offered to completion.
+pub struct CompletionCandidate {
+    pub name: str
+    pub is_dir: bool
+}
+
+/// Result of completing one shell word.
+pub struct Completion {
+    /// Full replacement strings, sorted; directories end with `/`.
+    pub matches: Vec<str>
+    /// Longest common prefix of `matches`, or the original token when there are no matches.
+    pub common: str
+}
+
+/// Splits `token` into `(dir_prefix_with_slash, basename, directory_to_list)`.
+/// A token with no `/` lists `.`; `/x` lists `/`; `dir/x` lists `dir`.
+priv fn split_token(token: str) -> (str, str, str) {
+    let last_slash: Option<u64> = .None
+    let i: u64 = 0u64
+    while i < token.len() {
+        if token.byte(i) == 47u8 {
+            last_slash = .Some(i)
+        }
+        i = i + 1u64
+    }
+    match last_slash {
+        .None => ("", token.clone(), "."),
+        .Some(at) => {
+            let dir_part: str = token[0u64..at + 1u64].clone()
+            let base: str = token[at + 1u64..token.len()].clone()
+            let list_dir: str = if at == 0u64 { "/" } else { token[0u64..at].clone() }
+            (dir_part, base, list_dir)
+        },
+    }
+}
+
+/// Longest common UTF-8 prefix of a non-empty list of strings.
+pub fn common_prefix(matches: Vec<str>) -> str {
+    if matches.is_empty() {
+        return ""
+    }
+    let first: str = matches[0].clone()
+    if matches.len() == 1u64 {
+        return first
+    }
+    let max_len: u64 = first.len()
+    for m in matches {
+        if m.len() < max_len {
+            max_len = m.len()
+        }
+    }
+    let i: u64 = 0u64
+    let all_same: bool = true
+    while i < max_len && all_same {
+        let b: u8 = first.byte(i)
+        for m in matches {
+            if m.byte(i) != b {
+                all_same = false
+                break
+            }
+        }
+        if all_same {
+            i = i + 1u64
+        }
+    }
+    // A byte prefix of valid UTF-8 strings can end inside a multibyte scalar;
+    // trim to a scalar boundary of the first match.
+    let boundary: u64 = std.text.floor_char_boundary(first, i)
+    first[0u64..boundary].clone()
+}
+
+/// Pure completion core: `dir_part` is prefixed to every match, `base` filters
+/// entry names by prefix, and directories get a trailing `/`.
+pub fn complete_in(
+    token: str,
+    dir_part: str,
+    base: str,
+    candidates: Vec<CompletionCandidate>,
+) -> Completion {
+    let matches: Vec<str> = []
+    for c in candidates {
+        if c.name.starts_with(base) {
+            let out = std.text.with_capacity(dir_part.len() + c.name.len() + 2u64)
+            out.push(dir_part)
+            out.push(c.name)
+            if c.is_dir {
+                out.push("/")
+            }
+            matches.push(out)
+        }
+    }
+    matches.sort()
+    let common: str = if matches.is_empty() {
+        token.clone()
+    } else if matches.len() == 1u64 {
+        matches[0].clone()
+    } else {
+        common_prefix(matches)
+    }
+    Completion { matches, common }
+}
+
+/// Completes `token` against already-listed entry names (pure).
+pub fn complete_token(token: str, candidates: Vec<CompletionCandidate>) -> Completion {
+    let (dir_part, base, _) = split_token(token)
+    complete_in(token, dir_part, base, candidates)
+}
+
+/// Completes the current token against the filesystem via `std.sys.Fs.list`.
+/// Unreadable directories yield an empty completion.
+pub fn complete_path(token: str) -> Completion needs { std.sys.Fs } {
+    let (dir_part, base, list_dir) = split_token(token)
+    let entries: Vec<std.sys.DirEntry> = match try std.sys.Fs.list(list_dir) {
+        .Ok(list) => list,
+        .Err(_) => [],
+    }
+    let candidates: Vec<CompletionCandidate> = []
+    for e in entries {
+        let name: str = e.name.clone()
+        if name.is_empty() {
+            continue
+        }
+        // Include dotfiles only when the user typed a leading dot.
+        if name.starts_with(".") && !base.starts_with(".") {
+            continue
+        }
+        candidates.push(CompletionCandidate {
+            name,
+            is_dir: e.kind is std.sys.FileKind.Dir,
+        })
+    }
+    complete_in(token, dir_part, base, candidates)
+}

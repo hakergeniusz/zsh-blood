@@ -1,0 +1,12 @@
+/// `lineedit`: a small interactive line editor for the zsh-blood shell.
+///
+/// The package is standalone so it can be tested and reviewed on its own, then added as
+/// a workspace dependency by the REPL integrator. It uses `std.sys.Tty` for raw mode,
+/// `std.sys.Stdio` for input and stderr output, and `std.sys.Fs` for completion and
+/// history files.
+Package {
+    name: "lineedit"
+    src: "src"
+    caps: [.Stdio, .Tty, .Fs, .Env]
+    test_caps: [.Stdio, .Tty, .Fs, .Env]
+}

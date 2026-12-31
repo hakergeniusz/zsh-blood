@@ -1,0 +1,348 @@
+/// Interactive line editor driver: raw-mode terminal handling, redraw, history
+/// navigation, completion, and a cooked fallback when stdin is not a TTY.
+namespace lineedit
+
+/// Result of one `read_line` call.
+@derive(Eq, Show)
+pub enum LineResult {
+    Line(str)
+    Eof
+    Interrupt
+}
+
+/// Configuration for a `LineEditor`.
+pub struct EditorConfig {
+    /// Path used by `load_history`/`save_history`; empty disables persistence.
+    pub history_path: str = ""
+    /// Maximum retained history entries; 0 means unbounded.
+    pub history_limit: u64 = 10000u64
+    /// Serialization format written to `history_path`.
+    pub history_format: HistoryFormat = HistoryFormat.Extended
+    /// Save the history file after every submitted line (best effort).
+    pub history_autosave: bool = false
+    /// Enable Tab filename completion.
+    pub completion: bool = true
+    /// Emit BEL on failed/ambiguous completion without progress.
+    pub bell: bool = true
+}
+
+/// Interactive line editor state persisted across `read_line` calls.
+pub struct LineEditor {
+    history: History
+    cfg: EditorConfig
+}
+
+/// Default path `$HOME/.zsh_history`, or `""` when `HOME` is unset.
+pub fn default_history_path() -> str needs { std.sys.Env } {
+    let home: str = match std.sys.Env.var("HOME") {
+        .Some(value) => value,
+        .None => "",
+    }
+    if home.is_empty() {
+        ""
+    } else {
+        std.path.join(home, ".zsh_history")
+    }
+}
+
+/// New editor with default config and no history file path.
+pub fn LineEditor.new() -> LineEditor {
+    LineEditor.with_config(EditorConfig {})
+}
+
+/// New editor from `cfg`.
+pub fn LineEditor.with_config(cfg: EditorConfig) -> LineEditor {
+    let history = History.with_limit(cfg.history_limit)
+    history.set_format(cfg.history_format)
+    LineEditor { history, cfg: cfg.clone() }
+}
+
+/// New editor configured to persist history at `path` (not loaded until
+/// `load_history` is called).
+pub fn LineEditor.with_history_path(path: str) -> LineEditor {
+    LineEditor.with_config(EditorConfig { history_path: path.clone() })
+}
+
+/// A copy of the editor's history.
+pub fn LineEditor.history(ed: LineEditor) -> History {
+    ed.history.clone()
+}
+
+/// Number of history entries currently loaded.
+pub fn LineEditor.history_len(ed: LineEditor) -> u64 {
+    ed.history.len()
+}
+
+/// Appends a non-empty line to history directly (e.g. from `fc` or tests).
+pub fn LineEditor.add_history(mut ed: LineEditor, line: str) {
+    ed.history.add(line)
+}
+
+/// Loads the configured history file if a path is set; missing or malformed
+/// files leave the history unchanged with no error.
+pub fn LineEditor.load_history(mut ed: LineEditor) needs { std.sys.Fs } {
+    if !ed.cfg.history_path.is_empty() {
+        ed.history.load_file_or_empty(ed.cfg.history_path.clone())
+    }
+}
+
+/// Saves history to the configured path if a path is set.
+pub fn LineEditor.save_history(ed: LineEditor)
+    -> ()
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    if !ed.cfg.history_path.is_empty() {
+        ed.history.save_file(ed.cfg.history_path.clone())?
+    }
+}
+
+/// Writes ANSI bytes to stderr, suppressing a broken-pipe death while stdin is raw.
+priv fn write_err_text(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if text.is_empty() {
+        return
+    }
+    let bytes = std.bytes.Bytes.with_capacity(text.len)
+    bytes.push_str(text)
+    std.sys.Stdio.write_err_bytes_no_sigpipe(bytes.view_of())?
+}
+
+/// Repaints the prompt and line in place using `\r` + prompt + text + clear-tail,
+/// then moves the cursor left to its logical column.
+priv fn redraw(prompt: str, state: LineState) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line: str = state.text()
+    let cursor: u64 = state.cursor()
+    let out = std.text.with_capacity(prompt.len() + line.len() + 32u64)
+    out.push("\r")
+    out.push(prompt)
+    out.push(line)
+    out.push("\x1b[K")
+    if cursor < line.len() {
+        let suffix: view str = line[cursor..line.len()]
+        let cols: u64 = scalar_count(suffix)
+        if cols > 0u64 {
+            out.push("\x1b[")
+            std.text.push_u64(mut out, cols)
+            out.push("D")
+        }
+    }
+    write_err_text(out)?
+}
+
+/// Prints the sorted completion list on its own line and redraws the prompt.
+priv fn show_matches(
+    prompt: str,
+    state: LineState,
+    matches: Vec<str>,
+) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let out = std.text.with_capacity(matches.len() * 16u64 + 8u64)
+    let i: u64 = 0u64
+    while i < matches.len() {
+        if i > 0u64 {
+            out.push("  ")
+        }
+        out.push(matches[i])
+        i = i + 1u64
+    }
+    out.push("\r\n")
+    write_err_text(out)?
+    redraw(prompt, state)?
+}
+
+/// Applies Tab completion for the word containing the cursor.
+priv fn LineEditor.complete_tab(
+    ed: LineEditor,
+    prompt: str,
+    mut state: LineState,
+) -> () needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if !ed.cfg.completion {
+        return
+    }
+    let text: str = state.text()
+    let cursor: u64 = state.cursor()
+    let start: u64 = word_start(text, cursor)
+    let token: str = text[start..cursor].clone()
+    let comp: Completion = complete_path(token.clone())
+    if comp.matches.is_empty() {
+        if ed.cfg.bell {
+            write_err_text("\x07")?
+        }
+        return
+    }
+    if comp.matches.len() == 1u64 {
+        let replacement: str = comp.matches[0].clone()
+        if !replacement.ends_with("/") {
+            replacement.push(" ")
+        }
+        state.replace_range(start, cursor, replacement)
+        redraw(prompt, state)?
+        return
+    }
+    if comp.common.len() > token.len() {
+        state.replace_range(start, cursor, comp.common)
+        redraw(prompt, state)?
+    } else {
+        show_matches(prompt, state, comp.matches)?
+    }
+}
+
+/// Saves history after a submitted line when autosave is enabled; failures are
+/// intentionally ignored so a read-only home does not break the prompt.
+priv fn LineEditor.maybe_autosave(ed: LineEditor) needs { std.sys.Fs } {
+    if ed.cfg.history_autosave && !ed.cfg.history_path.is_empty() {
+        let _ = (try ed.history.save_file(ed.cfg.history_path.clone())).is_ok()
+    }
+}
+
+/// Reads one line from a real terminal in raw mode. Always restores the saved
+/// terminal mode before returning (including errors and interrupts).
+priv fn LineEditor.read_raw(
+    mut ed: LineEditor,
+    prompt: str,
+) -> LineResult needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs } fails { std.sys.IoError } {
+    let stdin: std.os.Fd = std.os.from_raw(0i32)
+    defer { let _ = std.os.into_raw(move stdin) }
+    let saved: std.sys.TtyMode = std.sys.Tty.raw_mode(stdin)?
+    let restored: bool = false
+    defer {
+        if !restored {
+            let _ = (try std.sys.Tty.restore(stdin, saved)).is_ok()
+        }
+    }
+
+    if !prompt.is_empty() {
+        write_err_text(prompt)?
+    }
+
+    let state = LineState.new()
+    let decoder = KeyDecoder.new()
+    let chunk = std.bytes.Bytes.with_capacity(1u64)
+    let outcome: LineResult = LineResult.Eof
+    let done: bool = false
+    while !done {
+        chunk.clear()
+        let n: u64 = std.sys.Stdio.read_in_max(mut chunk, 1u64)?
+        if n == 0u64 {
+            write_err_text("\r\n")?
+            if state.is_empty() {
+                outcome = LineResult.Eof
+            } else {
+                outcome = LineResult.Line(state.text())
+            }
+            done = true
+            break
+        }
+        let b: u8 = chunk.view_of()[0]
+        for key in decoder.feed(b) {
+            let result: KeyOutcome = state.apply(key)
+            match result {
+                KeyOutcome.Continue => redraw(prompt, state)?,
+                KeyOutcome.Submit => {
+                    let line: str = state.text()
+                    write_err_text("\r\n")?
+                    ed.history.add(line.clone())
+                    ed.maybe_autosave()
+                    outcome = LineResult.Line(line)
+                    done = true
+                    break
+                },
+                KeyOutcome.Eof => {
+                    write_err_text("\r\n")?
+                    outcome = LineResult.Eof
+                    done = true
+                    break
+                },
+                KeyOutcome.Interrupt => {
+                    write_err_text("^C\r\n")?
+                    outcome = LineResult.Interrupt
+                    done = true
+                    break
+                },
+                KeyOutcome.PrevHistory => match ed.history.previous(state.text()) {
+                    .Some(prev) => {
+                        state.set_text(prev)
+                        redraw(prompt, state)?
+                    },
+                    .None => (),
+                },
+                KeyOutcome.NextHistory => match ed.history.next() {
+                    .Some(next) => {
+                        state.set_text(next)
+                        redraw(prompt, state)?
+                    },
+                    .None => (),
+                },
+                KeyOutcome.Complete => ed.complete_tab(prompt, mut state)?,
+                KeyOutcome.ClearScreen => {
+                    write_err_text("\x1b[H\x1b[2J")?
+                    redraw(prompt, state)?
+                },
+            }
+        }
+    }
+
+    restored = true
+    std.sys.Tty.restore(stdin, saved)?
+    outcome
+}
+
+/// Reads one line from non-TTY input without editing (used for pipes, tests,
+/// and dumb terminals). Stops at `\n`; handles CRLF by dropping `\r` before
+/// `\n`, Ctrl-C as `Interrupt`, and Ctrl-D on an empty line as `Eof`.
+pub fn read_cooked(prompt: str) -> LineResult needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if !prompt.is_empty() {
+        write_err_text(prompt)?
+    }
+    let bytes = std.bytes.Bytes.with_capacity(64u64)
+    let chunk = std.bytes.Bytes.with_capacity(1u64)
+    let pending_cr: bool = false
+    loop {
+        chunk.clear()
+        let n: u64 = std.sys.Stdio.read_in_max(mut chunk, 1u64)?
+        if n == 0u64 {
+            if bytes.is_empty() {
+                return LineResult.Eof
+            }
+            return LineResult.Line(bytes.into_str_lossy())
+        }
+        let b: u8 = chunk.view_of()[0]
+        if b == 10u8 {
+            return LineResult.Line(bytes.into_str_lossy())
+        }
+        if pending_cr {
+            pending_cr = false
+            if b == 10u8 {
+                return LineResult.Line(bytes.into_str_lossy())
+            }
+            bytes.push_byte(13u8)
+        }
+        if b == 13u8 {
+            pending_cr = true
+            continue
+        }
+        if b == 3u8 {
+            return LineResult.Interrupt
+        }
+        if b == 4u8 {
+            if bytes.is_empty() {
+                return LineResult.Eof
+            }
+            continue
+        }
+        bytes.push_byte(b)
+    }
+}
+
+/// Reads one line with `prompt`. Interactive terminals get raw-mode editing,
+/// history navigation, and Tab completion; non-TTY stdin uses the cooked
+/// fallback with no prompt echo from the terminal.
+pub fn LineEditor.read_line(
+    mut ed: LineEditor,
+    prompt: str,
+) -> LineResult needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Stdio.is_tty(0i32) {
+        ed.read_raw(prompt)?
+    } else {
+        read_cooked(prompt)?
+    }
+}

@@ -1,0 +1,252 @@
+/// Terminal byte decoding: raw-mode bytes and escape sequences become `Key` events.
+namespace lineedit
+
+/// One decoded terminal key event.
+@derive(Eq, Show, Copy)
+pub enum Key {
+    Char(u32)
+    Enter
+    Backspace
+    Delete
+    Left
+    Right
+    Up
+    Down
+    Home
+    End
+    Tab
+    CtrlC
+    CtrlD
+    CtrlU
+    CtrlK
+    CtrlW
+    CtrlL
+    Esc
+    Unknown(u8)
+}
+
+priv const MODE_GROUND: u8 = 0u8
+priv const MODE_ESC: u8 = 1u8
+priv const MODE_CSI: u8 = 2u8
+priv const MODE_SS3: u8 = 3u8
+priv const MODE_UTF8: u8 = 4u8
+
+/// Number of bytes a UTF-8 lead byte announces, or `0` when the byte is not a valid lead.
+priv fn utf8_lead_len(b: u8) -> u64 {
+    if b >= 194u8 && b <= 223u8 {
+        2u64
+    } else if b >= 224u8 && b <= 239u8 {
+        3u64
+    } else if b >= 240u8 && b <= 244u8 {
+        4u64
+    } else {
+        0u64
+    }
+}
+
+/// Maps a complete CSI sequence (`ESC [` + parameters + final byte) to a key.
+priv fn csi_key(seq: str, final: u8) -> Key {
+    if final == 65u8 {
+        Key.Up
+    } else if final == 66u8 {
+        Key.Down
+    } else if final == 67u8 {
+        Key.Right
+    } else if final == 68u8 {
+        Key.Left
+    } else if final == 72u8 {
+        Key.Home
+    } else if final == 70u8 {
+        Key.End
+    } else if final == 126u8 {
+        if seq == "1" || seq == "7" {
+            Key.Home
+        } else if seq == "4" || seq == "8" {
+            Key.End
+        } else if seq == "3" {
+            Key.Delete
+        } else {
+            Key.Unknown(final)
+        }
+    } else {
+        Key.Unknown(final)
+    }
+}
+
+/// Maps an SS3 sequence final byte (`ESC O <final>`) to a key.
+priv fn ss3_key(final: u8) -> Key {
+    if final == 65u8 {
+        Key.Up
+    } else if final == 66u8 {
+        Key.Down
+    } else if final == 67u8 {
+        Key.Right
+    } else if final == 68u8 {
+        Key.Left
+    } else if final == 72u8 {
+        Key.Home
+    } else if final == 70u8 {
+        Key.End
+    } else {
+        Key.Unknown(final)
+    }
+}
+
+/// Streaming decoder from terminal bytes to `Key` events.
+///
+/// Call `feed` once per byte (or use `decode_bytes` for a whole buffer). Escape
+/// sequences and UTF-8 scalars may be split across arbitrary `feed` calls because
+/// the unfinished state lives in this value. A bare Escape is held until the next
+/// byte arrives: if that byte does not start a CSI/SS3 sequence the decoder emits
+/// `Key.Esc` and then processes the byte normally.
+pub struct KeyDecoder {
+    mode: u8
+    seq: str
+    utf8: Vec<u8>
+}
+
+/// New decoder in the ground state.
+pub fn KeyDecoder.new() -> KeyDecoder {
+    KeyDecoder { mode: MODE_GROUND, seq: "", utf8: [] }
+}
+
+/// Decodes one raw byte, returning zero or more key events.
+pub fn KeyDecoder.feed(mut dec: KeyDecoder, b: u8) -> Vec<Key> {
+    let keys: Vec<Key> = []
+    let reprocess = true
+    let cur = b
+    while reprocess {
+        reprocess = false
+        if dec.mode == MODE_UTF8 {
+            if dec.utf8.len() > 0u64 && (cur & 192u8) != 128u8 {
+                let lead: u8 = dec.utf8[0]
+                dec.utf8.clear()
+                dec.mode = MODE_GROUND
+                keys.push(Key.Unknown(lead))
+                reprocess = true
+                continue
+            }
+            dec.utf8.push(cur)
+            let lead: u8 = dec.utf8[0]
+            let want: u64 = utf8_lead_len(lead)
+            if dec.utf8.len() < want {
+                continue
+            }
+            let complete: Vec<u8> = []
+            for x in dec.utf8 {
+                complete.push(x)
+            }
+            dec.utf8.clear()
+            dec.mode = MODE_GROUND
+            let decoded = std.bytes.decode_utf8_at(complete.view_of(), 0u64) catch {
+                _ => {
+                    keys.push(Key.Unknown(lead))
+                    continue
+                }
+            }
+            let cp: u32 = decoded.c
+            keys.push(Key.Char(cp))
+            continue
+        }
+        if dec.mode == MODE_ESC {
+            if cur == 91u8 {
+                dec.mode = MODE_CSI
+                dec.seq = ""
+            } else if cur == 79u8 {
+                dec.mode = MODE_SS3
+                dec.seq = ""
+            } else {
+                dec.mode = MODE_GROUND
+                keys.push(Key.Esc)
+                reprocess = true
+            }
+            continue
+        }
+        if dec.mode == MODE_CSI {
+            if cur >= 64u8 && cur <= 126u8 {
+                keys.push(csi_key(dec.seq, cur))
+                dec.seq = ""
+                dec.mode = MODE_GROUND
+            } else if cur >= 32u8 && cur <= 63u8 {
+                dec.seq.push_byte(cur)
+            } else {
+                dec.seq = ""
+                dec.mode = MODE_GROUND
+                keys.push(Key.Unknown(cur))
+            }
+            continue
+        }
+        if dec.mode == MODE_SS3 {
+            let k: Key = ss3_key(cur)
+            dec.mode = MODE_GROUND
+            keys.push(k)
+            continue
+        }
+
+        // Ground state.
+        if cur == 27u8 {
+            dec.mode = MODE_ESC
+        } else if cur == 13u8 || cur == 10u8 {
+            keys.push(Key.Enter)
+        } else if cur == 9u8 {
+            keys.push(Key.Tab)
+        } else if cur == 127u8 || cur == 8u8 {
+            keys.push(Key.Backspace)
+        } else if cur == 3u8 {
+            keys.push(Key.CtrlC)
+        } else if cur == 4u8 {
+            keys.push(Key.CtrlD)
+        } else if cur == 21u8 {
+            keys.push(Key.CtrlU)
+        } else if cur == 11u8 {
+            keys.push(Key.CtrlK)
+        } else if cur == 23u8 {
+            keys.push(Key.CtrlW)
+        } else if cur == 12u8 {
+            keys.push(Key.CtrlL)
+        } else if cur == 1u8 {
+            keys.push(Key.Home)
+        } else if cur == 5u8 {
+            keys.push(Key.End)
+        } else if cur == 2u8 {
+            keys.push(Key.Left)
+        } else if cur == 6u8 {
+            keys.push(Key.Right)
+        } else if cur == 16u8 {
+            keys.push(Key.Up)
+        } else if cur == 14u8 {
+            keys.push(Key.Down)
+        } else if cur < 32u8 || cur == 127u8 {
+            keys.push(Key.Unknown(cur))
+        } else if cur < 128u8 {
+            keys.push(Key.Char(cur.to_u32()))
+        } else {
+            let want: u64 = utf8_lead_len(cur)
+            if want == 0u64 {
+                keys.push(Key.Unknown(cur))
+            } else {
+                dec.utf8.clear()
+                dec.utf8.push(cur)
+                dec.mode = MODE_UTF8
+            }
+        }
+    }
+    keys
+}
+
+/// Decodes a whole byte buffer with a fresh decoder.
+pub fn decode_bytes(bytes: [u8]) -> Vec<Key> {
+    let dec = KeyDecoder.new()
+    let keys: Vec<Key> = []
+    for b in bytes {
+        for k in dec.feed(b) {
+            keys.push(k)
+        }
+    }
+    keys
+}
+
+/// Decodes the UTF-8 bytes of a string with a fresh decoder.
+pub fn decode_str(s: str) -> Vec<Key> {
+    decode_bytes(std.bytes.of_str(s))
+}
