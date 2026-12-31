@@ -1185,6 +1185,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                     editor.add_history(line.clone())
                 }
                 if pending.len() == 0 && line.trim().len() == 0 {
+                    exec.zshb_job_prompt_poll(mut env)
                     continue
                 }
                 let src = pending.clone()

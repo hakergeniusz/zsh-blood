@@ -107,9 +107,15 @@ historical record and reproducible commands.
   `--login`, `SHLVL`, `$-`), startup file order, `startup_gate`, and `prepare_env`
   changes landed on `main` (`9eeb668`).
 - **Background jobs foundation.** Background shell constructs run as child
-  shells with serialized state; `$!`, `kill`, and `wait` work in the
-  non-interactive model. Main `58dd7b4` added the job table, job parameters,
-  and control builtins (`jobs`/`fg`/`bg`) with `app/tests/pty_job_control.py`.
+  shells with serialized state; `$!`, `kill`, `wait`, and signal traps work in
+  the non-interactive model. Interactive monitor job control now tracks jobs
+  and background pipeline stages, prints zsh-style start/notification lines at
+  safe prompt boundaries, supports `jobs`/`fg`/`bg`/`disown`/`wait`/`kill`
+  with job specs and `$jobstates`/`$jobtexts`/`$jobdirs`/`$pipestatus`, and
+  matches zsh's no-job-control errors when `MONITOR` or `INTERACTIVE` is off;
+  full terminal foreground process-group handoff, asynchronous notifications
+  during line editing, and independent per-stage pipeline wait statuses remain
+  deferred.
 - **Startup and sh/ksh emulation startup.** Native zsh global/user startup,
   logout, CLI flags, `argv0` login, and `$-` landed on `main` `9eeb668`; main
   `5b4edc0` adds the zsh 5.9.3 Bourne branch (`sh`/`ksh` via

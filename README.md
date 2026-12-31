@@ -52,6 +52,22 @@ the full `W`/`X`/`Y` history, job-control, ZLE, and compsys suites, full
 sh/ksh/POSIX emulation and complete startup-file semantics, and broad
 multibyte/locale behaviour. See [`Limitations`](#limitations) and [`PLAN.md`](PLAN.md).
 
+Interactive monitor job control is implemented on a TTY: starting a background
+job in interactive/monitor mode prints `[n] pid`; completion, stop and continue
+notifications are printed at safe prompt boundaries; `jobs` supports
+`-l/-p/-r/-s/-d/-n` (`-n` is a zsh-blood extension that zsh 5.9.3 rejects);
+`fg`, `bg`, `disown` (`-h/-a/-r` are zsh-blood extensions), `wait` and `kill`
+accept job specs (`%+`, `%-`, `%%`, `%n`, `%?str`, `%str`); and `$jobstates`,
+`$jobtexts`, `$jobdirs`, `$pipestatus` and `$!` are maintained. Background
+pipelines are tracked as one job with one process per stage in a shared
+process group. Without both `INTERACTIVE` and `MONITOR`, `fg`/`bg` report
+`no job control in this shell.` like zsh. Remaining job-control limits:
+foreground commands do not get a terminal process-group handoff (so Ctrl-Z
+for a foreground command is not implemented), notifications are checked at
+command/prompt boundaries rather than asynchronously while a line is being
+edited, and pipeline stage listings share one job status rather than
+independent per-stage wait statuses.
+
 ## Quick start
 
 Prerequisites on Linux:
@@ -250,6 +266,7 @@ python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --time
 python3 app/tests/pty_smoke.py out/zsh-blood
 python3 app/tests/pty_completion.py out/zsh-blood
 python3 app/tests/pty_job_control.py out/zsh-blood
+python3 app/tests/pty_job_control_polish.py out/zsh-blood
 
 # Reporter self-test
 python3 tools/ztst_candidate_report.py --self-test

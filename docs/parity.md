@@ -648,3 +648,60 @@ Blood 0.0.26 release binary and `/usr/bin/zsh` 5.9.3 as oracle:
   compare exit status, stdout and file order rather than that host-dependent
   stderr line. zwc precompiled startup files and the `zsh/newuser` module
   remain unimplemented, as do edge cases of full sh/ksh/POSIX emulation.
+## Interactive job control polish 2026-12-31
+
+Built on branch `feat/job-control-polish` from `fead04c` with a fresh Blood
+0.0.26 release binary (`out/zsh-blood`):
+
+- Interactive monitor semantics: the REPL sets `INTERACTIVE` and enables
+  `MONITOR` on a TTY unless the option is already disabled; `setopt monitor`
+  is rejected with `can't change option: monitor` only in non-interactive
+  shells, while interactive `setopt`/`unsetopt monitor` toggle normally.
+  `fg`/`bg` report `no job control in this shell.` when interactive monitor
+  mode is unavailable, matching zsh 5.9.3 interactive prefixes (`fg: ...`)
+  and non-interactive prefixes (`zsh:fg:1: ...`).
+- Notifications at safe prompt boundaries: background starts print
+  `[n] pid...` (all stage pids for pipelines); completion, stop and continue
+  print zsh-formatted `[n]  mark status  cmd` lines before the next prompt
+  (including `done`, `exit N`, signal labels, `suspended (signal)`,
+  `continued`, and `long_list_jobs` pid inclusion). Empty-line prompt polling
+  also drains idle jobs, and `TRAPCHLD` still fires on reaping.
+- Formatting and specs: zsh status padding, marks, `jobs -l` multi-line
+  pipeline layout, zsh-compatible `jobs -p` layout, `jobs -d` tilde pwd,
+  `jobs -r/-s`, zsh's newest-first `%str`/`%?str` matching, and the existing
+  `jobs -n` extension. `fg`/`bg` echo the job line, `bg` rejects already
+  background jobs, and `fg` resumes stopped jobs before waiting.
+- Background pipelines run as one job with one process per stage in a shared
+  process group; stage pids are tracked in `$jobstates`/`jobs -l`/`jobs -p`,
+  `$!` is the last stage pid, and group kill signals all stages.
+- Tests: Blood unit tests for formatting, pipeline job params, monitor
+  gating, and setopt gating; `app/tests/pty_job_control.py` updated for
+  notifications; new `app/tests/pty_job_control_polish.py` compares
+  notifications, pipeline listings, job specs/errors, monitor toggles and
+  non-interactive error parity against `/usr/bin/zsh` 5.9.3 over a PTY, plus
+  the `jobs -n` extension.
+
+Measured gates (fresh release binary):
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Blood check | `blood check app.main --all-errors` | ok |
+| Blood tests | `blood test` (workspace) | **392 passed**, 0 failed/refused (138 executed, 254 cached) |
+| Oracle corpus | `python3 tools/oracle.py --shell out/zsh-blood --timeout 2` | `total=137 passed=137 failed=0 skipped=0 excluded=2 gate_failures=0` |
+| Mandatory ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2` | **209/209** pass |
+| Next-stage ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_next --timeout 2` | **300/300** pass |
+| A01/A02/A05 | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_a01_a05 --timeout 5` | **163/163** pass |
+| Stage 5 | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_stage5 --timeout 5` | **23/23** pass |
+| Stage 4 | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_stage4 --timeout 5` | **111/166** pass (baseline unchanged) |
+| Stage 3 | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_stage3 --timeout 5` | **501/667** pass (baseline unchanged) |
+| PTY smoke | `python3 app/tests/pty_smoke.py out/zsh-blood` | PTY SMOKE OK |
+| PTY job control | `python3 app/tests/pty_job_control.py out/zsh-blood` | pty_job_control: OK |
+| PTY job polish | `python3 app/tests/pty_job_control_polish.py out/zsh-blood` | PTY JOB CONTROL POLISH OK |
+
+Known limits kept explicit: foreground commands still run without a terminal
+foreground-process-group handoff (so foreground Ctrl-Z and terminal job
+control are not implemented), notifications are checked at command/prompt
+boundaries rather than asynchronously while a line is being edited, pipeline
+listings/notifications use the shared job status rather than independent
+per-stage wait statuses, and `jobs -n` plus `disown -h/-a/-r` are zsh-blood
+extensions that zsh 5.9.3 does not accept.

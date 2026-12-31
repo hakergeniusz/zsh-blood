@@ -1367,8 +1367,13 @@ pub fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Proc
 /// Initialise a persistent shell environment for the interactive REPL.
 /// `init_env` is idempotent for the fields it fills; interactive callers call
 /// this once, then reuse the same `core.Env` across `run_script_state` calls.
-pub fn init_interactive_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn init_interactive_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     init_env(mut env)
+    env.options.insert("INTERACTIVE".clone(), true)
+    if !env.options.contains("MONITOR".clone()) && std.sys.Stdio.is_tty(0) {
+        env.options.insert("MONITOR".clone(), true)
+    }
+    zshb_job_sync_params(mut env)
 }
 
 fn zshb_coproc_send(mut env: core.Env, text: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -1506,6 +1511,34 @@ fn zshb_job_pid(env: core.Env, n: u64) -> u64 {
     std.num.parse_u64(raw) catch { _ => 0 }
 }
 
+fn zshb_job_pids(env: core.Env, n: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for line in zshb_scalar(env, "__zshb_job_pids_${n}".clone()).split("\n") {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let p = std.num.parse_u64(t) catch { _ => 0 }
+        if p > 0 { out.push(p) }
+    }
+    if out.len() == 0 {
+        let pid = zshb_job_pid(env, n)
+        if pid > 0 { out.push(pid) }
+    }
+    out
+}
+
+fn zshb_job_stages(env: core.Env, n: u64) -> Vec<str> {
+    let raw = zshb_scalar(env, "__zshb_job_stages_${n}".clone())
+    let out = Vec.new<str>()
+    if raw.len() == 0 {
+        out.push(zshb_job_cmd(env, n))
+        return out
+    }
+    for line in raw.split("\n") {
+        out.push(line.clone())
+    }
+    out
+}
+
 fn zshb_job_state(env: core.Env, n: u64) -> str {
     let s = zshb_scalar(env, "__zshb_job_state_${n}".clone())
     if s.len() == 0 { return "running".clone() }
@@ -1544,9 +1577,10 @@ fn zshb_job_states_value(env: core.Env, n: u64) -> str {
     let short = if state.starts_with("suspended") { "suspended".clone() } else { state.clone() }
     let mark = zshb_job_mark(env, n)
     let out = "${short}:${mark}"
-    let pid = zshb_job_pid(env, n)
-    if pid > 0 {
-        out = "${out}:${pid}=${state}"
+    for pid in zshb_job_pids(env, n) {
+        if pid > 0 {
+            out = "${out}:${pid}=${state}"
+        }
     }
     out
 }
@@ -1572,17 +1606,21 @@ fn zshb_job_sync_params(mut env: core.Env) {
 /// Drop a job record while keeping legacy wait-by-pid bookkeeping intact.
 fn zshb_job_drop(mut env: core.Env, n: u64) {
     if !zshb_job_has(env, n) { return }
-    let pid = zshb_job_pid(env, n)
+    let pids = zshb_job_pids(env, n)
     let _ = env.vars.remove("__zshb_job_pid_${n}".clone())
     let _ = env.vars.remove("__zshb_job_pids_${n}".clone())
+    let _ = env.vars.remove("__zshb_job_stages_${n}".clone())
     let _ = env.vars.remove("__zshb_job_cmd_${n}".clone())
     let _ = env.vars.remove("__zshb_job_dir_${n}".clone())
     let _ = env.vars.remove("__zshb_job_state_${n}".clone())
     let _ = env.vars.remove("__zshb_job_file_${n}".clone())
     let _ = env.vars.remove("__zshb_job_seen_${n}".clone())
     let _ = env.vars.remove("__zshb_job_nohup_${n}".clone())
-    if pid > 0 {
-        let _ = env.vars.remove("__zshb_job_pidmap_${pid}".clone())
+    let _ = env.vars.remove("__zshb_job_notified_${n}".clone())
+    for pid in pids {
+        if pid > 0 {
+            let _ = env.vars.remove("__zshb_job_pidmap_${pid}".clone())
+        }
     }
     let list = zshb_joblist_parse(env)
     let remain = Vec.new<u64>()
@@ -1631,7 +1669,7 @@ fn zshb_job_drop(mut env: core.Env, n: u64) {
     zshb_job_sync_params(mut env)
 }
 
-fn zshb_job_add(mut env: core.Env, pid: u64, cmdtext: str, dir: str, status_file: str) -> u64 {
+fn zshb_job_add_stages(mut env: core.Env, pids: Vec<u64>, stages: Vec<str>, dir: str, status_file: str) -> u64 {
     let n: u64 = 1
     loop {
         if !zshb_job_has(env, n) { break }
@@ -1650,15 +1688,34 @@ fn zshb_job_add(mut env: core.Env, pid: u64, cmdtext: str, dir: str, status_file
     }
     if !placed { out.push(n) }
     zshb_joblist_save(mut env, out)
-    env_set_scalar(mut env, "__zshb_job_pid_${n}".clone(), "${pid}", false)
-    env_set_scalar(mut env, "__zshb_job_pids_${n}".clone(), "${pid}\n", false)
-    env_set_scalar(mut env, "__zshb_job_cmd_${n}".clone(), cmdtext.clone(), false)
+    let primary: u64 = 0
+    let pids_text = ""
+    for p in pids {
+        if p > 0 {
+            primary = p
+            pids_text = "${pids_text}${p}\n"
+        }
+    }
+    let cmdtext = std.text.join(stages.clone(), " | ")
+    let stages_text = ""
+    for st in stages.clone() {
+        if stages_text.len() > 0 { stages_text = "${stages_text}\n" }
+        stages_text = "${stages_text}${st}"
+    }
+    env_set_scalar(mut env, "__zshb_job_pid_${n}".clone(), "${primary}", false)
+    env_set_scalar(mut env, "__zshb_job_pids_${n}".clone(), pids_text.clone(), false)
+    env_set_scalar(mut env, "__zshb_job_stages_${n}".clone(), stages_text, false)
+    env_set_scalar(mut env, "__zshb_job_cmd_${n}".clone(), cmdtext, false)
     env_set_scalar(mut env, "__zshb_job_dir_${n}".clone(), dir.clone(), false)
     env_set_scalar(mut env, "__zshb_job_file_${n}".clone(), status_file.clone(), false)
     env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "running".clone(), false)
     env_set_scalar(mut env, "__zshb_job_seen_${n}".clone(), "".clone(), false)
-    if pid > 0 {
-        env_set_scalar(mut env, "__zshb_job_pidmap_${pid}".clone(), "${n}", false)
+    env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), "running".clone(), false)
+    let _ = env.vars.remove("__zshb_jobarch_${n}".clone())
+    for p in pids.clone() {
+        if p > 0 {
+            env_set_scalar(mut env, "__zshb_job_pidmap_${p}".clone(), "${n}", false)
+        }
     }
     let has_stopped = false
     for j in zshb_joblist_parse(env) {
@@ -1674,6 +1731,14 @@ fn zshb_job_add(mut env: core.Env, pid: u64, cmdtext: str, dir: str, status_file
     }
     zshb_job_sync_params(mut env)
     n
+}
+
+fn zshb_job_add(mut env: core.Env, pid: u64, cmdtext: str, dir: str, status_file: str) -> u64 {
+    let pids = Vec.new<u64>()
+    if pid > 0 { pids.push(pid) }
+    let stages = Vec.new<str>()
+    stages.push(cmdtext.clone())
+    zshb_job_add_stages(mut env, pids, stages, dir, status_file)
 }
 
 fn zshb_job_num_for_pid(env: core.Env, pid: u64) -> u64 {
@@ -1731,44 +1796,80 @@ fn zshb_job_ready_status(env: core.Env, n: u64) -> Option<i32> needs { std.sys.F
     .None
 }
 
-/// Update job states and reap completed jobs. Returns true when at least one
-/// job finished during this call.
-fn zshb_job_reap_done(mut env: core.Env, fire_trap: bool) -> bool needs { std.sys.Fs } {
+fn zshb_job_proc_state(env: core.Env, n: u64) -> str needs { std.sys.Fs } {
+    let pids = zshb_job_pids(env, n)
+    let any_susp = false
+    let any_run = false
+    for p in pids {
+        if p == 0 { continue }
+        let pst = zshb_proc_state_char(p)
+        if pst == "T" || pst == "t" {
+            any_susp = true
+        } else if pst == "R" || pst == "S" || pst == "D" || pst == "I" {
+            any_run = true
+        }
+    }
+    if any_susp { return "suspended (signal)".clone() }
+    if any_run { return "running".clone() }
+    "".clone()
+}
+
+fn zshb_job_refresh_one(mut env: core.Env, n: u64) needs { std.sys.Fs } {
+    if !zshb_job_has(env, n) { return }
+    let newst = zshb_job_proc_state(env, n)
+    if newst.len() == 0 { return }
+    let curst = zshb_job_state(env, n)
+    if newst == curst { return }
+    if newst.starts_with("suspended") {
+        env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), newst, false)
+        env_set_scalar(mut env, "__zshb_job_cur".clone(), "${n}", false)
+        env_set_scalar(mut env, "__zshb_job_prev".clone(), "".clone(), false)
+    } else {
+        env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), newst, false)
+    }
+}
+
+fn zshb_job_reap_done_impl(mut env: core.Env, notify: bool) -> bool needs { std.sys.Fs, std.sys.Stdio } {
     if zshb_scalar(env, "__zshb_in_trapchld".clone()).len() > 0 { return false }
     let list = zshb_joblist_parse(env)
     let fired = false
+    let active = zshb_job_control_active(env)
     for n in list {
         if !zshb_job_has(env, n) { continue }
         match zshb_job_ready_status(env, n) {
             .Some(st) => {
-                let pid = zshb_job_pid(env, n)
+                let pids = zshb_job_pids(env, n)
                 let sf = zshb_job_file(env, n)
+                if notify && active {
+                    let label = zshb_job_status_label(st)
+                    zshb_job_notify_emit(env, n, zshb_job_mark_c(env, n), label, false)
+                }
                 if sf.len() > 0 {
                     let _ = std.sys.Fs.remove(sf.clone()) catch { _ => () }
                 }
-                if pid > 0 {
-                    let _ = env.vars.remove("__zshb_jobfile_${pid}".clone())
-                    // Keep the finished status for later `wait PID`, which
-                    // consumes it, while job specs no longer resolve.
-                    env_set_scalar(mut env, "__zshb_jobst_${pid}".clone(), "${st}", false)
+                for pid in pids {
+                    if pid > 0 {
+                        let _ = env.vars.remove("__zshb_jobfile_${pid}".clone())
+                        env_set_scalar(mut env, "__zshb_jobst_${pid}".clone(), "${st}", false)
+                    }
                 }
                 zshb_job_drop(mut env, n)
                 fired = true
             },
             .None => {
-                let pid = zshb_job_pid(env, n)
-                if pid > 0 {
-                    let pst = zshb_proc_state_char(pid)
+                zshb_job_refresh_one(mut env, n)
+                if notify && active && zshb_job_has(env, n) {
                     let curst = zshb_job_state(env, n)
-                    if pst == "T" || pst == "t" {
-                        if !curst.starts_with("suspended") {
-                            env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "suspended (signal)".clone(), false)
-                            env_set_scalar(mut env, "__zshb_job_cur".clone(), "${n}", false)
-                            env_set_scalar(mut env, "__zshb_job_prev".clone(), "".clone(), false)
-                        }
-                    } else if pst == "R" || pst == "S" || pst == "D" || pst == "I" {
+                    let notified = zshb_scalar(env, "__zshb_job_notified_${n}".clone())
+                    if curst != notified {
                         if curst.starts_with("suspended") {
-                            env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "running".clone(), false)
+                            zshb_job_notify_emit(env, n, zshb_job_mark_c(env, n), curst.clone(), false)
+                            env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), curst, false)
+                        } else if curst == "running" && notified.starts_with("suspended") {
+                            zshb_job_notify_emit(env, n, zshb_job_mark_c(env, n), "continued".clone(), false)
+                            env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), "running".clone(), false)
+                        } else {
+                            env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), curst, false)
                         }
                     }
                 }
@@ -1776,30 +1877,19 @@ fn zshb_job_reap_done(mut env: core.Env, fire_trap: bool) -> bool needs { std.sy
         }
     }
     zshb_job_sync_params(mut env)
-    if fired && fire_trap {
-        // Handled by zshb_poll_trapchld below; this flag is only returned.
-    }
     fired
+}
+
+/// Update job states and reap completed jobs. Returns true when at least one
+/// job finished during this call. Quiet variant used by wait and unit tests.
+fn zshb_job_reap_done(mut env: core.Env, fire_trap: bool) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let _ = fire_trap
+    zshb_job_reap_done_impl(mut env, false)
 }
 
 fn zshb_job_refresh_states(mut env: core.Env) needs { std.sys.Fs } {
     for n in zshb_joblist_parse(env) {
-        if !zshb_job_has(env, n) { continue }
-        let pid = zshb_job_pid(env, n)
-        if pid == 0 { continue }
-        let pst = zshb_proc_state_char(pid)
-        let curst = zshb_job_state(env, n)
-        if pst == "T" || pst == "t" {
-            if !curst.starts_with("suspended") {
-                env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "suspended (signal)".clone(), false)
-                env_set_scalar(mut env, "__zshb_job_cur".clone(), "${n}", false)
-                env_set_scalar(mut env, "__zshb_job_prev".clone(), "".clone(), false)
-            }
-        } else if pst == "R" || pst == "S" || pst == "D" || pst == "I" {
-            if curst.starts_with("suspended") {
-                env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "running".clone(), false)
-            }
-        }
+        zshb_job_refresh_one(mut env, n)
     }
     zshb_job_sync_params(mut env)
 }
@@ -1852,13 +1942,176 @@ fn zshb_resolve_job_spec(env: core.Env, spec: str) -> (u64, str) {
     }
     let prefix = body.starts_with("?")
     let pat = if prefix { body[1..body.len()].clone() } else { body.clone() }
-    for n in zshb_joblist_parse(env) {
+    let jobs = zshb_joblist_parse(env)
+    let idx = jobs.len()
+    while idx > 0 {
+        let n = jobs[idx - 1]
+        idx -= 1
         if !zshb_job_has(env, n) { continue }
         let txt = zshb_job_cmd(env, n)
         let hit = if prefix { txt.contains(pat.clone()) } else { txt.starts_with(pat.clone()) }
         if hit { return (n, "".clone()) }
     }
     (0, "job not found: ${body}".clone())
+}
+
+/// zsh job status wording for a wait status (exit code or 128+signal).
+fn zshb_job_status_label(status: i32) -> str {
+    if status == 0 { return "done".clone() }
+    if status > 128 {
+        let sig = status - 128
+        if sig == 1 { return "hangup".clone() }
+        if sig == 2 { return "interrupt".clone() }
+        if sig == 3 { return "quit".clone() }
+        if sig == 4 { return "illegal instruction".clone() }
+        if sig == 5 { return "trace trap".clone() }
+        if sig == 6 { return "abort".clone() }
+        if sig == 7 { return "bus error".clone() }
+        if sig == 8 { return "floating point exception".clone() }
+        if sig == 9 { return "killed".clone() }
+        if sig == 10 { return "user defined signal 1".clone() }
+        if sig == 11 { return "segmentation fault".clone() }
+        if sig == 12 { return "user defined signal 2".clone() }
+        if sig == 13 { return "broken pipe".clone() }
+        if sig == 14 { return "alarm clock".clone() }
+        if sig == 15 { return "terminated".clone() }
+        if sig == 17 { return "child exited".clone() }
+        if sig == 18 { return "continued".clone() }
+        if sig == 19 { return "stopped (signal)".clone() }
+        if sig == 20 { return "stopped".clone() }
+        return "killed by signal ${sig}".clone()
+    }
+    "exit ${status}".clone()
+}
+
+/// zsh's job status column: left-aligned to 9 chars, then two spaces.
+fn zshb_job_status_pad(label: str) -> str {
+    let out = label.clone()
+    let spaces: u64 = if label.len() < 9 { 9 - label.len() + 2 } else { 2 }
+    let i: u64 = 0
+    while i < spaces {
+        out.push(" ")
+        i += 1
+    }
+    out
+}
+
+fn zshb_job_mark_c(env: core.Env, n: u64) -> str {
+    let mark = zshb_job_mark(env, n)
+    if mark.len() > 0 { mark } else { " ".clone() }
+}
+
+fn zshb_job_tilde_dir(env: core.Env, dir: str) -> str {
+    let home = env.get_scalar("HOME") ?? ""
+    if home.len() > 1 && dir == home { return "~".clone() }
+    if home.len() > 1 && dir.starts_with(home.clone()) && dir.len() > home.len() && dir.byte(home.len()) == 47 {
+        return "~${dir[home.len()..dir.len()].clone()}"
+    }
+    dir.clone()
+}
+
+fn zshb_job_append_short(mut out: str, n: u64, mark_raw: str, label: str, cmd: str) {
+    let mark = if mark_raw.len() > 0 { mark_raw } else { " ".clone() }
+    out.push("[${n}]  ${mark} ")
+    out.push(zshb_job_status_pad(label))
+    out.push(cmd)
+    out.push("\n")
+}
+
+fn zshb_job_append_table(mut out: str, env: core.Env, n: u64, mark_raw: str, label: str, with_pids: bool, split_stages: bool) {
+    let mark = if mark_raw.len() > 0 { mark_raw } else { " ".clone() }
+    let pids = zshb_job_pids(env, n)
+    let stages = if split_stages { zshb_job_stages(env, n) } else {
+        let one = Vec.new<str>()
+        one.push(zshb_job_cmd(env, n))
+        one
+    }
+    let pad = zshb_job_status_pad(label)
+    let count = if pids.len() > stages.len() { pids.len() } else { stages.len() }
+    if count > 1 {
+        let i: u64 = 0
+        while i < count {
+            if i == 0 {
+                out.push("[${n}]  ${mark} ")
+            } else {
+                out.push("       ")
+            }
+            if with_pids && i < pids.len() {
+                out.push("${pids[i]} ")
+            }
+            out.push(pad.clone())
+            if i < stages.len() { out.push(stages[i].clone()) }
+            if i + 1 < count { out.push(" | ") }
+            out.push("\n")
+            i += 1
+        }
+    } else {
+        out.push("[${n}]  ${mark} ")
+        if with_pids && pids.len() > 0 { out.push("${pids[0]} ") }
+        out.push(pad)
+        if stages.len() > 0 { out.push(stages[0].clone()) } else { out.push(zshb_job_cmd(env, n)) }
+        out.push("\n")
+    }
+}
+
+fn zshb_job_notify_short(env: core.Env, n: u64, label: str) needs { std.sys.Stdio } {
+    let out = ""
+    zshb_job_append_short(mut out, n, zshb_job_mark_c(env, n), label, zshb_job_cmd(env, n))
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str(out).view_of()) catch { _ => () }
+}
+
+fn zshb_job_append_p(mut out: str, env: core.Env, n: u64, mark_raw: str, label: str) {
+    let mark = if mark_raw.len() > 0 { mark_raw } else { " ".clone() }
+    let pids = zshb_job_pids(env, n)
+    let stages = zshb_job_stages(env, n)
+    let pad = zshb_job_status_pad(label)
+    if pids.len() <= 1 && stages.len() <= 1 {
+        zshb_job_append_table(mut out, env, n, mark_raw, label, true, true)
+        return
+    }
+    out.push("[${n}]  ${mark} ")
+    if pids.len() > 0 { out.push("${pids[0]} ") }
+    out.push(pad.clone())
+    if stages.len() > 0 { out.push(stages[0].clone()) }
+    if stages.len() > 1 { out.push(" | ") }
+    out.push("\n")
+    if stages.len() > 1 {
+        let pid_str = ""
+        if pids.len() > 0 { pid_str = "${pids[0]}" }
+        let indent = 7 + pid_str.len() + 1
+        let i: u64 = 0
+        while i < indent { out.push(" "); i += 1 }
+        out.push(pad)
+        let j: u64 = 1
+        while j < stages.len() {
+            if j > 1 { out.push(" | ") }
+            out.push(stages[j].clone())
+            j += 1
+        }
+        out.push("\n")
+    }
+}
+
+fn zshb_job_notify_emit(env: core.Env, n: u64, mark_raw: str, label: str, split_stages: bool) needs { std.sys.Stdio } {
+    let out = ""
+    let with_pids = env.option_enabled("LONG_LIST_JOBS")
+    zshb_job_append_table(mut out, env, n, mark_raw, label, with_pids, split_stages)
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str(out).view_of()) catch { _ => () }
+}
+
+/// Interactive/monitor job control is available only when both options are on.
+pub fn zshb_job_control_active(env: core.Env) -> bool {
+    env.option_enabled("INTERACTIVE") && env.option_enabled("MONITOR")
+}
+
+fn zshb_job_notify_start(env: core.Env, n: u64, pids: Vec<u64>) needs { std.sys.Stdio } {
+    if !zshb_job_control_active(env) { return }
+    let out = "[${n}]"
+    for p in pids {
+        if p > 0 { out = "${out} ${p}" }
+    }
+    out = "${out}\n"
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str(out).view_of()) catch { _ => () }
 }
 
 /// Text shown by `jobs` and stored in `$jobtexts`.
@@ -2000,6 +2253,7 @@ fn zshb_build_bg_script(mut sub: core.Env, cmd: core.Command) -> str {
         opt_keys.push(k.clone())
     }
     for k in opt_keys {
+        if k == "INTERACTIVE" || k == "MONITOR" { continue }
         let on = sub.options.lookup(k.clone()) ?? false
         match core.resolve_option_public(k.clone()) {
             .Some(pair) => {
@@ -2121,6 +2375,145 @@ fn zshb_spawn_shell_bg(mut env: core.Env, cmd: core.Command) -> u64 needs { std.
     bpid
 }
 
+fn zshb_spawn_pipeline_bg(mut env: core.Env, parts: Vec<core.Command>, negated: bool) -> (Vec<u64>, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let tmp = env_get_scalar(env, "TMPDIR")
+    let dir = if tmp.len() > 0 { tmp } else { "/tmp".clone() }
+    let pidself = std.sys.Process.pid().to_u64()
+    let seq = next_cap_n(mut env)
+    let base = "${dir}/zshb-bgpipe-${pidself}-${seq}"
+    let status_file = "${base}.status"
+    let pid_file = "${base}.pid"
+    let pids_file = "${base}.pids"
+    let _ = std.sys.Fs.remove(status_file.clone()) catch { _ => () }
+    let _ = std.sys.Fs.remove(pid_file.clone()) catch { _ => () }
+    let _ = std.sys.Fs.remove(pids_file.clone()) catch { _ => () }
+    let count = parts.len()
+    let stage_files = Vec.new<str>()
+    let si: u64 = 0
+    while si < count {
+        let sf = "${base}.s${si}"
+        let sub = clone_env(env)
+        let script = zshb_build_bg_script(mut sub, clone_command(parts[si].clone()))
+        let _ = std.sys.Fs.write(sf.clone(), zshb_internal_to_bytes(script)) catch { _ => () }
+        stage_files.push(sf)
+        si += 1
+    }
+    let self_path = std.sys.Process.self_path() catch { _ => "/proc/self/exe".clone() }
+    let self_q = zshb_trap_quote(self_path.clone())
+    let tail = ""
+    tail = "${tail} ${zshb_trap_quote(env.argv0.clone())}"
+    for p in env.positional.clone() { tail = "${tail} ${zshb_trap_quote(p.clone())}" }
+    let ls = std.bytes.Bytes.new()
+    ls.push_str("#!/bin/sh\n")
+    ls.push_str("pf=${zshb_trap_quote(pids_file.clone())}\n")
+    let fi: u64 = 0
+    while fi + 1 < count {
+        ls.push_str("f${fi}=${zshb_trap_quote("${base}.f${fi}".clone())}\n")
+        fi += 1
+    }
+    fi = 0
+    while fi + 1 < count {
+        ls.push_str("mkfifo \"$$f${fi}\" || exit 1\n")
+        fi += 1
+    }
+    si = 0
+    while si < count {
+        let file_q = zshb_trap_quote(stage_files[si].clone())
+        let line = "${self_q} -f -c \"$$(cat ${file_q})\"${tail}"
+        if si > 0 {
+            let prev = si - 1
+            line = "${line} < \"$$f${prev}\""
+        }
+        if si + 1 < count {
+            line = "${line} > \"$$f${si}\""
+        }
+        line = "${line} &\n"
+        ls.push_str(line)
+        ls.push_str("s${si}=$$!\n")
+        ls.push_str("echo \"$$s${si}\" >> \"$$pf\"\n")
+        si += 1
+    }
+    si = 0
+    while si < count {
+        ls.push_str("wait \"$$s${si}\"\n")
+        ls.push_str("r${si}=$$?\n")
+        si += 1
+    }
+    let last = count - 1
+    ls.push_str("rc=$$r${last}\n")
+    if env.option_enabled("PIPE_FAIL") {
+        si = 0
+        while si < count {
+            ls.push_str("if [ \"$$r${si}\" -ne 0 ]; then rc=$$r${si}; fi\n")
+            si += 1
+        }
+    }
+    if negated {
+        ls.push_str("if [ \"$$rc\" -eq 0 ]; then rc=1; else rc=0; fi\n")
+    }
+    ls.push_str("rm -f")
+    fi = 0
+    while fi + 1 < count {
+        ls.push_str(" ${zshb_trap_quote("${base}.f${fi}".clone())}")
+        fi += 1
+    }
+    si = 0
+    while si < count {
+        ls.push_str(" ${zshb_trap_quote(stage_files[si].clone())}")
+        si += 1
+    }
+    ls.push_str("\n")
+    ls.push_str("exit \"$$rc\"\n")
+    let leader = "${base}.leader"
+    let _ = std.sys.Fs.write(leader.clone(), zshb_internal_to_bytes(ls.into_str_lossy())) catch { _ => () }
+    let wrap = "${dir}/zshb-bgshell-${pidself}.sh"
+    if !(std.sys.Fs.exists(wrap.clone()) catch { _ => false }) {
+        let body = "#!/bin/sh\npf=$$1\nsf=$$2\nshift 2\nif [ -x /usr/sbin/setsid ]; then\n  /usr/sbin/setsid \"$$@\" &\nelif [ -x /usr/bin/setsid ]; then\n  /usr/bin/setsid \"$$@\" &\nelse\n  set -m\n  \"$$@\" &\n  set +m\nfi\nc=$$!\nprintf '%s\\n' \"$$c\" > \"$$pf\"\nwait \"$$c\" 2>/dev/null\nrc=$$?\nprintf '%s\\n' \"$$rc\" > \"$$sf\"\n"
+        let _ = std.sys.Fs.write(wrap.clone(), zshb_internal_to_bytes(body)) catch { _ => () }
+    }
+    let child_cmd = std.sys.command("/bin/sh".clone())
+    std.sys.arg(mut child_cmd, "-c".clone())
+    std.sys.arg(mut child_cmd, "pp=$$1\npf=$$2\nshift 2\nif [ -e /proc/$$pp/fd/1 ] && [ -e /proc/$$pp/fd/2 ]; then\n  if [ -e /proc/$$pp/fd/0 ]; then\n    \"$$@\" < /proc/$$pp/fd/0 >> /proc/$$pp/fd/1 2>> /proc/$$pp/fd/2 &\n  else\n    \"$$@\" >> /proc/$$pp/fd/1 2>> /proc/$$pp/fd/2 &\n  fi\nelse\n  \"$$@\" >/dev/null 2>&1 &\nfi\necho $$!".clone())
+    std.sys.arg(mut child_cmd, "sh".clone())
+    std.sys.arg(mut child_cmd, "${pidself}".clone())
+    std.sys.arg(mut child_cmd, pid_file.clone())
+    std.sys.arg(mut child_cmd, "/bin/sh".clone())
+    std.sys.arg(mut child_cmd, wrap.clone())
+    std.sys.arg(mut child_cmd, pid_file.clone())
+    std.sys.arg(mut child_cmd, status_file.clone())
+    std.sys.arg(mut child_cmd, "/bin/sh".clone())
+    std.sys.arg(mut child_cmd, leader.clone())
+    let pwd = env_get_scalar(env, "PWD")
+    if pwd.len() > 0 && (std.sys.Fs.exists(pwd.clone()) catch { _ => false }) { std.sys.in_dir(mut child_cmd, pwd) }
+    child_cmd.env = .Some(child_env(mut env, Vec.new<(str, core.Word)>()))
+    try {
+        let _out = std.sys.Process.run_status(child_cmd)?
+    } catch {
+        _ => {}
+    }
+    let pids = Vec.new<u64>()
+    let tries: u64 = 0
+    while tries < 200 {
+        let txt = std.sys.Fs.read_text(pids_file.clone()) catch { _ => "".clone() }
+        let got = Vec.new<u64>()
+        for line in txt.split("\n") {
+            let t = line.trim()
+            if t.len() == 0 { continue }
+            let v = std.num.parse_u64(t) catch { _ => 0 }
+            if v > 0 { got.push(v) }
+        }
+        if got.len() >= count {
+            for g in got { pids.push(g) }
+            break
+        }
+        zshb_sleep_20ms()
+        tries += 1
+    }
+    let _ = std.sys.Fs.remove(pid_file.clone()) catch { _ => () }
+    let _ = std.sys.Fs.remove(pids_file.clone()) catch { _ => () }
+    (pids, status_file)
+}
+
 fn zshb_job_consume_ready(mut env: core.Env, job_num: u64, pid: u64, fpath: str) -> i32 needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(fpath.clone()) catch { _ => "0".clone() }
     let v = std.num.parse_i64(text.trim()) catch { _ => 0 }
@@ -2144,7 +2537,7 @@ fn zshb_wait_take_archive(mut env: core.Env, pid: u64) -> Option<i32> {
     }
 }
 
-fn zshb_wait_job(mut env: core.Env, arg: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+fn zshb_wait_job(mut env: core.Env, arg: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let st = std.num.parse_u64(arg.clone()) catch { _ => 0 }
     if st == 0 { return -1 }
     match zshb_wait_take_archive(mut env, st) {
@@ -2225,9 +2618,15 @@ fn zshb_poll_trapchld(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sy
         let _ = env.vars.remove("__zshb_skip_poll_once".clone())
         return
     }
-    let fired = zshb_job_reap_done(mut env, false)
+    let fired = zshb_job_reap_done_impl(mut env, true)
     if !fired { return }
     zshb_bg_fire_chld(mut env)
+}
+
+/// Poll job state at a safe REPL boundary (for example after an empty line or
+/// before drawing the next prompt). Emits interactive job notifications.
+pub fn zshb_job_prompt_poll(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    zshb_poll_trapchld(mut env)
 }
 
 fn zshb_spawn_detached(mut env: core.Env, status_file: str, wrap: str, resolved: str, args: Vec<str>) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -2285,6 +2684,45 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
     let pwd0 = env_get_scalar(env, "PWD")
     let job_dir = if pwd0.len() > 0 { pwd0 } else { env.cwd.clone() }
     let cmd_text = zshb_debug_render(clone_command(uw.clone()))
+    // Pipeline background jobs track each stage as its own process in one job.
+    let is_pipeline = false
+    let pipeline_parts: Vec<core.Command> = Vec.new<core.Command>()
+    let pipeline_neg = false
+    match uw.clone() {
+        .Pipeline { negated, parts } => {
+            if parts.len() >= 2 {
+                is_pipeline = true
+                pipeline_neg = negated
+                pipeline_parts = parts
+            }
+        },
+        _ => {}
+    }
+    if is_pipeline {
+        let stage_texts = Vec.new<str>()
+        for part in pipeline_parts.clone() {
+            stage_texts.push(zshb_job_text(clone_command(part)))
+        }
+        let spawned = zshb_spawn_pipeline_bg(mut env, pipeline_parts.clone(), pipeline_neg)
+        let pids = spawned.0
+        let sf = spawned.1
+        if pids.len() == 0 {
+            let sp = zshb_next_synth_pid(mut env)
+            zshb_bg_note_status(mut env, sp, 127)
+            let one = Vec.new<u64>()
+            one.push(sp)
+            let jn = zshb_job_add(mut env, sp, job_text.clone(), job_dir.clone(), "".clone())
+            zshb_job_notify_start(env, jn, one)
+            zshb_set_last_bg(mut env, sp)
+        } else {
+            let jn = zshb_job_add_stages(mut env, pids.clone(), stage_texts.clone(), job_dir.clone(), sf)
+            zshb_job_notify_start(env, jn, pids.clone())
+            zshb_set_last_bg(mut env, pids[pids.len() - 1])
+        }
+        env.vars.insert("pipestatus".clone(), core.Variable.Array { values: ["0".clone()], exported: false, readonly: false })
+        env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
+        return er(0)
+    }
     // Determine whether this is a simple external command.
     let is_external = false
     let mut_name = ""
@@ -2330,7 +2768,10 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
                 return er(0)
             }
             zshb_bg_note_file(mut env, bpid, status_file.clone())
-            let _jn = zshb_job_add(mut env, bpid, job_text.clone(), job_dir.clone(), zshb_scalar(env, "__zshb_jobfile_${bpid}".clone()))
+            let jn = zshb_job_add(mut env, bpid, job_text.clone(), job_dir.clone(), zshb_scalar(env, "__zshb_jobfile_${bpid}".clone()))
+            let one = Vec.new<u64>()
+            one.push(bpid)
+            zshb_job_notify_start(env, jn, one)
             zshb_set_last_bg(mut env, bpid)
             env.vars.insert("pipestatus".clone(), core.Variable.Array { values: ["0".clone()], exported: false, readonly: false })
             env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
@@ -2343,7 +2784,10 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
     let child_pid = zshb_spawn_shell_bg(mut env, uw)
     let sf = zshb_scalar(env, "__zshb_jobfile_${child_pid}".clone())
     if child_pid > 0 && sf.len() > 0 {
-        let _jn = zshb_job_add(mut env, child_pid, job_text.clone(), job_dir.clone(), sf)
+        let jn = zshb_job_add(mut env, child_pid, job_text.clone(), job_dir.clone(), sf)
+        let one = Vec.new<u64>()
+        one.push(child_pid)
+        zshb_job_notify_start(env, jn, one)
     }
     zshb_set_last_bg(mut env, child_pid)
     env.vars.insert("pipestatus".clone(), core.Variable.Array { values: ["0".clone()], exported: false, readonly: false })
@@ -7891,16 +8335,6 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         let out = rr
         out.exit_shell = true
         return out
-    }
-
-    // zsh refuses to enable MONITOR in a non-interactive shell.
-    if name == "setopt" {
-        for a in args {
-            let low = a.ascii_lower_str().replace("_", "").replace("-", "")
-            if low == "monitor" {
-                return er(1)
-            }
-        }
     }
 
     // Runtime alias expansion. Whole files/-c strings are parsed before
@@ -14147,10 +14581,9 @@ pub fn zshb_builtin_kill(mut env: core.Env, args: Vec<str>, mut out: str, mut er
                 continue
             }
             let jn = jr.0
-            let jpid = zshb_job_pid(env, jn)
-            let pgrp = zshb_proc_pgrp(jpid)
-            if pgrp > 0 && pgrp == jpid { target_group = true }
-            mut_p = "${jpid}"
+            let target = zshb_job_signal_target(env, jn)
+            target_group = target.1
+            mut_p = "${target.0}"
         }
         if !zshb_is_anum_pid(mut_p.clone()) {
             prefix = zshb_builtin_err_prefix(env, "kill".clone(), args.clone(), 0)
@@ -14207,12 +14640,21 @@ fn zshb_kill_target(pid: u64, sig: i32, group: bool) -> bool needs { std.sys.Env
     true
 }
 
+fn zshb_job_signal_target(env: core.Env, n: u64) -> (u64, bool) needs { std.sys.Fs, std.sys.Process } {
+    let pids = zshb_job_pids(env, n)
+    let selfp = zshb_proc_pgrp(std.sys.Process.pid().to_u64())
+    for p in pids {
+        if p == 0 { continue }
+        let pgrp = zshb_proc_pgrp(p)
+        if pgrp > 0 && pgrp != selfp { return (pgrp, true) }
+    }
+    (zshb_job_pid(env, n), false)
+}
+
 fn zshb_send_job_signal(env: core.Env, n: u64, sig: i32) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let pid = zshb_job_pid(env, n)
-    if pid == 0 { return false }
-    let pgrp = zshb_proc_pgrp(pid)
-    let group = pgrp > 0 && pgrp == pid
-    zshb_kill_target(pid, sig, group)
+    let target = zshb_job_signal_target(env, n)
+    if target.0 == 0 { return false }
+    zshb_kill_target(target.0, sig, target.1)
 }
 
 pub fn zshb_builtin_wait(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -14297,6 +14739,7 @@ pub fn zshb_builtin_wait(mut env: core.Env, args: Vec<str>, mut out: str, mut er
 pub fn zshb_builtin_jobs(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     zshb_job_refresh_states(mut env)
     let opt_long = false
+    let opt_p = false
     let opt_r = false
     let opt_s = false
     let opt_d = false
@@ -14315,7 +14758,8 @@ pub fn zshb_builtin_jobs(mut env: core.Env, args: Vec<str>, mut out: str, mut er
             let j: u64 = 1
             while j < a.len() {
                 let c = a.byte(j)
-                if c == 108 || c == 112 { opt_long = true }
+                if c == 108 { opt_long = true }
+                else if c == 112 { opt_p = true; opt_long = true }
                 else if c == 114 { opt_r = true }
                 else if c == 115 { opt_s = true }
                 else if c == 100 { opt_d = true }
@@ -14364,18 +14808,16 @@ pub fn zshb_builtin_jobs(mut env: core.Env, args: Vec<str>, mut out: str, mut er
             if seen == state { continue }
             env_set_scalar(mut env, "__zshb_job_seen_${n}".clone(), state.clone(), false)
         }
-        let mark = zshb_job_mark(env, n)
-        let mark_c = if mark.len() > 0 { mark } else { " " }
-        let state_disp = if state == "running" { "running    ".clone() } else { "${state}  ".clone() }
-        let pid = zshb_job_pid(env, n)
-        let cmd = zshb_job_cmd(env, n)
-        out.push("[${n}]  ${mark_c} ")
-        if opt_long { out.push("${pid} ") }
-        out.push(state_disp)
-        out.push(cmd)
-        out.push_byte(10)
+        let mark_c = zshb_job_mark_c(env, n)
+        if opt_p {
+            zshb_job_append_p(mut out, env, n, mark_c, state.clone())
+        } else if opt_long {
+            zshb_job_append_table(mut out, env, n, mark_c, state.clone(), true, true)
+        } else {
+            zshb_job_append_short(mut out, n, mark_c, state.clone(), zshb_job_cmd(env, n))
+        }
         if opt_d {
-            out.push("(pwd : ${zshb_job_dir(env, n)})\n")
+            out.push("(pwd : ${zshb_job_tilde_dir(env, zshb_job_dir(env, n))})\n")
         }
     }
     env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
@@ -14384,8 +14826,14 @@ pub fn zshb_builtin_jobs(mut env: core.Env, args: Vec<str>, mut out: str, mut er
 
 pub fn zshb_builtin_fg(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let _ = out
+    if !zshb_job_control_active(env) {
+        err.push(zshb_builtin_err_prefix(env, "fg".clone(), args.clone(), 0))
+        err.push("no job control in this shell.\n")
+        return er(1)
+    }
+    zshb_job_refresh_states(mut env)
     let specs: Vec<str> = Vec.new<str>()
-    for a in args {
+    for a in args.clone() {
         if a == "--" { continue }
         specs.push(a.clone())
     }
@@ -14404,10 +14852,17 @@ pub fn zshb_builtin_fg(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
         let n = jr.0
         had = true
         let pid = zshb_job_pid(env, n)
-        if zshb_job_state(env, n).starts_with("suspended") {
+        let curstate = zshb_job_state(env, n)
+        if curstate.starts_with("suspended") {
             let _ = zshb_send_job_signal(env, n, 18)
             env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "running".clone(), false)
             zshb_job_sync_params(mut env)
+            env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), "running".clone(), false)
+            zshb_job_notify_short(env, n, "continued".clone())
+            env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
+        } else {
+            zshb_job_notify_short(env, n, curstate.clone())
+            env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), curstate, false)
         }
         let wr = zshb_wait_job(mut env, "${pid}")
         if wr >= 0 {
@@ -14415,6 +14870,7 @@ pub fn zshb_builtin_fg(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
         } else {
             st = 1
         }
+        env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
     }
     if !had && st == 0 { return er(1) }
     er(st)
@@ -14422,9 +14878,14 @@ pub fn zshb_builtin_fg(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
 
 pub fn zshb_builtin_bg(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let _ = out
+    if !zshb_job_control_active(env) {
+        err.push(zshb_builtin_err_prefix(env, "bg".clone(), args.clone(), 0))
+        err.push("no job control in this shell.\n")
+        return er(1)
+    }
     zshb_job_refresh_states(mut env)
     let specs: Vec<str> = Vec.new<str>()
-    for a in args {
+    for a in args.clone() {
         if a == "--" { continue }
         specs.push(a.clone())
     }
@@ -14444,6 +14905,13 @@ pub fn zshb_builtin_bg(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
             let _ = zshb_send_job_signal(env, n, 18)
             env_set_scalar(mut env, "__zshb_job_state_${n}".clone(), "running".clone(), false)
             zshb_job_sync_params(mut env)
+            env_set_scalar(mut env, "__zshb_job_notified_${n}".clone(), "running".clone(), false)
+            zshb_job_notify_short(env, n, "continued".clone())
+            env_set_scalar(mut env, "__zshb_skip_poll_once".clone(), "1".clone(), false)
+        } else {
+            err.push(zshb_builtin_err_prefix(env, "bg".clone(), args.clone(), 0))
+            err.push("job already in background\n")
+            st = 1
         }
     }
     er(st)

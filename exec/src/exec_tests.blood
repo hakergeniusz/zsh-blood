@@ -526,6 +526,9 @@ test "job spec resolution handles marks patterns and errors" {
     assert zshb_resolve_job_spec(env, "%-".clone()).0 == 1
     assert zshb_resolve_job_spec(env, "%?hi".clone()).0 == 2
     assert zshb_resolve_job_spec(env, "%echo".clone()).0 == 2
+    assert zshb_job_add(mut env, 910003, "sleep 7".clone(), "/tmp".clone(), "".clone()) == 3
+    assert zshb_resolve_job_spec(env, "%sleep".clone()).0 == 3
+    assert zshb_resolve_job_spec(env, "%?sl".clone()).0 == 3
     let miss = zshb_resolve_job_spec(env, "%99".clone())
     assert miss.0 == 0
     assert miss.1 == "%99: no such job"
@@ -602,5 +605,120 @@ test "job reaping archives status and disown removes or hides entries" {
         assert r4.status == 1
         assert err.contains("no current job")
         std.r#test.TempDir.close(move dir)?
+    }
+}
+
+test "job status labels and padding match zsh formatting" {
+    assert zshb_job_status_label(0) == "done"
+    assert zshb_job_status_label(3) == "exit 3"
+    assert zshb_job_status_label(143) == "terminated"
+    assert zshb_job_status_label(137) == "killed"
+    assert zshb_job_status_label(130) == "interrupt"
+    assert zshb_job_status_pad("done".clone()) == "done       "
+    assert zshb_job_status_pad("running".clone()) == "running    "
+    assert zshb_job_status_pad("suspended".clone()) == "suspended  "
+    assert zshb_job_status_pad("suspended (signal)".clone()) == "suspended (signal)  "
+    let env = core.Env.new()
+    env_set_scalar(mut env, "HOME".clone(), "/home/alice".clone(), false)
+    assert zshb_job_tilde_dir(env, "/home/alice".clone()) == "~"
+    assert zshb_job_tilde_dir(env, "/home/alice/work".clone()) == "~/work"
+    assert zshb_job_tilde_dir(env, "/tmp/work".clone()) == "/tmp/work"
+}
+
+test "pipeline jobs expose every stage pid and long listing" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let pids = Vec.new<u64>()
+        pids.push(940101)
+        pids.push(940102)
+        pids.push(940103)
+        let stages = Vec.new<str>()
+        stages.push("sleep 5".clone())
+        stages.push("cat".clone())
+        stages.push("sleep 6".clone())
+        let n = zshb_job_add_stages(mut env, pids, stages, "/tmp".clone(), "".clone())
+        assert n == 1
+        assert zshb_job_pid(env, 1) == 940103
+        assert zshb_job_pids(env, 1).len() == 3
+        assert zshb_job_cmd(env, 1) == "sleep 5 | cat | sleep 6"
+        assert zshb_job_states_value(env, 1) == "running:+:940101=running:940102=running:940103=running"
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_jobs(mut env, ["-l".clone()], mut out, mut err)
+        assert r.status == 0
+        assert out == "[1]  + 940101 running    sleep 5 | \n       940102 running    cat | \n       940103 running    sleep 6\n"
+        out = ""
+        let r2 = zshb_builtin_jobs(mut env, ["-p".clone()], mut out, mut err)
+        assert r2.status == 0
+        assert out == "[1]  + 940101 running    sleep 5 | \n              running    cat | sleep 6\n"
+        out = ""
+        let r3 = zshb_builtin_jobs(mut env, Vec.new<str>(), mut out, mut err)
+        assert r3.status == 0
+        assert out == "[1]  + running    sleep 5 | cat | sleep 6\n"
+        env_set_scalar(mut env, "__zshb_job_state_1".clone(), "suspended (signal)".clone(), false)
+        out = ""
+        let _ = zshb_builtin_jobs(mut env, ["-s".clone()], mut out, mut err)
+        assert out.contains("suspended (signal)  sleep 5 | ")
+        zshb_job_drop(mut env, 1)
+        assert !env.vars.contains("__zshb_job_pidmap_940101".clone())
+        assert !env.vars.contains("__zshb_job_pidmap_940102".clone())
+        assert !env.vars.contains("__zshb_job_pidmap_940103".clone())
+    }
+}
+
+test "fg and bg require interactive monitor job control" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        env.options.insert("INTERACTIVE".clone(), false)
+        env.options.insert("MONITOR".clone(), false)
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_fg(mut env, Vec.new<str>(), mut out, mut err)
+        assert r.status == 1
+        assert err.contains("no job control in this shell.")
+        err = ""
+        let r2 = zshb_builtin_bg(mut env, Vec.new<str>(), mut out, mut err)
+        assert r2.status == 1
+        assert err.contains("no job control in this shell.")
+        env.options.insert("INTERACTIVE".clone(), true)
+        err = ""
+        let r3 = zshb_builtin_fg(mut env, Vec.new<str>(), mut out, mut err)
+        assert r3.status == 1
+        assert err == "fg: no job control in this shell.\n"
+        env.options.insert("MONITOR".clone(), true)
+        err = ""
+        let r4 = zshb_builtin_fg(mut env, Vec.new<str>(), mut out, mut err)
+        assert r4.status == 1
+        assert err.contains("no current job")
+    }
+}
+
+test "setopt monitor is rejected only in non-interactive shells" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        env.options.insert("INTERACTIVE".clone(), false)
+        let out = ""
+        let err = ""
+        let r = run_builtin_inner(mut env, "setopt".clone(), ["monitor".clone()], mut out, mut err, Vec.new<u8>())
+        assert r.status == 1
+        assert err.contains("can't change option: monitor")
+        assert !env.option_enabled("MONITOR")
+        env.options.insert("INTERACTIVE".clone(), true)
+        err = ""
+        let r2 = run_builtin_inner(mut env, "setopt".clone(), ["monitor".clone()], mut out, mut err, Vec.new<u8>())
+        assert r2.status == 0
+        assert env.option_enabled("MONITOR")
+        let r3 = run_builtin_inner(mut env, "unsetopt".clone(), ["monitor".clone()], mut out, mut err, Vec.new<u8>())
+        assert r3.status == 0
+        assert !env.option_enabled("MONITOR")
+        env.options.insert("INTERACTIVE".clone(), false)
+        err = ""
+        let r4 = run_builtin_inner(mut env, "setopt".clone(), ["-o".clone(), "monitor".clone()], mut out, mut err, Vec.new<u8>())
+        assert r4.status == 1
+        assert err.contains("can't change option: monitor")
+        err = ""
+        let r5 = run_builtin_inner(mut env, "setopt".clone(), ["no_monitor".clone()], mut out, mut err, Vec.new<u8>())
+        assert r5.status == 0
+        assert !env.option_enabled("MONITOR")
     }
 }

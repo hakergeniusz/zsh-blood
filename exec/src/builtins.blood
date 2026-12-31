@@ -404,7 +404,12 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                         match core.resolve_option_public(nm.clone()) {
                             .Some((canon, neg)) => {
                                 let stored = if neg { !sign_on } else { sign_on }
-                                env.options.insert(canon, stored)
+                                if canon == "MONITOR" && stored && !env.option_enabled("INTERACTIVE") {
+                                    err_lines.push("can't change option: monitor")
+                                    retval = 1
+                                } else {
+                                    env.options.insert(canon, stored)
+                                }
                             }
                             .None => {
                                 err_lines.push("no such option: ${nm}")
@@ -444,7 +449,12 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                 .Some((canon, neg)) => {
                     let want_on = !is_un
                     let stored = if neg { !want_on } else { want_on }
-                    env.options.insert(canon, stored)
+                    if canon == "MONITOR" && stored && !env.option_enabled("INTERACTIVE") {
+                        err_lines.push("can't change option: monitor")
+                        retval = 1
+                    } else {
+                        env.options.insert(canon, stored)
+                    }
                 }
                 .None => {
                     err_lines.push("no such option: ${a}")
@@ -2108,6 +2118,9 @@ fn zshb_builtin_err_prefix(env: core.Env, builtin_name: str, args: Vec<str>, err
         return "(eval):${builtin_name}:${line}: "
     }
     let path = env.argv0.clone()
+    if env.option_enabled("INTERACTIVE") {
+        return "${builtin_name}: "
+    }
     if path.contains("/") {
         let needle = builtin_name.clone()
         let line = zshb_source_line(env, needle)
