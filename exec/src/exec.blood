@@ -101,6 +101,10 @@ fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process 
         let bg = env.last_bg_pid
         env.vars.insert("!".clone(), core.Variable.Scalar { value: "$bg", exported: false, readonly: false })
     }
+    if !env.vars.contains("NULLCMD") && !env.vars.contains("READNULLCMD") {
+        env.vars.insert("NULLCMD".clone(), core.Variable.Scalar { value: "cat".clone(), exported: false, readonly: false })
+        env.vars.insert("READNULLCMD".clone(), core.Variable.Scalar { value: "more".clone(), exported: false, readonly: false })
+    }
     env.status = 0
 }
 
@@ -2289,9 +2293,39 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
             let st = apply_assignment(mut env, a.0, a.1)
             if st != 0 { assign_status = st }
         }
-        // apply redirections even with no command? best-effort
-        let _ = apply_redirections_only(mut env, sc.redirs)
-        return er(assign_status)
+        if sc.redirs.len() == 0 { return er(assign_status) }
+        let has_out = false
+        let has_in = false
+        for r in sc.redirs {
+            match r.kind {
+                .Read | .DupIn | .HereDoc | .HereDocStrip | .HereString => { has_in = true },
+                .Write | .Append | .Clobber | .Both | .BothAppend | .DupOut => { has_out = true },
+            }
+        }
+        let cmd_missing = false
+        let cmd_name = if has_out {
+            if env.vars.contains("NULLCMD") {
+                env_get_scalar(env, "NULLCMD")
+            } else {
+                cmd_missing = true
+                "".clone()
+            }
+        } else {
+            if env.vars.contains("READNULLCMD") {
+                env_get_scalar(env, "READNULLCMD")
+            } else {
+                cmd_missing = true
+                "".clone()
+            }
+        }
+        if cmd_missing || cmd_name.len() == 0 {
+            std.sys.Stdio.eprintln("redirection with no command")
+            return er_exit(1)
+        }
+        let w = core.Word { parts: [core.WordPart.Lit { text: cmd_name, quote: core.QuoteKind.Unquoted }] }
+        let args: Vec<core.Word> = [w]
+        let sub = core.SimpleCmd { assigns: Vec.new<(str, core.Word)>(), args, redirs: clone_redirs(sc.redirs) }
+        return run_simple(mut env, sub)
     }
 
     // command name + args
