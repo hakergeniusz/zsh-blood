@@ -95,10 +95,10 @@ fn logical_len(s: str) -> u64 {
     let n: u64 = 0
     let i: u64 = 0
     while i < s.len() {
-        match sentinel_at(s, i) {
-            .Some(p) => { n += 1; i = p.1 }
-            .None => { n += 1; i += 1 }
-        }
+        let c = pg_char_at(s, i)
+        if c.end <= i { break }
+        n += 1
+        i = c.end
     }
     n
 }
@@ -107,18 +107,11 @@ fn logical_byte_at(s: str, idx: u64) -> str {
     let n: u64 = 0
     let i: u64 = 0
     while i < s.len() {
-        match sentinel_at(s, i) {
-            .Some(p) => {
-                if n == idx { return s[i..p.1].clone() }
-                n += 1
-                i = p.1
-            }
-            .None => {
-                if n == idx { return slice_str(s, i, i + 1) }
-                n += 1
-                i += 1
-            }
-        }
+        let c = pg_char_at(s, i)
+        if c.end <= i { break }
+        if n == idx { return s[i..c.end].clone() }
+        n += 1
+        i = c.end
     }
     "".clone()
 }
@@ -129,18 +122,11 @@ fn logical_slice(s: str, lo: u64, hi: u64) -> str {
     let n: u64 = 0
     let i: u64 = 0
     while i < s.len() {
-        match sentinel_at(s, i) {
-            .Some(p) => {
-                if n >= lo && n < hi { out.push_str(s[i..p.1].clone()) }
-                n += 1
-                i = p.1
-            }
-            .None => {
-                if n >= lo && n < hi { out.push_byte(s.byte(i)) }
-                n += 1
-                i += 1
-            }
-        }
+        let c = pg_char_at(s, i)
+        if c.end <= i { break }
+        if n >= lo && n < hi { out.push_str(s[i..c.end].clone()) }
+        n += 1
+        i = c.end
         if n >= hi { break }
     }
     bytes_to_str(out)
@@ -311,7 +297,66 @@ fn ansi_unit(s: str, pos: u64) -> (u64, u8) {
     (pos + 2, e)
 }
 
-fn decode_ansi_c(s: str, posix_strings: bool) -> str {
+fn expand_raw_bytes_to_internal(bytes: Vec<u8>) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let n = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        let b = bytes[i]
+        if b < 128 {
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        let need: u64 = if b >= 0xC2 && b <= 0xDF { 1 }
+            else if b >= 0xE0 && b <= 0xEF { 2 }
+            else if b >= 0xF0 && b <= 0xF4 { 3 }
+            else { 0 }
+        let valid = need > 0 && i + need < n && {
+            let ok = true
+            let k: u64 = 1
+            while k <= need {
+                let c = bytes[i + k]
+                if c < 0x80 || c > 0xBF { ok = false; break }
+                k += 1
+            }
+            ok
+        }
+        if valid {
+            let k: u64 = 0
+            while k <= need {
+                out.push_byte(bytes[i + k])
+                k += 1
+            }
+            i = i + need + 1
+        } else {
+            push_utf8_cp(mut out, 0xE000 + (b.to_i64() - 128))
+            i += 1
+        }
+    }
+    bytes_to_str(out)
+}
+
+fn expand_raw_bytes_to_internal_split(bytes: Vec<u8>) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 3)
+    let n = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        let b = bytes[i]
+        if b < 128 {
+            out.push_byte(b)
+        } else {
+            let cp: u64 = 0xE000 + (b.to_u64() - 0x80)
+            out.push_byte((0xE0 | (cp >> 12)).to_u8())
+            out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+            out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        }
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn decode_ansi_c_locale(s: str, posix_strings: bool, c_locale: bool, multibyte: bool) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
     loop {
@@ -338,15 +383,26 @@ fn decode_ansi_c(s: str, posix_strings: bool) -> str {
                 count += 1
             }
             if posix_strings && cp == 0 { break }
-            push_utf8_cp(mut out, cp)
+            if c_locale && cp > 127 {
+                out.push_byte(63)
+            } else {
+                push_utf8_cp(mut out, cp)
+            }
             continue
         }
         let r = ansi_unit(s, i)
         if posix_strings && r.1 == 0 { break }
-        ansi_push(mut out, r.1)
+        out.push_byte(r.1)
         i = r.0
     }
-    bytes_to_str(out)
+    if multibyte {
+        return expand_raw_bytes_to_internal(out.into_vec())
+    }
+    expand_raw_bytes_to_internal_split(out.into_vec())
+}
+
+fn decode_ansi_c(s: str, posix_strings: bool) -> str {
+    decode_ansi_c_locale(s, posix_strings, false, true)
 }
 
 fn find_char(s: str, c: u8, start: u64) -> Option<u64> {
@@ -460,66 +516,133 @@ fn trim_glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
     false
 }
 
-fn apply_trim(s: str, op: str, pat: str) -> str {
-    if str_eq(op, "#") {
-        let end: u64 = 0
-        loop {
-            if end > s.len() { break }
-            let candidate = slice_str(s, 0, end)
-            if trim_glob_match(pat, 0, candidate, 0) {
-                return slice_str(s, end, s.len())
+fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)> {
+    let n = logical_len(s)
+    let want_long = op == "##" || op == "%%"
+    let suffix = op == "%" || op == "%%"
+    if substr {
+        if !suffix {
+            let st: u64 = 0
+            while st < n {
+                let mut_short: Option<u64> = .None
+                let mut_long: u64 = 0
+                let mut_e = st + 1
+                while mut_e <= n {
+                    if pattern_match(pat.clone(), logical_slice(s, st, mut_e)) {
+                        if mut_short is .None { mut_short = .Some(mut_e) }
+                        mut_long = mut_e
+                    }
+                    mut_e += 1
+                }
+                if mut_short is .Some(se) {
+                    return .Some((st, if want_long { mut_long } else { se }))
+                }
+                st += 1
             }
-            if end == s.len() { break }
-            end += 1
+            return .None
         }
-        return s.clone()
-    }
-    if str_eq(op, "##") {
-        let best: Option<u64> = .None
-        let end: u64 = 0
-        loop {
-            if end > s.len() { break }
-            let candidate = slice_str(s, 0, end)
-            if trim_glob_match(pat, 0, candidate, 0) { best = .Some(end) }
-            if end == s.len() { break }
-            end += 1
-        }
-        let result = match best {
-            .Some(e) => slice_str(s, e, s.len()),
-            .None => s.clone(),
-        }
-        return result
-    }
-    if str_eq(op, "%") {
-        let best: Option<u64> = .None
-        let start: u64 = 0
-        loop {
-            if start > s.len() { break }
-            let candidate = slice_str(s, start, s.len())
-            if trim_glob_match(pat, 0, candidate, 0) { best = .Some(start) }
-            if start == s.len() { break }
-            start += 1
-        }
-        let result = match best {
-            .Some(st) => slice_str(s, 0, st),
-            .None => s.clone(),
-        }
-        return result
-    }
-    if str_eq(op, "%%") {
-        let start: u64 = 0
-        loop {
-            if start > s.len() { break }
-            let candidate = slice_str(s, start, s.len())
-            if trim_glob_match(pat, 0, candidate, 0) {
-                return slice_str(s, 0, start)
+        let st: i64 = n.to_i64() - 1
+        while st >= 0 {
+            let su = st.to_u64()
+            let mut_short: Option<u64> = .None
+            let mut_long: u64 = 0
+            let mut_e = su + 1
+            while mut_e <= n {
+                if pattern_match(pat.clone(), logical_slice(s, su, mut_e)) {
+                    if mut_short is .None { mut_short = .Some(mut_e) }
+                    mut_long = mut_e
+                }
+                mut_e += 1
             }
-            if start == s.len() { break }
-            start += 1
+            if mut_short is .Some(se) {
+                return .Some((su, if want_long { mut_long } else { se }))
+            }
+            st -= 1
         }
-        return s.clone()
+        return .None
     }
-    s.clone()
+    if !suffix {
+        let mut_short: Option<u64> = .None
+        let mut_long: u64 = 0
+        let mut_e = 1
+        while mut_e <= n {
+            if pattern_match(pat.clone(), logical_slice(s, 0, mut_e)) {
+                if mut_short is .None { mut_short = .Some(mut_e) }
+                mut_long = mut_e
+            }
+            mut_e += 1
+        }
+        if mut_short is .Some(se) {
+            return .Some((0, if want_long { mut_long } else { se }))
+        }
+        return .None
+    }
+    let mut_short: Option<u64> = .None
+    let mut_long_start: u64 = 0
+    let mut_found_long = false
+    let st: i64 = n.to_i64() - 1
+    while st >= 0 {
+        let su = st.to_u64()
+        if pattern_match(pat.clone(), logical_slice(s, su, n)) {
+            if mut_short is .None { mut_short = .Some(su) }
+            mut_long_start = su
+            mut_found_long = true
+        }
+        st -= 1
+    }
+    if mut_short is .Some(ss) {
+        return .Some((if want_long { mut_long_start } else { ss }, n))
+    }
+    let _ = mut_found_long
+    .None
+}
+
+fn apply_trim(env: core.Env, s: str, op: str, pat: str, flags: str) -> str {
+    let substr = flags.contains("S") || flags.contains("s")
+    let found = trim_find_match(s.clone(), pat.clone(), op.clone(), substr)
+    match found {
+        .None => s.clone(),
+        .Some(pair) => {
+            let b0 = pair.0
+            let e0 = pair.1
+            let unmatched = "${logical_slice(s.clone(), 0, b0)}${logical_slice(s.clone(), e0, logical_len(s.clone()))}"
+            let has_b = flags.contains("B")
+            let has_e = flags.contains("E")
+            let has_n = flags.contains("N")
+            let has_m = flags.contains("M")
+            let has_r = flags.contains("R")
+            if has_b || has_e || has_n || has_m || has_r {
+                let out = ""
+                let first = true
+                if has_b {
+                    out.push(std.text.show(b0 + 1))
+                    first = false
+                }
+                if has_e {
+                    if !first { out.push(" ") }
+                    out.push(std.text.show(e0 + 1))
+                    first = false
+                }
+                if has_n {
+                    if !first { out.push(" ") }
+                    out.push(std.text.show(e0 - b0))
+                    first = false
+                }
+                if has_m {
+                    if !first { out.push(" ") }
+                    out.push(logical_slice(s.clone(), b0, e0))
+                    first = false
+                }
+                if has_r {
+                    if !first { out.push(" ") }
+                    out.push(unmatched)
+                    first = false
+                }
+                return out
+            }
+            return unmatched
+        },
+    }
 }
 
 fn quote_is_quoted(q: core.QuoteKind) -> bool {
@@ -687,11 +810,18 @@ fn quote_q_plus(v: str) -> str {
     let safe = true
     let j: u64 = 0
     while j < v.len() {
-        let c = v.byte(j)
-        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
-            || c == 95 || c == 45 || c == 46 || c == 47 || c == 58
-        if !ok { safe = false; break }
-        j += 1
+        let ci = pg_char_at(v.clone(), j)
+        if ci.end <= j { break }
+        if ci.sentinel { safe = false; break }
+        if ci.cp < 128 {
+            let ok = (ci.cp >= 48 && ci.cp <= 57) || (ci.cp >= 65 && ci.cp <= 90) || (ci.cp >= 97 && ci.cp <= 122)
+                || ci.cp == 95 || ci.cp == 45 || ci.cp == 46 || ci.cp == 47 || ci.cp == 58
+            if !ok { safe = false; break }
+        } else if ci.cp < 160 {
+            safe = false
+            break
+        }
+        j = ci.end
     }
     if safe { return v.clone() }
     quote_zsh_element(v)
@@ -731,23 +861,74 @@ fn named_flag_values(env: core.Env, name: str) -> Vec<str> {
     }
 }
 
+fn split_z_words(s: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    while i < s.len() {
+        while i < s.len() {
+            let c = s.byte(i)
+            if c == 32 || c == 9 || c == 10 { i += 1 } else { break }
+        }
+        if i >= s.len() { break }
+        let buf = std.bytes.Bytes.with_capacity(16)
+        let quote: u8 = 0
+        while i < s.len() {
+            let c = s.byte(i)
+            if quote == 0 && (c == 32 || c == 9 || c == 10) { break }
+            if quote == 0 && (c == 39 || c == 34) {
+                quote = c
+                buf.push_byte(c)
+                i += 1
+                continue
+            }
+            if (quote == 39 && c == 39) || (quote == 34 && c == 34) {
+                quote = 0
+                buf.push_byte(c)
+                i += 1
+                continue
+            }
+            if c == 92 && i + 1 < s.len() {
+                buf.push_byte(c)
+                buf.push_byte(s.byte(i + 1))
+                i += 2
+                continue
+            }
+            buf.push_byte(c)
+            i += 1
+        }
+        out.push(bytes_to_str(buf))
+    }
+    out
+}
+
 fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
     if str_eq(sub, "@") || str_eq(sub, "*") {
         return join_with_ifs(env, values)
     }
-    if has_prefix(sub, "(i)") || has_prefix(sub, "(I)") {
-        let pat = slice_str(sub, 3, sub.len())
-        let want_last = has_prefix(sub, "(I)")
-        let found: i64 = 0
-        let idx: u64 = 0
-        while idx < values.len() {
-            if glob_match(pat.clone(), values[idx].clone()) {
-                found = (idx + 1).to_i64()
-                if !want_last { break }
-            }
-            idx += 1
+    if sub.len() > 0 && sub.byte(0) == 40 {
+        let ss = parse_sub_search(env, sub.clone())
+        let hits = Vec.new<u64>()
+        let k: u64 = 0
+        while k < values.len() {
+            let el = values.get_cloned(k) ?? ""
+            let ok = if ss.literal { el == ss.pat } else { pattern_match(ss.pat.clone(), el.clone()) }
+            if ok { hits.push(k) }
+            k += 1
         }
-        return "${found}"
+        let start_min: i64 = if ss.b_pos > 0 { ss.b_pos - 1 } else { 0 }
+        let hits2 = Vec.new<u64>()
+        for h in hits { if h.to_i64() >= start_min { hits2.push(h) } }
+        if ss.mode == 2 || ss.mode == 3 {
+            if hits2.len() == 0 {
+                if ss.mode == 2 { return std.text.show(values.len() + 1) }
+                return "0".clone()
+            }
+            let pick = if ss.mode == 3 { hits2.get_cloned(hits2.len() - 1) ?? 0 } else { hits2.get_cloned(0) ?? 0 }
+            return std.text.show(pick + 1)
+        }
+        if hits2.len() == 0 { return "".clone() }
+        let pick = if ss.mode == 1 { hits2.get_cloned(hits2.len() - 1) ?? 0 } else { hits2.get_cloned(0) ?? 0 }
+        return values.get_cloned(pick) ?? ""
     }
     let idx_val = eval_arith(env, sub) catch { core.ParseError { .. } => 0 }
     let len = values.len().to_i64()
@@ -768,28 +949,108 @@ fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
 
 // --- comma ranges, scalar character subscripts and case/path modifiers ----
 
-fn ascii_lower_str(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
+fn cp_lower(cp: i64) -> i64 {
+    if cp >= 65 && cp <= 90 { return cp + 32 }
+    if cp >= 0xC0 && cp <= 0xD6 && cp != 0xD7 { return cp + 32 }
+    if cp >= 0xD8 && cp <= 0xDE { return cp + 32 }
+    if cp == 0x178 { return 0xFF }
+    if cp >= 0x100 && cp <= 0x137 && cp % 2 == 0 { return cp + 1 }
+    if cp >= 0x139 && cp <= 0x148 && cp % 2 == 1 { return cp + 1 }
+    if cp >= 0x14A && cp <= 0x177 && cp % 2 == 0 { return cp + 1 }
+    if cp >= 0x179 && cp <= 0x17E && cp % 2 == 1 { return cp + 1 }
+    if cp >= 0x391 && cp <= 0x3A1 { return cp + 32 }
+    if cp >= 0x3A3 && cp <= 0x3AB { return cp + 32 }
+    if cp == 0x386 { return 0x3AC }
+    if cp == 0x388 { return 0x3AD }
+    if cp == 0x389 { return 0x3AE }
+    if cp == 0x38A { return 0x3AF }
+    if cp == 0x38C { return 0x3CC }
+    if cp == 0x38E { return 0x3CD }
+    if cp == 0x38F { return 0x3CE }
+    if cp >= 0x410 && cp <= 0x42F { return cp + 32 }
+    if cp == 0x401 { return 0x451 }
+    if cp >= 0x400 && cp <= 0x40F { return cp + 80 }
+    cp
+}
+
+fn cp_upper(cp: i64) -> i64 {
+    if cp >= 97 && cp <= 122 { return cp - 32 }
+    if cp >= 0xE0 && cp <= 0xF6 && cp != 0xF7 { return cp - 32 }
+    if cp >= 0xF8 && cp <= 0xFE { return cp - 32 }
+    if cp == 0xFF { return 0x178 }
+    if cp >= 0x100 && cp <= 0x137 && cp % 2 == 1 { return cp - 1 }
+    if cp >= 0x139 && cp <= 0x148 && cp % 2 == 0 { return cp - 1 }
+    if cp >= 0x14A && cp <= 0x177 && cp % 2 == 1 { return cp - 1 }
+    if cp >= 0x179 && cp <= 0x17E && cp % 2 == 0 { return cp - 1 }
+    if cp >= 0x3B1 && cp <= 0x3C1 { return cp - 32 }
+    if cp >= 0x3C3 && cp <= 0x3CB { return cp - 32 }
+    if cp == 0x3AC { return 0x386 }
+    if cp == 0x3AD { return 0x388 }
+    if cp == 0x3AE { return 0x389 }
+    if cp == 0x3AF { return 0x38A }
+    if cp == 0x3CC { return 0x38C }
+    if cp == 0x3CD { return 0x38E }
+    if cp == 0x3CE { return 0x38F }
+    if cp >= 0x430 && cp <= 0x44F { return cp - 32 }
+    if cp == 0x451 { return 0x401 }
+    if cp >= 0x450 && cp <= 0x45F { return cp - 80 }
+    cp
+}
+
+fn map_case_str(s: str, mode: u8) -> str {
+    // mode 0 lower, 1 upper, 2 title
+    let out = std.bytes.Bytes.new()
     let i: u64 = 0
-    loop {
-        if i >= s.len() { break }
-        let c = s.byte(i)
-        if c >= 65 && c <= 90 { out.push_byte(c + 32) } else { out.push_byte(c) }
-        i += 1
+    let word_start = true
+    while i < s.len() {
+        let c = pg_char_at(s, i)
+        if c.end <= i { break }
+        if c.sentinel {
+            out.push_str(s[i..c.end].clone())
+            word_start = false
+            i = c.end
+            continue
+        }
+        let is_letter = pg_is_alpha_cp(c.cp)
+        let mut_cp = c.cp
+        if mode == 0 {
+            mut_cp = cp_lower(c.cp)
+        } else if mode == 1 {
+            mut_cp = cp_upper(c.cp)
+        } else {
+            if word_start && is_letter {
+                mut_cp = cp_upper(c.cp)
+            } else {
+                mut_cp = cp_lower(c.cp)
+            }
+        }
+        if is_letter {
+            word_start = false
+        } else if !(c.cp == 39) {
+            word_start = true
+        } else {
+            word_start = true
+        }
+        if mut_cp == c.cp {
+            out.push_str(s[i..c.end].clone())
+        } else {
+            push_utf8_cp(mut out, mut_cp)
+        }
+        i = c.end
     }
     bytes_to_str(out)
 }
 
+fn ascii_lower_str(s: str) -> str {
+    map_case_str(s, 0)
+}
+
 fn ascii_upper_str(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    let i: u64 = 0
-    loop {
-        if i >= s.len() { break }
-        let c = s.byte(i)
-        if c >= 97 && c <= 122 { out.push_byte(c - 32) } else { out.push_byte(c) }
-        i += 1
-    }
-    bytes_to_str(out)
+    map_case_str(s, 1)
+}
+
+fn title_case_str(s: str) -> str {
+    map_case_str(s, 2)
 }
 
 /// Split a subscript on a top-level comma (`a[2,3]`), ignoring commas nested
@@ -818,9 +1079,11 @@ fn range_endpoint(idx: i64, len: i64) -> i64 {
     if z < 0 { 0 } else if z >= len { len - 1 } else { z }
 }
 
-fn array_range_values(env: core.Env, values: Vec<str>, lo_text: str, hi_text: str) -> Vec<str>
+fn array_range_values(mut env: core.Env, values: Vec<str>, lo_text: str, hi_text: str) -> Vec<str>
     fails { core.ParseError }
 {
+    let lo_text = expand_sub_text(mut env, lo_text.clone())?
+    let hi_text = expand_sub_text(mut env, hi_text.clone())?
     let lo = eval_arith(env, lo_text)?
     let hi = eval_arith(env, hi_text)?
     let n = values.len().to_i64()
@@ -838,8 +1101,191 @@ fn array_range_values(env: core.Env, values: Vec<str>, lo_text: str, hi_text: st
     out
 }
 
+struct SubSearch {
+    has: bool
+    mode: u8
+    pat: str
+    literal: bool
+    b_pos: i64
+    n_idx: i64
+}
+
+fn parse_sub_search(env: core.Env, sub: str) -> SubSearch {
+    if sub.len() == 0 || sub.byte(0) != 40 { return SubSearch { has: false, mode: 0, pat: "", literal: false, b_pos: 0, n_idx: 0 } }
+    let rp = match find_char(sub, 41, 1) {
+        .Some(v) => v,
+        .None => return SubSearch { has: false, mode: 0, pat: "", literal: false, b_pos: 0, n_idx: 0 },
+    }
+    let fs = slice_str(sub, 1, rp)
+    let pat = slice_str(sub, rp + 1, sub.len())
+    let mode: u8 = 0
+    let literal = false
+    let b_pos: i64 = 0
+    let n_idx: i64 = 0
+    let i: u64 = 0
+    while i < fs.len() {
+        let c = fs.byte(i)
+        if c == 114 { mode = 0; i += 1; continue }
+        if c == 82 { mode = 1; i += 1; continue }
+        if c == 105 { mode = 2; i += 1; continue }
+        if c == 73 { mode = 3; i += 1; continue }
+        if c == 101 { literal = true; i += 1; continue }
+        if c == 98 || c == 110 {
+            let dpos = i + 1
+            if dpos >= fs.len() { break }
+            let delim = fs.byte(dpos)
+            let k = dpos + 1
+            while k < fs.len() && fs.byte(k) != delim { k += 1 }
+            let arg = slice_str(fs, dpos + 1, k)
+            let val = eval_arith(env, arg.clone()) catch { core.ParseError { .. } => 0 }
+            if c == 98 { b_pos = val } else { n_idx = val }
+            i = if k < fs.len() { k + 1 } else { k }
+            continue
+        }
+        i += 1
+    }
+    SubSearch { has: true, mode: mode, pat: pat, literal: literal, b_pos: b_pos, n_idx: n_idx }
+}
+
+@derive(Copy)
+struct ScalarMatch {
+    start0: u64
+    end_short: u64
+    end_long: u64
+}
+
+fn scalar_find_matches(value: str, ss: SubSearch) -> Vec<ScalarMatch> {
+    let out = Vec.new<ScalarMatch>()
+    let n = logical_len(value)
+    let plen = logical_len(ss.pat)
+    let start: u64 = 0
+    while start < n {
+        let mut_hit = false
+        let short_e: u64 = 0
+        let long_e: u64 = 0
+        if ss.literal {
+            if start + plen <= n && logical_slice(value, start, start + plen) == ss.pat {
+                mut_hit = true
+                short_e = start + plen
+                long_e = start + plen
+            }
+        } else {
+            let mut_e = start + 1
+            while mut_e <= n {
+                let cand = logical_slice(value, start, mut_e)
+                if pattern_match(ss.pat.clone(), cand) {
+                    if !mut_hit { short_e = mut_e }
+                    long_e = mut_e
+                    mut_hit = true
+                }
+                mut_e += 1
+            }
+        }
+        if mut_hit {
+            out.push(ScalarMatch { start0: start, end_short: short_e, end_long: long_e })
+        }
+        start += 1
+    }
+    out
+}
+
+fn scalar_select_match(env: core.Env, value: str, ss: SubSearch) -> Option<ScalarMatch> {
+    let all = scalar_find_matches(value.clone(), ss.clone())
+    let filtered = Vec.new<ScalarMatch>()
+    let n = logical_len(value)
+    let start_min: i64 = if ss.b_pos > 0 { ss.b_pos - 1 } else if ss.b_pos < 0 { n.to_i64() + ss.b_pos } else { 0 }
+    for m in all {
+        if m.start0.to_i64() >= start_min { filtered.push(m.clone()) }
+    }
+    if filtered.len() == 0 { return .None }
+    if ss.n_idx > 0 {
+        let k = ss.n_idx - 1
+        if k >= 0 && k.to_u64() < filtered.len() {
+            return .Some(filtered.get_cloned(k.to_u64()) ?? filtered[0])
+        }
+        return .None
+    }
+    if ss.mode == 1 || ss.mode == 3 {
+        return .Some(filtered.get_cloned(filtered.len() - 1) ?? filtered[0])
+    }
+    .Some(filtered.get_cloned(0) ?? filtered[0])
+}
+
+fn scalar_search_value(env: core.Env, value: str, sub: str) -> str {
+    let ss = parse_sub_search(env, sub)
+    let n = logical_len(value).to_i64()
+    if ss.mode == 2 || ss.mode == 3 {
+        match scalar_select_match(env, value.clone(), ss.clone()) {
+            .Some(m) => return std.text.show(m.start0 + 1),
+            .None => {
+                if ss.mode == 2 { return std.text.show(n + 1) }
+                return "0".clone()
+            },
+        }
+    }
+    match scalar_select_match(env, value.clone(), ss.clone()) {
+        .Some(m) => {
+            if ss.mode == 1 && ss.n_idx <= 0 {
+                return logical_slice(value, m.start0, m.start0 + 1)
+            }
+            return logical_slice(value, m.start0, m.start0 + 1)
+        },
+        .None => "".clone(),
+    }
+}
+
+fn scalar_search_endpoint(env: core.Env, value: str, sub: str, is_end: bool) -> i64 {
+    let ss = parse_sub_search(env, sub)
+    let n = logical_len(value).to_i64()
+    match scalar_select_match(env, value.clone(), ss.clone()) {
+        .Some(m) => {
+            if !is_end { return m.start0.to_i64() + 1 }
+            if ss.mode == 1 { return m.end_long.to_i64() }
+            return m.end_short.to_i64()
+        },
+        .None => {
+            if ss.mode == 1 || ss.mode == 3 { return 0 }
+            n + 1
+        },
+    }
+}
+
 /// Character (byte under LC_ALL=C) indexing for a scalar subscript.
-fn scalar_subscript(env: core.Env, value: str, idx_text: str) -> str fails { core.ParseError } {
+fn expand_sub_text(mut env: core.Env, s: str) -> str fails { core.ParseError } {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        if i + 1 < s.len() && s.byte(i) == 36 && s.byte(i + 1) == 123 {
+            let depth: i64 = 1
+            let j = i + 2
+            while j < s.len() && depth > 0 {
+                let b = s.byte(j)
+                if b == 123 { depth += 1 }
+                else if b == 125 { depth -= 1 }
+                j += 1
+            }
+            if depth == 0 {
+                let inner = slice_str(s.clone(), i + 2, j - 1)
+                let pr = expand_param(mut env, inner, .Unquoted)?
+                let val = join_with_ifs(env, pr.values)
+                out.push(val)
+                i = j
+                continue
+            }
+        }
+        let cend = pg_char_at(s.clone(), i).end
+        let stop = if cend <= i { i + 1 } else { cend }
+        out.push(s[i..stop].clone())
+        i = stop
+    }
+    out
+}
+
+fn scalar_subscript(mut env: core.Env, value: str, idx_text: str) -> str fails { core.ParseError } {
+    let idx_text = expand_sub_text(mut env, idx_text.clone())?
+    if idx_text.len() > 0 && idx_text.byte(0) == 40 && !has_prefix(idx_text, "(f)") && !has_prefix(idx_text, "(F)") {
+        return scalar_search_value(env, value.clone(), idx_text.clone())
+    }
     if has_prefix(idx_text, "(f)") || has_prefix(idx_text, "(F)") {
         let idx = eval_arith(env, slice_str(idx_text, 3, idx_text.len()))?
         let lines = value.split("\n")
@@ -864,13 +1310,24 @@ fn scalar_subscript(env: core.Env, value: str, idx_text: str) -> str fails { cor
 }
 
 /// Character range for a scalar subscript (`${s[2,4]}` -> bytes 2..=4).
-fn scalar_range(env: core.Env, value: str, lo_text: str, hi_text: str) -> str
+fn scalar_range(mut env: core.Env, value: str, lo_text: str, hi_text: str) -> str
     fails { core.ParseError }
 {
-    let lo = eval_arith(env, lo_text)?
-    let hi = eval_arith(env, hi_text)?
+    let lo_text = expand_sub_text(mut env, lo_text.clone())?
+    let hi_text = expand_sub_text(mut env, hi_text.clone())?
+    let lo: i64 = if lo_text.len() > 0 && lo_text.byte(0) == 40 {
+        scalar_search_endpoint(env, value.clone(), lo_text.clone(), false)
+    } else {
+        eval_arith(env, lo_text)?
+    }
+    let hi: i64 = if hi_text.len() > 0 && hi_text.byte(0) == 40 {
+        scalar_search_endpoint(env, value.clone(), hi_text.clone(), true)
+    } else {
+        eval_arith(env, hi_text)?
+    }
     let n = logical_len(value).to_i64()
     if n <= 0 { return "" }
+    if lo > n { return "" }
     let a = range_endpoint(lo, n)
     let b = range_endpoint(hi, n)
     if a > b { return "" }
@@ -946,48 +1403,95 @@ fn apply_substring(env: core.Env, val: str, rest: str) -> str fails { core.Parse
         .None => slice_str(rest, 1, rest.len()),
     }
     let offset = eval_arith(env, offset_text)?
-    let len_i = val.len().to_i64()
+    let len_i = logical_len(val).to_i64()
     let start_i = if offset < 0 { len_i + offset } else { offset }
-    let start = if start_i < 0 { 0 } else if start_i > len_i { val.len() } else { start_i.to_u64() }
-    let end = match second_colon {
+    let start = if start_i < 0 { 0 } else if start_i > len_i { len_i } else { start_i }
+    let end: i64 = match second_colon {
         .Some(c) => {
             let length_text = slice_str(rest, c + 1, rest.len())
             let length = eval_arith(env, length_text)?
-            let wanted = start_i + length
             if length < 0 {
                 let e = len_i + length
-                if e < start_i { start } else if e > len_i { val.len() } else { e.to_u64() }
-            } else if wanted > len_i {
-                val.len()
+                if e < start_i { start } else if e > len_i { len_i } else { e }
             } else {
-                wanted.to_u64()
+                let wanted = start_i + length
+                if wanted > len_i { len_i } else { wanted }
             }
         },
-        .None => val.len(),
+        .None => len_i,
     }
-    slice_str(val, start, end)
+    if end <= start { return "".clone() }
+    logical_slice(val, start.to_u64(), end.to_u64())
 }
 
-fn expand_text_one(mut env: core.Env, text: str, quote: core.QuoteKind) -> str fails { core.ParseError } {
-    if text.len() == 0 { return "".clone() }
-    let w = syntax.parse_word(text)?
-    let vals = expand_word_mut(mut env, w)?
-    if vals.len() == 0 { return "".clone() }
-    if vals.len() == 1 { return vals.get_cloned(0) ?? "" }
-    join_with_ifs(env, vals)
+fn mod_find_delim(s: str, pos: u64, delim: str) -> Option<u64> {
+    let i = pos
+    while i < s.len() {
+        if i + delim.len() <= s.len() && fl_starts_at(s.clone(), i, delim.clone()) { return .Some(i) }
+        let c = pg_char_at(s.clone(), i)
+        if c.end <= i { break }
+        i = c.end
+    }
+    .None
 }
 
-fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fails { core.ParseError } {
+fn mod_replace_once(value: str, old: str, newv: str, global: bool) -> str {
+    if old.len() == 0 { return value.clone() }
+    if global { return value.replace(old, newv) }
+    let pos = value.find(old) catch { _ => return value.clone() }
+    "${value[0..pos].clone()}${newv}${value[pos + old.len()..value.len()].clone()}"
+}
+
+fn apply_colon_s_mods(mut_val_in: str, rest_in: str) -> str {
+    let mut_v = mut_val_in.clone()
+    let r = rest_in
+    while r.len() > 0 && r.byte(0) == 58 {
+        let glob = r.starts_with(":gs")
+        let spos: u64 = if glob { 3 } else if r.starts_with(":s") { 2 } else { break }
+        let dpos = spos
+        if dpos >= r.len() { break }
+        let dc = pg_char_at(r.clone(), dpos)
+        let delim = r[dpos..dc.end].clone()
+        let dlen = delim.len()
+        let old_start = dc.end
+        let old_end = match mod_find_delim(r.clone(), old_start, delim.clone()) {
+            .Some(v) => v,
+            .None => break,
+        }
+        let old = r[old_start..old_end].clone()
+        let new_start = old_end + dlen
+        let new_end = match mod_find_delim(r.clone(), new_start, delim.clone()) {
+            .Some(v) => v,
+            .None => break,
+        }
+        let newv = r[new_start..new_end].clone()
+        mut_v = mod_replace_once(mut_v, old, newv, glob)
+        // advance r past closing delim
+        let next_pos = new_end + dlen
+        // Build new remainder by slicing; r is immutable local, use recursion via helper loop variables
+        return apply_colon_s_tail(mut_v, r[next_pos..r.len()].clone())
+    }
+    mut_v.clone()
+}
+
+fn apply_colon_s_tail(mut_v: str, r: str) -> str {
+    if r.len() == 0 || r.byte(0) != 58 { return mut_v.clone() }
+    if r.starts_with(":s") || r.starts_with(":gs") {
+        return apply_colon_s_mods(mut_v, r)
+    }
+    mut_v.clone()
+}
+
+fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str, flags: str) -> str fails { core.ParseError } {
     if rest.len() == 0 { return val.clone() }
     if has_prefix(rest, ":-") {
-        let raw_def = slice_str(rest, 2, rest.len())
-        if val.len() == 0 { return expand_text_one(mut env, raw_def, .Unquoted)? }
+        let def = slice_str(rest, 2, rest.len())
+        if val.len() == 0 { return def }
         return val.clone()
     }
     if has_prefix(rest, ":=") {
-        let raw_def = slice_str(rest, 2, rest.len())
+        let def = slice_str(rest, 2, rest.len())
         if val.len() == 0 {
-            let def = expand_text_one(mut env, raw_def, .Unquoted)?
             if assignable_name(name) {
                 match env.assign_scalar(name.clone(), def.clone()) {
                     .Ok(()) => {}
@@ -999,8 +1503,8 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
         return val.clone()
     }
     if has_prefix(rest, ":+") {
-        let raw_alt = slice_str(rest, 2, rest.len())
-        if val.len() != 0 { return expand_text_one(mut env, raw_alt, .Unquoted)? }
+        let alt = slice_str(rest, 2, rest.len())
+        if val.len() != 0 { return alt }
         return ""
     }
     if has_prefix(rest, ":?") {
@@ -1010,6 +1514,9 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
             fail arith_err("${name}: parameter null or not set")
         }
         return val.clone()
+    }
+    if has_prefix(rest, ":s") || has_prefix(rest, ":gs") {
+        return apply_colon_s_mods(val.clone(), rest.clone())
     }
     if has_prefix(rest, ":") {
         // Single-letter history/path/case modifiers (`:l :u :h :t :r :e`) are
@@ -1023,34 +1530,33 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
     }
     if has_prefix(rest, "%%") {
         let pat = slice_str(rest, 2, rest.len())
-        return apply_trim(val, "%%", pat)
+        return apply_trim(env, val, "%%", pat, flags.clone())
     }
     if has_prefix(rest, "##") {
         let pat = slice_str(rest, 2, rest.len())
-        return apply_trim(val, "##", pat)
+        return apply_trim(env, val, "##", pat, flags.clone())
     }
     if has_prefix(rest, "%") {
         let pat = slice_str(rest, 1, rest.len())
-        return apply_trim(val, "%", pat)
+        return apply_trim(env, val, "%", pat, flags.clone())
     }
     if has_prefix(rest, "#") {
         let pat = slice_str(rest, 1, rest.len())
-        return apply_trim(val, "#", pat)
+        return apply_trim(env, val, "#", pat, flags.clone())
     }
     if has_prefix(rest, "-") {
-        let raw_def = slice_str(rest, 1, rest.len())
-        if !env_is_set(env, name) { return expand_text_one(mut env, raw_def, .Unquoted)? }
+        let def = slice_str(rest, 1, rest.len())
+        if !env_is_set(env, name) { return def }
         return val.clone()
     }
     if has_prefix(rest, "+") {
-        let raw_alt = slice_str(rest, 1, rest.len())
+        let alt = slice_str(rest, 1, rest.len())
         if !env_is_set(env, name) { return "" }
-        return expand_text_one(mut env, raw_alt, .Unquoted)?
+        return alt
     }
     if has_prefix(rest, "=") {
-        let raw_def = slice_str(rest, 1, rest.len())
+        let def = slice_str(rest, 1, rest.len())
         if !env_is_set(env, name) {
-            let def = expand_text_one(mut env, raw_def, .Unquoted)?
             if assignable_name(name) {
                 match env.assign_scalar(name.clone(), def.clone()) {
                     .Ok(()) => {}
@@ -1155,317 +1661,551 @@ fn subj_data(env: core.Env, name: str) -> SubjData {
     }
 }
 
-fn quote_single_always(v: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(v.len() + 4)
-    out.push_str("'")
-    let i: u64 = 0
-    while i < v.len() {
-        let b = v.byte(i)
-        if b == 39 {
-            out.push_str("'\\''")
-        } else {
-            out.push_byte(b)
-        }
-        i += 1
-    }
-    out.push_str("'")
-    bytes_to_str(out)
+struct PadFlag {
+    active: bool
+    width: i64
+    mul: str
+    one: str
+    has_one: bool
 }
 
-fn quote_minimal(v: str) -> str {
-    if v.len() == 0 { return "''".clone() }
-    let out = std.bytes.Bytes.with_capacity(v.len() + 4)
-    let i: u64 = 0
-    while i < v.len() {
-        let c = v.byte(i)
-        let safe = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
-            || c == 95 || c == 45 || c == 46 || c == 47 || c == 58 || c == 43
-            || c == 61 || c == 44 || c == 64 || c == 37
-        if !safe { out.push_byte(92) }
-        out.push_byte(c)
-        i += 1
-    }
-    bytes_to_str(out)
+struct FlagParsed {
+    case_mode: i32
+    char_num: bool
+    quote_plus: bool
+    quote_q: bool
+    word_mode: bool
+    has_sep: bool
+    sep: str
+    pad_l: PadFlag
+    pad_r: PadFlag
+    t_flag: bool
+    e_flag: bool
+    v_flag: bool
+    g_escapes: bool
 }
 
-fn unquote_one(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    let quote: u8 = 0
+fn fl_starts_at(s: str, pos: u64, d: str) -> bool {
+    if d.len() == 0 || pos + d.len() > s.len() { return false }
+    let i: u64 = 0
+    while i < d.len() {
+        if s.byte(pos + i) != d.byte(i) { return false }
+        i += 1
+    }
+    true
+}
+
+fn fl_next_delim(s: str, pos: u64, d: str) -> Option<u64> {
+    let i = pos
+    while i < s.len() {
+        if fl_starts_at(s, i, d.clone()) { return .Some(i) }
+        let c = pg_char_at(s, i)
+        if c.end <= i { break }
+        i = c.end
+    }
+    .None
+}
+
+fn fl_chars(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
     let i: u64 = 0
     while i < s.len() {
-        let c = s.byte(i)
-        if quote == 39 {
-            if c == 39 { quote = 0 } else { out.push_byte(c) }
-            i += 1
-            continue
+        let c = pg_char_at(s, i)
+        if c.end <= i { break }
+        out.push(s[i..c.end].clone())
+        i = c.end
+    }
+    out
+}
+
+fn fl_join_range(chars: Vec<str>, from: u64, to: u64) -> str {
+    let out = ""
+    let k = from
+    let lim = if to > chars.len() { chars.len() } else { to }
+    while k < lim {
+        out.push(chars.get_cloned(k) ?? "")
+        k += 1
+    }
+    out
+}
+
+fn fl_parse_pad(flags: str, start: u64) -> (PadFlag, u64) {
+    let inactive = PadFlag { active: false, width: 0, mul: "", one: "", has_one: false }
+    if start >= flags.len() { return (inactive, start) }
+    let dc = pg_char_at(flags, start)
+    if dc.end <= start { return (inactive, start) }
+    let delim = flags[start..dc.end].clone()
+    let dlen = delim.len()
+    let dchars = fl_chars(delim.clone())
+    let _ = dchars
+    let pos = dc.end
+    let epos = match fl_next_delim(flags.clone(), pos, delim.clone()) {
+        .Some(v) => v,
+        .None => return (inactive, flags.len()),
+    }
+    let expr = flags[pos..epos].clone()
+    let width = std.num.parse_i64(expr) catch { _ => 0 }
+    let next = epos + dlen
+    let mul = ""
+    let one = ""
+    let has_one = false
+    let mut_i = next
+    if mut_i < flags.len() && fl_starts_at(flags.clone(), mut_i, delim.clone()) {
+        mut_i += dlen
+        let mstart = mut_i
+        let mpos = match fl_next_delim(flags.clone(), mstart, delim.clone()) {
+            .Some(v) => v,
+            .None => flags.len(),
         }
-        if quote == 34 {
-            if c == 34 {
-                quote = 0
-                i += 1
-                continue
+        mul = flags[mstart..mpos].clone()
+        mut_i = mpos + dlen
+        if mut_i < flags.len() && fl_starts_at(flags.clone(), mut_i, delim.clone()) {
+            mut_i += dlen
+            let ostart = mut_i
+            let opos = match fl_next_delim(flags.clone(), ostart, delim.clone()) {
+                .Some(v) => v,
+                .None => flags.len(),
             }
-            if c == 92 && i + 1 < s.len() {
-                out.push_byte(s.byte(i + 1))
+            one = flags[ostart..opos].clone()
+            has_one = true
+            mut_i = opos + dlen
+        }
+    }
+    (PadFlag { active: true, width: width, mul: mul, one: one, has_one: has_one }, mut_i)
+}
+
+fn fl_parse_flags(flags: str) -> FlagParsed {
+    let fp = FlagParsed {
+        case_mode: -1, char_num: false, quote_plus: false, quote_q: false,
+        word_mode: false, has_sep: false, sep: "",
+        pad_l: PadFlag { active: false, width: 0, mul: "", one: "", has_one: false },
+        pad_r: PadFlag { active: false, width: 0, mul: "", one: "", has_one: false },
+        t_flag: false, e_flag: false, v_flag: false, g_escapes: false,
+    }
+    let i: u64 = 0
+    while i < flags.len() {
+        let c = flags.byte(i)
+        if c == 85 { fp.case_mode = 1; i += 1; continue }
+        if c == 76 { fp.case_mode = 0; i += 1; continue }
+        if c == 67 { fp.case_mode = 2; i += 1; continue }
+        if c == 35 { fp.char_num = true; i += 1; continue }
+        if c == 119 { fp.word_mode = true; i += 1; continue }
+        if c == 116 { fp.t_flag = true; i += 1; continue }
+        if c == 101 { fp.e_flag = true; i += 1; continue }
+        if c == 86 { fp.v_flag = true; i += 1; continue }
+        if c == 113 {
+            if i + 1 < flags.len() && flags.byte(i + 1) == 43 {
+                fp.quote_plus = true
                 i += 2
                 continue
             }
+            if i + 1 < flags.len() && flags.byte(i + 1) == 113 {
+                fp.quote_q = true
+                i += 2
+                continue
+            }
+            fp.quote_q = true
+            i += 1
+            continue
+        }
+        if c == 103 {
+            if i + 1 >= flags.len() { i += 1; continue }
+            let dc = pg_char_at(flags, i + 1)
+            let delim = flags[i + 1..dc.end].clone()
+            let dlen = delim.len()
+            let pos = dc.end
+            let epos = match fl_next_delim(flags.clone(), pos, delim.clone()) {
+                .Some(v) => v,
+                .None => flags.len(),
+            }
+            fp.g_escapes = true
+            i = if epos + dlen <= flags.len() { epos + dlen } else { flags.len() }
+            continue
+        }
+        if c == 115 {
+            if i + 1 >= flags.len() { i += 1; continue }
+            let dc = pg_char_at(flags, i + 1)
+            let delim = flags[i + 1..dc.end].clone()
+            let dlen = delim.len()
+            let pos = dc.end
+            let epos = match fl_next_delim(flags.clone(), pos, delim.clone()) {
+                .Some(v) => v,
+                .None => flags.len(),
+            }
+            fp.has_sep = true
+            fp.sep = flags[pos..epos].clone()
+            i = if epos + dlen <= flags.len() { epos + dlen } else { flags.len() }
+            continue
+        }
+        if c == 108 {
+            let r = fl_parse_pad(flags.clone(), i + 1)
+            fp.pad_l = r.0
+            i = r.1
+            continue
+        }
+        if c == 114 {
+            let r = fl_parse_pad(flags.clone(), i + 1)
+            fp.pad_r = r.0
+            i = r.1
+            continue
+        }
+        i += 1
+    }
+    fp
+}
+
+fn fl_split_by(value: str, sep: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if sep.len() == 0 {
+        let cs = fl_chars(value)
+        let k: u64 = 0
+        while k < cs.len() {
+            out.push(cs.get_cloned(k) ?? "")
+            k += 1
+        }
+        return out
+    }
+    let sep_chars = fl_chars(sep.clone()).len()
+    let starts = pg_text_starts(value.clone())
+    let nc = starts.len() - 1
+    let cur_start: u64 = 0
+    let k: u64 = 0
+    let mut_found = false
+    while k < nc {
+        if starts[k] + sep.len() <= value.len() && fl_starts_at(value.clone(), starts[k], sep.clone()) {
+            let seg = logical_slice(value.clone(), cur_start, k)
+            if seg.len() > 0 { out.push(seg) }
+            k += sep_chars
+            cur_start = k
+            mut_found = true
+            continue
+        }
+        k += 1
+    }
+    let seg = logical_slice(value.clone(), cur_start, nc)
+    if seg.len() > 0 { out.push(seg) }
+    let _ = mut_found
+    out
+}
+
+fn fl_pad_first_char_mul(spec: PadFlag, is_left: bool, env: core.Env) -> str {
+    let _ = is_left
+    if spec.mul.len() > 0 { return spec.mul.clone() }
+    let ifs = env.get_scalar("IFS") ?? " "
+    if ifs.len() > 0 {
+        let c = pg_char_at(ifs, 0)
+        if c.end > 0 { return ifs[0..c.end].clone() }
+    }
+    " ".clone()
+}
+
+fn fl_pad_one(spec: PadFlag, env: core.Env) -> str {
+    if spec.has_one && spec.one.len() == 0 {
+        let ifs = env.get_scalar("IFS") ?? " "
+        if ifs.len() > 0 {
+            let c = pg_char_at(ifs, 0)
+            if c.end > 0 { return ifs[0..c.end].clone() }
+        }
+        return " ".clone()
+    }
+    spec.one.clone()
+}
+
+fn fl_repeat_str(s: str, n: u64) -> str {
+    let out = ""
+    let k: u64 = 0
+    while k < n {
+        out.push(s.clone())
+        k += 1
+    }
+    out
+}
+
+fn fl_pad_apply(env: core.Env, value: str, lspec: PadFlag, rspec: PadFlag) -> str {
+    if !lspec.active && !rspec.active { return value.clone() }
+    let prenum: i64 = if lspec.active { lspec.width } else { 0 }
+    let postnum: i64 = if rspec.active { rspec.width } else { 0 }
+    if prenum <= 0 && postnum <= 0 { return value.clone() }
+    let chars = fl_chars(value.clone())
+    let ls = chars.len().to_i64()
+    if prenum + postnum == ls { return value.clone() }
+    let premul = fl_pad_first_char_mul(lspec, true, env)
+    let postmul = fl_pad_first_char_mul(rspec, false, env)
+    let preone = fl_pad_one(lspec, env)
+    let postone = fl_pad_one(rspec, env)
+    let has_preone = lspec.active && lspec.has_one
+    let has_postone = rspec.active && rspec.has_one
+    let premul_c = fl_chars(premul.clone())
+    let postmul_c = fl_chars(postmul.clone())
+    let preone_c = fl_chars(preone.clone())
+    let postone_c = fl_chars(postone.clone())
+    let lpremul = premul_c.len().to_i64()
+    let lpostmul = postmul_c.len().to_i64()
+    let lpreone = preone_c.len().to_i64()
+    let lpostone = postone_c.len().to_i64()
+    let out = ""
+    if prenum > 0 && postnum > 0 {
+        let ls2 = ls / 2
+        let mut_f = prenum - ls2
+        if mut_f <= 0 {
+            let skip = (-mut_f).to_u64()
+            out.push(fl_join_range(chars.clone(), skip, skip + prenum.to_u64()))
+        } else {
+            if has_preone && mut_f <= lpreone {
+                let skip = (lpreone - mut_f).to_u64()
+                out.push(fl_join_range(preone_c.clone(), skip, preone_c.len()))
+            } else {
+                if has_preone { mut_f -= lpreone }
+                if lpremul > 0 {
+                    let rem = mut_f % lpremul
+                    if rem != 0 {
+                        let skip = (lpremul - rem).to_u64()
+                        out.push(fl_join_range(premul_c.clone(), skip, premul_c.len()))
+                    }
+                    out.push(fl_repeat_str(premul.clone(), (mut_f / lpremul).to_u64()))
+                }
+                if has_preone { out.push(preone.clone()) }
+            }
+            out.push(fl_join_range(chars.clone(), 0, ls2.to_u64()))
+        }
+        let ls2b = ls - ls2
+        let mut_f2 = postnum - ls2b
+        if mut_f2 <= 0 {
+            out.push(fl_join_range(chars.clone(), ls2.to_u64(), ls2.to_u64() + postnum.to_u64()))
+        } else {
+            out.push(fl_join_range(chars.clone(), ls2.to_u64(), chars.len()))
+            if has_postone && mut_f2 <= lpostone {
+                out.push(fl_join_range(postone_c.clone(), 0, mut_f2.to_u64()))
+            } else {
+                if has_postone {
+                    mut_f2 -= lpostone
+                    out.push(postone.clone())
+                }
+                if lpostmul > 0 {
+                    out.push(fl_repeat_str(postmul.clone(), (mut_f2 / lpostmul).to_u64()))
+                    let rem2 = mut_f2 % lpostmul
+                    if rem2 != 0 {
+                        out.push(fl_join_range(postmul_c.clone(), 0, rem2.to_u64()))
+                    }
+                }
+            }
+        }
+        return out
+    }
+    if prenum > 0 {
+        let mut_f = prenum - ls
+        if mut_f <= 0 {
+            let skip = (-mut_f).to_u64()
+            out.push(fl_join_range(chars.clone(), skip, skip + prenum.to_u64()))
+            return out
+        }
+        if has_preone && mut_f <= lpreone {
+            let skip = (lpreone - mut_f).to_u64()
+            out.push(fl_join_range(preone_c.clone(), skip, preone_c.len()))
+        } else {
+            if has_preone { mut_f -= lpreone }
+            if lpremul > 0 {
+                let rem = mut_f % lpremul
+                if rem != 0 {
+                    let skip = (lpremul - rem).to_u64()
+                    out.push(fl_join_range(premul_c.clone(), skip, premul_c.len()))
+                }
+                out.push(fl_repeat_str(premul.clone(), (mut_f / lpremul).to_u64()))
+            }
+            if has_preone { out.push(preone.clone()) }
+        }
+        out.push(fl_join_range(chars.clone(), 0, chars.len()))
+        return out
+    }
+    let mut_f = postnum - ls
+    if mut_f <= 0 {
+        out.push(fl_join_range(chars.clone(), 0, postnum.to_u64()))
+        return out
+    }
+    out.push(fl_join_range(chars.clone(), 0, chars.len()))
+    if has_postone && mut_f <= lpostone {
+        out.push(fl_join_range(postone_c.clone(), 0, mut_f.to_u64()))
+    } else {
+        if has_postone {
+            mut_f -= lpostone
+            out.push(postone.clone())
+        }
+        if lpostmul > 0 {
+            out.push(fl_repeat_str(postmul.clone(), (mut_f / lpostmul).to_u64()))
+            let rem2 = mut_f % lpostmul
+            if rem2 != 0 {
+                out.push(fl_join_range(postmul_c.clone(), 0, rem2.to_u64()))
+            }
+        }
+    }
+    out
+}
+
+fn fl_encode_cp(n: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    push_utf8_cp(mut out, n)
+    bytes_to_str(out)
+}
+
+fn fl_hex_digit(b: u8) -> i64 {
+    if b >= 48 && b <= 57 { return (b - 48).to_i64() }
+    if b >= 65 && b <= 70 { return (b - 55).to_i64() }
+    if b >= 97 && b <= 102 { return (b - 87).to_i64() }
+    -1
+}
+
+fn fl_process_escapes(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c != 92 || i + 1 >= s.len() {
             out.push_byte(c)
             i += 1
             continue
         }
-        if c == 39 {
-            quote = 39
-            i += 1
-            continue
-        }
-        if c == 34 {
-            quote = 34
-            i += 1
-            continue
-        }
-        if c == 92 && i + 1 < s.len() {
-            out.push_byte(s.byte(i + 1))
+        let e = s.byte(i + 1)
+        if e == 97 { out.push_byte(7); i += 2; continue }
+        if e == 98 { out.push_byte(8); i += 2; continue }
+        if e == 101 || e == 69 { out.push_byte(27); i += 2; continue }
+        if e == 102 { out.push_byte(12); i += 2; continue }
+        if e == 110 { out.push_byte(10); i += 2; continue }
+        if e == 114 { out.push_byte(13); i += 2; continue }
+        if e == 116 { out.push_byte(9); i += 2; continue }
+        if e == 118 { out.push_byte(11); i += 2; continue }
+        if e == 92 || e == 39 || e == 34 { out.push_byte(e); i += 2; continue }
+        if e == 120 {
+            let v: i64 = 0
+            let cnt: u64 = 0
+            let j = i + 2
+            let k = j
+            while k < s.len() && cnt < 2 {
+                let hv = fl_hex_digit(s.byte(k))
+                if hv < 0 { break }
+                v = v * 16 + hv
+                cnt += 1
+                k += 1
+            }
+            if cnt > 0 {
+                out.push_byte((v & 255).to_u8())
+                i = k
+                continue
+            }
+            out.push_byte(e)
             i += 2
             continue
         }
-        out.push_byte(c)
-        i += 1
-    }
-    bytes_to_str(out)
-}
-
-fn split_z_words(s: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new<str>()
-    let i: u64 = 0
-    while i < s.len() {
-        while i < s.len() {
-            let c = s.byte(i)
-            if c == 32 || c == 9 || c == 10 { i += 1 } else { break }
-        }
-        if i >= s.len() { break }
-        let buf = std.bytes.Bytes.with_capacity(16)
-        let quote: u8 = 0
-        while i < s.len() {
-            let c = s.byte(i)
-            if quote == 0 && (c == 32 || c == 9 || c == 10) { break }
-            if quote == 0 && (c == 39 || c == 34) {
-                quote = c
-                buf.push_byte(c)
-                i += 1
+        if e == 117 || e == 85 {
+            let v: i64 = 0
+            let cnt: u64 = 0
+            let maxd: u64 = if e == 117 { 4 } else { 8 }
+            let k = i + 2
+            let mut_k = k
+            while mut_k < s.len() && cnt < maxd {
+                let hv = fl_hex_digit(s.byte(mut_k))
+                if hv < 0 { break }
+                v = v * 16 + hv
+                cnt += 1
+                mut_k += 1
+            }
+            if cnt > 0 {
+                push_utf8_cp(mut out, v)
+                i = mut_k
                 continue
             }
-            if (quote == 39 && c == 39) || (quote == 34 && c == 34) {
-                quote = 0
-                buf.push_byte(c)
-                i += 1
-                continue
+            out.push_byte(e)
+            i += 2
+            continue
+        }
+        if e == 48 || (e >= 49 && e <= 55) {
+            let v: i64 = 0
+            let cnt: u64 = 0
+            let k = i + 1
+            let mut_k = k
+            while mut_k < s.len() && cnt < 3 {
+                let b = s.byte(mut_k)
+                if b < 48 || b > 55 { break }
+                v = v * 8 + (b - 48).to_i64()
+                cnt += 1
+                mut_k += 1
             }
-            if c == 92 && i + 1 < s.len() {
-                buf.push_byte(c)
-                buf.push_byte(s.byte(i + 1))
-                i += 2
-                continue
-            }
-            buf.push_byte(c)
-            i += 1
+            out.push_byte((v & 255).to_u8())
+            i = mut_k
+            continue
         }
-        out.push(bytes_to_str(buf))
+        out.push_byte(e)
+        i += 2
     }
-    out
+    expand_raw_bytes_to_internal(out.into_vec())
 }
 
-fn capitalize_one(s: str) -> str {
-    if s.len() == 0 { return s.clone() }
-    let low = ascii_lower_str(s)
-    let out = std.bytes.Bytes.with_capacity(low.len())
-    let first = true
-    let i: u64 = 0
-    while i < low.len() {
-        let c = low.byte(i)
-        if first && c >= 97 && c <= 122 {
-            out.push_byte(c - 32)
-            first = false
-        } else {
-            out.push_byte(c)
+fn apply_expand_flags(mut env: core.Env, flags: str, res_in: ParamResult, body: str) -> ParamResult {
+    if flags.len() == 0 { return res_in.clone() }
+    let fp = fl_parse_flags(flags.clone())
+    if fp.t_flag {
+        return one_param(var_type_name(env, body), res_in.quoted)
+    }
+    let vals = Vec.new<str>()
+    if fp.has_sep {
+        for v in res_in.values.clone() {
+            let parts = fl_split_by(v.clone(), fp.sep.clone())
+            for p in parts { vals.push(p.clone()) }
         }
-        i += 1
+    } else {
+        for v in res_in.values { vals.push(v.clone()) }
     }
-    bytes_to_str(out)
-}
-
-fn parse_numeric_prefix(s: str) -> Option<i64> {
-    let i: u64 = 0
-    while i < s.len() && (s.byte(i) == 32 || s.byte(i) == 9) { i += 1 }
-    if i >= s.len() { return .None }
-    let neg = false
-    if s.byte(i) == 45 { neg = true; i += 1 }
-    else if s.byte(i) == 43 { i += 1 }
-    let start = i
-    let v: i64 = 0
-    while i < s.len() {
-        let c = s.byte(i)
-        if c < 48 || c > 57 { break }
-        if v > 922337203685477580 { return .Some(if neg { -9223372036854775807 } else { 9223372036854775807 }) }
-        v = v * 10 + (c - 48).to_i64()
-        i += 1
-    }
-    if i == start { return .None }
-    .Some(if neg { 0 - v } else { v })
-}
-
-fn sort_byte_cmp(a: str, b: str) -> i64 {
-    let n = if a.len() < b.len() { a.len() } else { b.len() }
-    let i: u64 = 0
-    while i < n {
-        let ca = a.byte(i)
-        let cb = b.byte(i)
-        if ca < cb { return -1 }
-        if ca > cb { return 1 }
-        i += 1
-    }
-    if a.len() < b.len() { return -1 }
-    if a.len() > b.len() { return 1 }
-    0
-}
-
-fn sort_cmp(a: str, b: str, numeric: bool) -> i64 {
-    if numeric {
-        match parse_numeric_prefix(a.clone()) {
-            .Some(av) => match parse_numeric_prefix(b.clone()) {
-                .Some(bv) => {
-                    if av < bv { return -1 }
-                    if av > bv { return 1 }
-                    return 0
-                }
-                .None => return -1,
-            },
-            .None => match parse_numeric_prefix(b.clone()) {
-                .Some(_) => return 1,
-                .None => {}
-            },
-        }
-    }
-    sort_byte_cmp(a, b)
-}
-
-fn sort_values(vals: Vec<str>, reverse: bool, numeric: bool) -> Vec<str> {
-    let out: Vec<str> = Vec.new<str>()
+    let out = Vec.new<str>()
     for v in vals {
-        let placed: Vec<str> = Vec.new<str>()
-        let done = false
-        for e in out {
-            if !done {
-                let c = sort_cmp(v.clone(), e.clone(), numeric)
-                let before = if reverse { c > 0 } else { c < 0 }
-                if before {
-                    placed.push(v.clone())
-                    done = true
-                }
-            }
-            placed.push(e.clone())
+        let mut_v = v.clone()
+        if fp.g_escapes {
+            mut_v = fl_process_escapes(mut_v.clone())
         }
-        if !done { placed.push(v.clone()) }
-        out = placed
-    }
-    out
-}
-
-fn apply_param_flags(mut env: core.Env, pr: ParamResult, flags: str, quoted: bool) -> ParamResult fails { core.ParseError } {
-    let vals: Vec<str> = pr.values.clone()
-    let mut_vals: Vec<str> = Vec.new<str>()
-    for v in vals { mut_vals.push(v.clone()) }
-    let separate = pr.separate
-    let force_sep = false
-    if flags.contains("@") {
-        force_sep = true
-    }
-    if flags.contains("f") {
-        let split: Vec<str> = Vec.new<str>()
-        for v in mut_vals {
-            for line in v.split("\n") { split.push(line.clone()) }
+        if fp.case_mode == 0 { mut_v = ascii_lower_str(mut_v.clone()) }
+        else if fp.case_mode == 1 { mut_v = ascii_upper_str(mut_v.clone()) }
+        else if fp.case_mode == 2 { mut_v = title_case_str(mut_v.clone()) }
+        if fp.char_num {
+            let cp = std.num.parse_i64(mut_v.clone()) catch { _ => 0 }
+            mut_v = fl_encode_cp(cp)
         }
-        mut_vals = split
-        force_sep = true
-    }
-    if flags.contains("z") {
-        let split: Vec<str> = Vec.new<str>()
-        for v in mut_vals {
-            for w in split_z_words(v.clone()) { split.push(w.clone()) }
+        if fp.pad_l.active || fp.pad_r.active {
+            mut_v = fl_pad_apply(env, mut_v.clone(), fp.pad_l, fp.pad_r)
         }
-        mut_vals = split
-        force_sep = true
+        if fp.quote_plus {
+            mut_v = quote_q_plus(mut_v.clone())
+        } else if fp.quote_q {
+            mut_v = quote_zsh_element(mut_v.clone())
+        }
+        out.push(mut_v.clone())
     }
-    if flags.contains("Q") {
-        let out: Vec<str> = Vec.new<str>()
-        for v in mut_vals { out.push(unquote_one(v.clone())) }
-        mut_vals = out
-        force_sep = true
-    }
-    if flags.contains("U") {
-        let out: Vec<str> = Vec.new<str>()
-        for v in mut_vals { out.push(ascii_upper_str(v.clone())) }
-        mut_vals = out
-    }
-    if flags.contains("L") {
-        let out: Vec<str> = Vec.new<str>()
-        for v in mut_vals { out.push(ascii_lower_str(v.clone())) }
-        mut_vals = out
-    }
-    if flags.contains("C") {
-        let out: Vec<str> = Vec.new<str>()
-        for v in mut_vals { out.push(capitalize_one(v.clone())) }
-        mut_vals = out
-    }
-    if flags.contains("qq") {
-        let out: Vec<str> = Vec.new<str>()
-        for v in mut_vals { out.push(quote_single_always(v.clone())) }
-        mut_vals = out
-        force_sep = true
-    } else if flags.contains("q") {
-        let out: Vec<str> = Vec.new<str>()
-        for v in mut_vals { out.push(quote_minimal(v.clone())) }
-        mut_vals = out
-        force_sep = true
-    }
-    if flags.contains("O") || flags.contains("o") {
-        let reverse = flags.contains("O")
-        let numeric = flags.contains("n")
-        mut_vals = sort_values(mut_vals, reverse, numeric)
-        force_sep = true
-    }
-    let sep = separate || force_sep
-    ParamResult { values: mut_vals, separate: sep, quoted: quoted }
+    let sep_out = res_in.separate || fp.has_sep || fp.word_mode
+    let q_out = res_in.quoted || fp.quote_plus
+    ParamResult { values: out, separate: sep_out, quoted: q_out }
 }
 
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
     pe_expand_param(mut env, body, quote)?
 }
 
-fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
+fn find_matching_rb(s: str, start: u64) -> Option<u64> {
+    let depth: i64 = 0
+    let i = start
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 91 { depth += 1 }
+        else if c == 93 {
+            depth -= 1
+            if depth <= 0 { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags: str) -> ParamResult fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     if body.len() == 0 { return one_param("", quoted) }
     if body.byte(0) == 42 && body.len() > 1 {
         fail core.ParseError { message: "bad substitution", line: 1 }
-    }
-    if body.len() > 1 && body.byte(0) == 43 {
-        let nm = slice_str(body, 1, body.len())
-        let isset = env.vars.lookup(nm.clone()).is_some()
-        if isset { return one_param("1", quoted) }
-        return one_param("0", quoted)
-    }
-    if body.len() > 1 && body.byte(0) == 61 {
-        let inner = slice_str(body, 1, body.len())
-        let pr = expand_param(mut env, inner, quote)?
-        let out: Vec<str> = Vec.new<str>()
-        for v in pr.values {
-            for f in split_ifs_basic(env, v.clone()) { out.push(f.clone()) }
-        }
-        return ParamResult { values: out, separate: true, quoted: quoted }
-    }
-    if body.len() >= 3 && body.byte(0) == 36 && body.byte(1) == 123 && body.byte(body.len() - 1) == 125 {
-        let inner = slice_str(body, 2, body.len() - 1)
-        return expand_param(mut env, inner, quote)?
     }
     if body.byte(0) == 40 {
         match find_char(body, 41, 1) {
@@ -1474,14 +2214,6 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                 let target = slice_str(body, rp + 1, body.len())
                 if str_eq(flags, "t") || (flags.len() > 1 && flags.ends_with("t")) {
                     return one_param(var_type_name(env, target), quoted)
-                }
-                if flags.len() >= 3 && flags.byte(0) == 106 {
-                    let delim = flags.byte(1)
-                    let last = flags.len() - 1
-                    let sep = slice_str(flags, 2, last)
-                    let vals = named_flag_values(env, target.clone())
-                    let joined = join_words(vals, sep)
-                    return one_param(joined, quoted)
                 }
                 if str_eq(flags, "q+") {
                     let qv = get_scalar(env, target)
@@ -1514,23 +2246,11 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                     }
                     return ParamResult { values: out, separate: true, quoted: quoted }
                 }
-                let supported = true
-                let fi: u64 = 0
-                while fi < flags.len() {
-                    let fc = flags.byte(fi)
-                    let ok = fc == 64 || fc == 102 || fc == 122 || fc == 81 || fc == 85
-                        || fc == 76 || fc == 67 || fc == 113 || fc == 79 || fc == 111
-                        || fc == 110
-                    if !ok { supported = false; break }
-                    fi += 1
-                }
-                if supported {
-                    let pr = if target.len() == 0 {
-                        one_param("", quoted)
-                    } else {
-                        expand_param(mut env, target, .Unquoted)?
-                    }
-                    return apply_param_flags(mut env, pr, flags, quoted)?
+                if flags.contains("q") && flags.contains("@") {
+                    let vals = named_flag_values(env, target.clone())
+                    let out: Vec<str> = Vec.new<str>()
+                    for v in vals { out.push(quote_zsh_element(v)) }
+                    return ParamResult { values: out, separate: true, quoted: true }
                 }
             }
             .None => {}
@@ -1555,7 +2275,7 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             let inner = slice_str(body, 3, j - 2)
             let rest = slice_str(body, j, body.len())
             let val = eval_arith_text(mut env, inner)?
-            let applied = apply_param_op(mut env, val, "", rest)?
+            let applied = apply_param_op(mut env, val, "", rest, flags.clone())?
             return one_param(applied, quoted)
         }
     }
@@ -1564,11 +2284,73 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         if target.len() == 0 {
             return one_param("${env.positional.len()}", quoted)
         }
+        if target.contains("$") {
+            let expanded = expand_sub_text(mut env, target.clone())?
+            if flags.contains("w") {
+                let mut_cnt: u64 = 0
+                let mut_in = false
+                let k: u64 = 0
+                while k < expanded.len() {
+                    let b = expanded.byte(k)
+                    if b == 32 || b == 9 || b == 10 || b == 13 { mut_in = false }
+                    else if !mut_in { mut_in = true; mut_cnt += 1 }
+                    k += 1
+                }
+                return one_param(std.text.show(mut_cnt), quoted)
+            }
+            return one_param(std.text.show(logical_len(expanded)), quoted)
+        }
+        if flags.contains("w") {
+            let raw = get_scalar(env, target.clone())
+            let mut_cnt: u64 = 0
+            let mut_in = false
+            let k: u64 = 0
+            while k < raw.len() {
+                let b = raw.byte(k)
+                if b == 32 || b == 9 || b == 10 || b == 13 {
+                    mut_in = false
+                } else if !mut_in {
+                    mut_in = true
+                    mut_cnt += 1
+                }
+                k += 1
+            }
+            return one_param(std.text.show(mut_cnt), quoted)
+        }
         let .Some(br) = find_char(target, 91, 0) else {
             return one_param("${get_value_len(env, target)}", quoted)
         }
         let base = slice_str(target, 0, br)
-        return one_param("${get_value_len(env, base)}", quoted)
+        let .Some(rb) = find_matching_rb(target.clone(), br) else {
+            return one_param("${get_value_len(env, base)}", quoted)
+        }
+        let sub = slice_str(target, br + 1, rb)
+        match subj_data(env, base.clone()) {
+            SubjData.Scalar(sval) => {
+                let range = split_comma_range(sub.clone())
+                let picked = match range {
+                    .Some(pair) => scalar_range(mut env, sval, pair.0, pair.1)?,
+                    .None => scalar_subscript(mut env, sval, sub.clone())?,
+                }
+                return one_param("${logical_len(picked)}", quoted)
+            },
+            SubjData.Arr(avals) => {
+                if str_eq(sub, "@") || str_eq(sub, "*") {
+                    return one_param("${avals.len()}", quoted)
+                }
+                let range = split_comma_range(sub.clone())
+                if range is .Some(pr) {
+                    let picked = array_range_values(mut env, avals, pr.0, pr.1)?
+                    let joined = join_with_ifs(env, picked)
+                    return one_param("${logical_len(joined)}", quoted)
+                }
+                let sel = select_subscript(env, avals, sub.clone())
+                return one_param("${logical_len(sel)}", quoted)
+            },
+            SubjData.Other => {
+                return one_param("0".clone(), quoted)
+            },
+        }
     }
     let i: u64 = 0
     if i < body.len() {
@@ -1597,61 +2379,17 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         return named_expansion(env, name, quoted)?
     }
     if body.byte(i) == 91 {
-        let .Some(rb) = find_char(body, 93, i + 1) else {
+        let .Some(rb) = find_matching_rb(body.clone(), i) else {
             fail arith_err("unterminated subscript in parameter expansion")
         }
         let sub = slice_str(body, i + 1, rb)
         let rest = slice_str(body, rb + 1, body.len())
-        if name == "options" {
-            if rest.len() > 0 {
-                return one_param("", quoted)
-            }
-            if env.option_enabled(sub.clone()) {
-                return one_param("on", quoted)
-            }
-            return one_param("off", quoted)
-        }
-        if has_prefix(rest, ":#") {
-            let pat = slice_str(rest, 2, rest.len())
-            let source = get_array_values(env, name)
-            let kept: Vec<str> = Vec.new<str>()
-            for v in source {
-                if !glob_match(pat.clone(), v.clone()) { kept.push(v.clone()) }
-            }
-            return ParamResult { values: kept, separate: true, quoted: quoted }
-        }
         // Associative array: the subscript is a literal map key (P1-9).
         match env.vars.lookup(name.clone()) {
             .Some(core.Variable.Assoc { entries, .. }) => {
-                let mut_key = sub.clone()
-                if sub.starts_with("$") && sub.len() > 1 {
-                    let vn = sub[1..sub.len()].clone()
-                    if vn.len() > 0 && is_alpha(vn.byte(0)) {
-                        mut_key = get_scalar(env, vn)
-                    }
-                }
                 if rest.len() == 0 {
-                    let av = entries.lookup(mut_key.clone()) ?? ""
+                    let av = entries.lookup(sub.clone()) ?? ""
                     return one_param(av, quoted)
-                }
-                if rest.starts_with("::=") || rest.starts_with(":=") {
-                    let def = if rest.starts_with("::=") {
-                        slice_str(rest.clone(), 3, rest.len())
-                    } else {
-                        slice_str(rest.clone(), 2, rest.len())
-                    }
-                    let cur = entries.lookup(mut_key.clone()) ?? ""
-                    if cur.len() == 0 {
-                        let ne = entries.clone()
-                        ne.insert(mut_key.clone(), def.clone())
-                        env.vars.insert(name.clone(), core.Variable.Assoc {
-                            entries: ne,
-                            exported: env.is_exported(name.clone()),
-                            readonly: env.is_readonly(name.clone()),
-                        })
-                        return one_param(def, quoted)
-                    }
-                    return one_param(cur, quoted)
                 }
             }
             _ => {}
@@ -1664,12 +2402,6 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             if quoted { return one_param(join_with_ifs(env, vals), quoted) }
             return ParamResult { values: vals, separate: true, quoted: quoted }
         }
-        let sub_use = if has_prefix(sub, "(i)") || has_prefix(sub, "(I)") {
-            let pre = if has_prefix(sub, "(i)") { "(i)" } else { "(I)" }
-            let pat = slice_str(sub, 3, sub.len())
-            let ep = expand_text_one(mut env, pat, .Unquoted)?
-            "${pre}${ep}"
-        } else { sub.clone() }
         // Comma range or scalar character indexing needs the real container
         // kind (a scalar subscript addresses characters, not a 1-elem array).
         let subj = subj_data(env, name.clone())
@@ -1677,17 +2409,17 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         match subj {
             SubjData.Scalar(svalue) => {
                 let indexed = match range {
-                    .Some(pair) => scalar_range(env, svalue, pair.0, pair.1)?,
-                    .None => scalar_subscript(env, svalue, sub_use.clone())?,
+                    .Some(pair) => scalar_range(mut env, svalue, pair.0, pair.1)?,
+                    .None => scalar_subscript(mut env, svalue, sub)?,
                 }
                 if rest.len() == 0 { return one_param(indexed, quoted) }
-                let applied = apply_param_op(mut env, indexed, name, rest)?
+                let applied = apply_param_op(mut env, indexed, name, rest, flags.clone())?
                 return one_param(applied, quoted)
             }
             SubjData.Arr(avalues) => {
                 match range {
                     .Some(pair) => {
-                        let picked = array_range_values(env, avalues, pair.0, pair.1)?
+                        let picked = array_range_values(mut env, avalues, pair.0, pair.1)?
                         if rest.len() == 0 {
                             if quoted {
                                 return one_param(join_with_ifs(env, picked), true)
@@ -1695,33 +2427,27 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                             return ParamResult { values: picked, separate: true, quoted: false }
                         }
                         let joined = join_with_ifs(env, picked)
-                        let applied = apply_param_op(mut env, joined, name, rest)?
+                        let applied = apply_param_op(mut env, joined, name, rest, flags.clone())?
                         return one_param(applied, quoted)
                     }
                     .None => {
-                        let selected = select_subscript(env, avalues, sub_use.clone())
+                        let selected = select_subscript(env, avalues, sub)
                         if rest.len() == 0 { return one_param(selected, quoted) }
-                        let applied = apply_param_op(mut env, selected, name, rest)?
+                        let applied = apply_param_op(mut env, selected, name, rest, flags.clone())?
                         return one_param(applied, quoted)
                     }
                 }
             }
             SubjData.Other => {}
         }
-        let selected = select_subscript(env, vals, sub_use.clone())
+        let selected = select_subscript(env, vals, sub)
         if rest.len() == 0 { return one_param(selected, quoted) }
-        let applied = apply_param_op(mut env, selected, name, rest)?
+        let applied = apply_param_op(mut env, selected, name, rest, flags.clone())?
         return one_param(applied, quoted)
     }
     let rest = slice_str(body, i, body.len())
-    if !env.option_enabled("UNSET") && name.len() > 0 && is_alpha(name.byte(0)) {
-        match env.vars.lookup(name.clone()) {
-            .None => { fail arith_err("${name}: parameter not set") }
-            _ => {}
-        }
-    }
     let val = get_scalar(env, name)
-    let applied = apply_param_op(mut env, val, name, rest)?
+    let applied = apply_param_op(mut env, val, name, rest, flags.clone())?
     one_param(applied, quoted)
 }
 
@@ -1913,7 +2639,11 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                     },
                     .AnsiC => {
                         let posix_strings = option_is_true(env, "POSIX_STRINGS") || option_is_true(env, "posixstrings")
-                        let decoded = decode_ansi_c(text, posix_strings)
+                        let mut_loc = env.get_scalar("LC_ALL") ?? ""
+                        if mut_loc.len() == 0 { mut_loc = env.get_scalar("LC_CTYPE") ?? "" }
+                        if mut_loc.len() == 0 { mut_loc = env.get_scalar("LANG") ?? "" }
+                        let c_locale = mut_loc == "C" || mut_loc == "POSIX"
+                        let decoded = decode_ansi_c_locale(text, posix_strings, c_locale, env.option_enabled("MULTIBYTE"))
                         let r = append_all(open, oact, decoded, true)
                         open = r.0
                         oact = r.1

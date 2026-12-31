@@ -280,7 +280,7 @@ pub struct ReadResult {
 struct BmReadArgs {
     names: Vec<str>
     raw: bool
-    delim: u8
+    delim: str
     has_delim: bool
     coprocess: bool
     prompt: str
@@ -295,6 +295,8 @@ struct BmReadArgs {
     echo_assign: bool
     zle: bool
     test_first: bool
+    k_chars: i64
+    q_mode: bool
 }
 
 struct BmRec {
@@ -307,13 +309,15 @@ struct BmRec {
 fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
     let raw = false
     let has_delim = false
-    let delim: u8 = 10
+    let delim: str = "\n".clone()
+    let array_mode = false
+    let k_chars: i64 = 0
+    let q_mode = false
     let coprocess = false
     let prompt = ""
     let prompt_from_flag = false
     let status = 0
     let err = ""
-    let array_mode = false
     let nchars: i64 = 1
     let keys_mode = false
     let yesno = false
@@ -354,13 +358,13 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
                     }
                     j += 1
                 } else if c == 100 {
+                    // -d delimiter (may be multibyte)
                     has_delim = true
                     if j + 1 < a.len() {
-                        delim = a.byte(j + 1)
+                        delim = bm_slice(a, j + 1, a.len())
                         j = a.len()
                     } else if i + 1 < args.len() {
-                        let dv = args[i + 1].clone()
-                        delim = if dv.len() > 0 { dv.byte(0) } else { 0 }
+                        delim = args[i + 1].clone()
                         consume_next = true
                         j += 1
                     } else {
@@ -368,16 +372,20 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
                     }
                 } else if c == 107 {
                     keys_mode = true
+                    let kval = ""
                     if j + 1 < a.len() {
                         let rest = bm_slice(a, j + 1, a.len())
-                        nchars = bm_int_or(rest, 1)
+                        k_chars = bm_int_or(rest, 1)
+                        nchars = k_chars
                         j = a.len()
                     } else if i + 1 < args.len() && bm_all_decimal_pub(args[i + 1].clone()) {
-                        nchars = bm_int_or(args[i + 1].clone(), 1)
+                        k_chars = bm_int_or(args[i + 1].clone(), 1)
+                        nchars = k_chars
                         consume_next = true
                         j += 1
                     } else {
                         nchars = 1
+                        k_chars = 1
                         j += 1
                     }
                 } else if c == 117 {
@@ -416,11 +424,12 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
                     mb.push_str("bad option: -")
                     mb.push_byte(c)
                     return BmReadArgs {
-                        names: Vec.new<str>(), raw: false, delim: 10, has_delim: false,
+                        names: Vec.new<str>(), raw: false, delim: "\n".clone(), has_delim: false,
                         coprocess: false, prompt: "", prompt_from_flag: false,
                         status: 1, err: mb.into_str_lossy(),
                         array_mode: false, nchars: 1, keys_mode: false, yesno: false,
                         echo_mode: false, echo_assign: false, zle: false, test_first: false,
+                        k_chars: 0, q_mode: false,
                     }
                 }
             }
@@ -477,6 +486,7 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
         status: status, err: err,
         array_mode: array_mode, nchars: nchars, keys_mode: keys_mode, yesno: yesno,
         echo_mode: echo_mode, echo_assign: echo_assign, zle: zle, test_first: test_first,
+        k_chars: k_chars, q_mode: q_mode,
     }
 }
 
@@ -507,7 +517,17 @@ fn bm_float_or_dec_pub(s: str) -> bool {
 /// Extract one logical record, applying backslash quoting / line continuation
 /// unless `raw`. The terminating delimiter (newline by default) is consumed
 /// but excluded from the record.
-fn bm_build_record(input: str, raw: bool, delim: u8) -> BmRec {
+fn bm_delim_at(input: str, pos: u64, delim: str) -> bool {
+    if delim.len() == 0 || pos + delim.len() > input.len() { return false }
+    let k: u64 = 0
+    while k < delim.len() {
+        if input.byte(pos + k) != delim.byte(k) { return false }
+        k += 1
+    }
+    true
+}
+
+fn bm_build_record(input: str, raw: bool, delim: str) -> BmRec {
     let data = Vec.new<u8>()
     let quoted = Vec.new<bool>()
     let n = input.len()
@@ -529,9 +549,9 @@ fn bm_build_record(input: str, raw: bool, delim: u8) -> BmRec {
             i += 2
             continue
         }
-        if c == delim {
+        if bm_delim_at(input.clone(), i, delim.clone()) {
             terminated = true
-            consumed = i + 1
+            consumed = i + delim.len()
             break
         }
         data.push(c)
@@ -683,6 +703,42 @@ fn bm_array_fields(data: [u8], cls: [u8]) -> Vec<str> {
     out
 }
 
+fn bm_split_ifs(ifs: str, text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    if ifs.len() == 0 { out.push(text.clone()); return out }
+    let delims: Vec<str> = Vec.new<str>()
+    let di: u64 = 0
+    while di < ifs.len() {
+        let dl = p_char_len(ifs.clone(), di)
+        if dl == 0 { break }
+        delims.push(ifs[di..di + dl].clone())
+        di += dl
+    }
+    let cur = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let cl = p_char_len(text.clone(), i)
+        if cl == 0 { break }
+        let ch = text[i..i + cl].clone()
+        let is_delim = false
+        for d in delims.clone() {
+            if d == ch { is_delim = true; break }
+        }
+        if is_delim {
+            if cur.len() > 0 {
+                out.push(cur.clone())
+                cur = ""
+            }
+            i += cl
+            continue
+        }
+        cur.push(ch.clone())
+        i += cl
+    }
+    if cur.len() > 0 { out.push(cur.clone()) }
+    out
+}
+
 pub fn builtin_read_cfg(
     mut env: core.Env,
     args: Vec<str>,
@@ -706,6 +762,9 @@ pub fn builtin_read_cfg(
             output: "",
         }
     }
+    let ifs = env.ifs_value()
+    let rec = bm_build_record(input, plan.raw, plan.delim)
+    let cls = bm_classify(rec.data.view_of(), rec.quoted.view_of(), ifs)
 
     // Readonly targets are rejected before any mutation (zsh aborts the
     // non-interactive script with a shell-level read-only error).
@@ -795,9 +854,18 @@ pub fn builtin_read_cfg(
     // -k: read a fixed number of characters with no word splitting.
     if plan.keys_mode {
         let want = if plan.nchars < 0 { 0 } else { plan.nchars.to_u64() }
-        let n = input.len()
-        let take = if want < n { want } else { n }
-        let val = bm_slice(input, 0, take)
+        let b = std.bytes.of_str(input.clone())
+        let consumed: u64 = 0
+        let got: u64 = 0
+        while consumed < b.len() && got < want {
+            let cb = b[consumed]
+            let cl: u64 = if cb < 128 { 1 } else if cb < 224 { 2 } else if cb < 240 { 3 } else { 4 }
+            let nxt = if consumed + cl > b.len() { b.len() } else { consumed + cl }
+            consumed = nxt
+            got += 1
+        }
+        let take = consumed
+        let val = bm_slice(input.clone(), 0, take)
         if plan.echo_mode || plan.echo_assign {
             output.push(val.clone())
             output.push("\n")
@@ -826,12 +894,9 @@ pub fn builtin_read_cfg(
         }
     }
 
-    let ifs = env.ifs_value()
-    let rec = bm_build_record(input, plan.raw, plan.delim)
-    let cls = bm_classify(rec.data.view_of(), rec.quoted.view_of(), ifs)
-
     if plan.array_mode {
-        let fields = bm_array_fields(rec.data.view_of(), cls.view_of())
+        let rawtxt = std.text.from_utf8_lossy(rec.data.view_of())
+        let fields = bm_split_ifs(ifs.clone(), rawtxt.clone())
         if plan.echo_mode || plan.echo_assign {
             for f in fields {
                 output.push(f.clone())
@@ -924,7 +989,7 @@ pub fn builtin_read_bash(mut env: core.Env, args: Vec<str>, input: str) -> ReadR
 
 /// Byte-input variant for pipeline stages that carry `Vec<u8>`.
 pub fn builtin_read_bytes(mut env: core.Env, args: Vec<str>, input: Vec<u8>) -> ReadResult {
-    let text = std.text.from_utf8_lossy(input.view_of())
+    let text = zshb_bytes_to_internal(input.view_of())
     builtin_read_cfg(mut env, args, text, false, false)
 }
 

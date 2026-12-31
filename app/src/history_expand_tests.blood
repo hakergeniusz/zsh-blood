@@ -1,0 +1,18 @@
+namespace app
+
+test "history expansion word designators and events" {
+    let st = HistState.new()
+    assert history_expand_line(mut st, "print one two three") == "print one two three"
+    assert history_expand_line(mut st, "print !:$ !:2 !:0") == "print three two print"
+    assert history_expand_line(mut st, "print !-2:1-2") == "print one two"
+    assert history_expand_line(mut st, "!!") == "print one two"
+}
+
+test "history expansion substitutions and modifiers" {
+    let st = HistState.new()
+    assert history_expand_line(mut st, "print All metaphor, Malachi,") == "print All metaphor, Malachi,"
+    assert history_expand_line(mut st, "print !1:2:s/o/O/") == "print metaphOr,"
+    assert history_expand_line(mut st, "print !1:2:&") == "print metaphOr,"
+    assert history_expand_line(mut st, "print !1:2-3:gs/a/A/") == "print metAphor, MAlAchi,"
+    assert history_expand_line(mut st, "echo !1:2:h") == "echo ."
+}

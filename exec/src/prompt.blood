@@ -1,0 +1,726 @@
+/// zsh prompt expansion (`print -P`, `PS4`, `${(%)...}`) and named
+/// directories (`hash -d`, `zsh_directory_name`).
+namespace exec
+
+fn pm_elem_byte(c: u8) -> bool {
+    c == 37 || c == 125
+}
+
+fn p_char_len(s: str, i: u64) -> u64 {
+    if i >= s.len() { return 0 }
+    let b = s.byte(i)
+    let n: u64 = if b < 128 { 1 }
+        else if b >= 192 && b <= 223 { 2 }
+        else if b >= 224 && b <= 239 { 3 }
+        else if b >= 240 && b <= 247 { 4 }
+        else { 1 }
+    if i + n > s.len() { 1 } else { n }
+}
+
+pub fn zshb_prompt_current_user(mut env: core.Env) -> str needs { std.sys.Env, std.sys.Process } {
+    let cached = env_get_scalar(env, "__zshb_prompt_user")
+    if cached.len() > 0 { return cached }
+    let u = env_get_scalar(env, "USER")
+    if u.len() == 0 {
+        let u2 = env_get_scalar(env, "USERNAME")
+        if u2.len() == 0 {
+            let cmd = std.sys.command("id".clone())
+            std.sys.arg(mut cmd, "-un".clone())
+            let out = std.sys.Process.run(cmd) catch { _ => return "".clone() }
+            let val = out.stdout.trim()
+            env_set_scalar(mut env, "__zshb_prompt_user".clone(), val.clone(), false)
+            return val
+        }
+        env_set_scalar(mut env, "__zshb_prompt_user".clone(), u2.clone(), false)
+        return u2
+    }
+    u
+}
+
+pub fn zshb_prompt_host(mut env: core.Env) -> str
+    needs { std.sys.Env, std.sys.Process }
+{
+    let cached = env_get_scalar(env, "__zshb_prompt_host")
+    if cached.len() > 0 { return cached }
+    let h = env_get_scalar(env, "HOST")
+    if h.len() > 0 {
+        env_set_scalar(mut env, "__zshb_prompt_host".clone(), h.clone(), false)
+        return h
+    }
+    let hh = std.sys.Env.hostname() catch { _ => "".clone() }
+    env_set_scalar(mut env, "__zshb_prompt_host".clone(), hh.clone(), false)
+    hh
+}
+
+fn zshb_is_root(env: core.Env) -> bool
+    needs { std.sys.Env, std.sys.Process }
+{
+    let u = env_get_scalar(env, "USER")
+    if u.len() > 0 { return u == "root" }
+    let n = env_get_scalar(env, "USERNAME")
+    if n.len() > 0 { return n == "root" }
+    let e = env_get_scalar(env, "EUID")
+    e == "0"
+}
+
+pub fn zshb_cmdstack_push(mut env: core.Env, name: str)
+    needs { std.sys.Env, std.sys.Process }
+{
+    let cur = env_get_scalar(env, "__zshb_cmdstack")
+    let next = if cur.len() > 0 { "${cur} ${name}" } else { name.clone() }
+    env_set_scalar(mut env, "__zshb_cmdstack".clone(), next, false)
+}
+
+pub fn zshb_cmdstack_pop(mut env: core.Env)
+    needs { std.sys.Env, std.sys.Process }
+{
+    let cur = env_get_scalar(env, "__zshb_cmdstack")
+    if cur.len() == 0 { return }
+    let mut_cut: u64 = 0
+    let mut_i: u64 = 0
+    while mut_i < cur.len() {
+        if cur.byte(mut_i) == 32 { mut_cut = mut_i }
+        mut_i += 1
+    }
+    let next = if mut_cut > 0 { cur[0..mut_cut].clone() } else { "".clone() }
+    env_set_scalar(mut env, "__zshb_cmdstack".clone(), next, false)
+}
+
+fn zshb_cmdstack_top(env: core.Env) -> str
+    needs { std.sys.Env, std.sys.Process }
+{
+    let cur = env_get_scalar(env, "__zshb_cmdstack")
+    if cur.len() == 0 { return "".clone() }
+    let mut_cut: i64 = -1
+    let mut_i: u64 = 0
+    while mut_i < cur.len() {
+        if cur.byte(mut_i) == 32 { mut_cut = mut_i.to_i64() }
+        mut_i += 1
+    }
+    if mut_cut < 0 { return cur }
+    cur[mut_cut.to_u64() + 1..cur.len()].clone()
+}
+
+fn zshb_prompt_line(env: core.Env) -> str
+    needs { std.sys.Env, std.sys.Process }
+{
+    if !env.vars.contains("__zshb_cur_line".clone()) { return "0".clone() }
+    let cur = env_get_scalar(env, "__zshb_cur_line")
+    let n = std.num.parse_i64(cur) catch { _ => 0 }
+    let in_eval = env_get_scalar(env, "__zshb_eval_src").len() > 0
+    if in_eval && env.vars.contains("__zshb_eval_depth".clone()) {
+        let ed = std.num.parse_i64(env_get_scalar(env, "__zshb_eval_depth")) catch { _ => -1 }
+        let cd = std.num.parse_i64(env_get_scalar(env, "__zshb_call_depth")) catch { _ => 0 }
+        if cd <= ed { return std.text.show(n) }
+    }
+    let fnname = env_get_scalar(env, "__zshb_fnname")
+    if fnname.len() > 0 {
+        let def = std.num.parse_i64(env_get_scalar(env, "__zshb_fn_def_line")) catch { _ => 0 }
+        if def > 0 {
+            let rel = n - def
+            return std.text.show(rel)
+        }
+    }
+    std.text.show(n)
+}
+
+fn zshb_prompt_script_name(env: core.Env) -> str
+    needs { std.sys.Env, std.sys.Process }
+{
+    let fnname = env_get_scalar(env, "__zshb_fnname")
+    let in_eval = env_get_scalar(env, "__zshb_eval_src").len() > 0
+    if in_eval && env.vars.contains("__zshb_eval_depth".clone()) {
+        let ed = std.num.parse_i64(env_get_scalar(env, "__zshb_eval_depth")) catch { _ => -1 }
+        let cd = std.num.parse_i64(env_get_scalar(env, "__zshb_call_depth")) catch { _ => 0 }
+        if cd <= ed { return "(eval)".clone() }
+    }
+    if fnname.len() > 0 { return fnname }
+    if in_eval { return "(eval)".clone() }
+    env.argv0.clone()
+}
+
+// ---- named directories ----------------------------------------------------
+
+fn zshb_named_dirs(env: core.Env) -> Vec<(str, str)> {
+    match env.vars.lookup("__zshb_nameddirs".clone()) {
+        .Some(core.Variable.Assoc { entries, .. }) => entries.entries(),
+        _ => Vec.new<(str, str)>(),
+    }
+}
+
+/// Call the shell's `zsh_directory_name` function (if defined) and return the
+/// `reply` array on success. `mode` is `"n"` (name to path) or `"d"` (path
+/// shortening).
+pub fn zshb_dynamic_dir(mut env: core.Env, mode: str, arg: str) -> Option<Vec<str>>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let fname = "zsh_directory_name".clone()
+    if !env.functions.contains(fname.clone()) && !zshb_fn_pending(env, fname.clone()) {
+        return .None
+    }
+    let hargs: Vec<str> = [mode.clone(), arg.clone()]
+    let r = zshb_call_function(mut env, fname, hargs, Vec.new<core.Redirect>())
+    if r.status != 0 { return .None }
+    match env.vars.lookup("reply".clone()) {
+        .Some(core.Variable.Array { values, .. }) => .Some(values.clone()),
+        .Some(core.Variable.Scalar { value, .. }) => .Some([value.clone()]),
+        _ => .None,
+    }
+}
+
+/// Expand `~[name]` through `zsh_directory_name n name`.
+pub fn zshb_dynamic_named_path(mut env: core.Env, name: str) -> Option<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    match zshb_dynamic_dir(mut env, "n".clone(), name.clone()) {
+        .Some(vals) => {
+            if vals.len() == 0 { return .None }
+            .Some(vals.get_cloned(0) ?? "")
+        },
+        .None => .None,
+    }
+}
+
+fn pm_trailing_components(path: str, keep: u64) -> str {
+    let parts = Vec.new<str>()
+    let cur = ""
+    let i: u64 = 0
+    while i < path.len() {
+        if path.byte(i) == 47 {
+            if cur.len() > 0 {
+                parts.push(cur)
+                cur = ""
+            }
+        } else {
+            cur.push(path[i..i + 1].clone())
+        }
+        i += 1
+    }
+    if cur.len() > 0 { parts.push(cur) }
+    if parts.len() == 0 { return "/".clone() }
+    let start = if keep == 0 || keep >= parts.len() { 0 } else { parts.len() - keep }
+    let out = ""
+    let k = start
+    while k < parts.len() {
+        if k > start { out.push("/") }
+        out.push(parts.get_cloned(k) ?? "")
+        k += 1
+    }
+    out
+}
+
+fn pm_shorten_path(path: str, home: str, named: Vec<(str, str)>) -> str {
+    let mut_best = path.clone()
+    let mut_found = false
+    if home.len() > 0 && (path == home || (path.starts_with(home.clone()) && path.len() > home.len() && path.byte(home.len()) == 47)) {
+        let rest = if path.len() > home.len() { path[home.len()..path.len()].clone() } else { "".clone() }
+        mut_best = "~${rest}"
+        mut_found = true
+    }
+    for pair in named {
+        let name = pair.0.clone()
+        let dir = pair.1.clone()
+        if dir.len() == 0 { continue }
+        if path == dir || (path.starts_with(dir.clone()) && path.len() > dir.len() && path.byte(dir.len()) == 47) {
+            let rest = if path.len() > dir.len() { path[dir.len()..path.len()].clone() } else { "".clone() }
+            let cand = "~${name}${rest}"
+            if !mut_found || cand.len() < mut_best.len() {
+                mut_best = cand
+                mut_found = true
+            }
+        }
+    }
+    let _ = mut_found
+    mut_best
+}
+
+fn pm_prompt_path(mut env: core.Env, path: str, arg: i64, short: bool) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if arg > 0 {
+        return pm_trailing_components(path.clone(), arg.to_u64())
+    }
+    let home = env_get_scalar(env, "HOME")
+    let named = zshb_named_dirs(env)
+    let mut_best = if short { pm_shorten_path(path.clone(), home, named) } else { path.clone() }
+    if short {
+        match zshb_dynamic_dir(mut env, "d".clone(), path.clone()) {
+            .Some(vals) => {
+                if vals.len() >= 2 {
+                    let name = vals.get_cloned(0) ?? ""
+                    let plen = std.num.parse_i64(vals.get_cloned(1) ?? "") catch { _ => 0 }
+                    if plen > 0 && plen.to_u64() <= path.len() {
+                        let rest = if plen.to_u64() < path.len() { path[plen.to_u64()..path.len()].clone() } else { "".clone() }
+                        let cand = "~[${name}]${rest}"
+                        if cand.len() < mut_best.len() {
+                            mut_best = cand
+                        }
+                    }
+                }
+            },
+            .None => {}
+        }
+    }
+    mut_best
+}
+
+// ---- date formatting ------------------------------------------------------
+
+struct PromptNow {
+    year: i64
+    month: i64
+    day: i64
+    hour: i64
+    min: i64
+    sec: i64
+    nano: str
+    wday: str
+}
+
+fn pm_now() -> PromptNow needs { std.sys.Env, std.sys.Process } {
+    let cmd = std.sys.command("date".clone())
+    std.sys.arg(mut cmd, "+%Y %m %d %H %M %S %N %a".clone())
+    let out = std.sys.Process.run(cmd) catch { _ => return PromptNow {
+        year: 1970, month: 1, day: 1, hour: 0, min: 0, sec: 0,
+        nano: "000000000".clone(), wday: "Thu".clone(),
+    } }
+    let parts = out.stdout.trim().split(" ")
+    let year = std.num.parse_i64(parts.get_cloned(0) ?? "1970") catch { _ => 1970 }
+    let month = std.num.parse_i64(parts.get_cloned(1) ?? "1") catch { _ => 1 }
+    let day = std.num.parse_i64(parts.get_cloned(2) ?? "1") catch { _ => 1 }
+    let hour = std.num.parse_i64(parts.get_cloned(3) ?? "0") catch { _ => 0 }
+    let min = std.num.parse_i64(parts.get_cloned(4) ?? "0") catch { _ => 0 }
+    let sec = std.num.parse_i64(parts.get_cloned(5) ?? "0") catch { _ => 0 }
+    let nano = parts.get_cloned(6) ?? "000000000"
+    let wday = parts.get_cloned(7) ?? "Thu"
+    PromptNow { year: year, month: month, day: day, hour: hour, min: min, sec: sec, nano: nano, wday: wday }
+}
+
+fn pm_pad2(v: i64) -> str {
+    if v < 10 { "0${v}" } else { std.text.show(v) }
+}
+
+fn pm_day_space(now: PromptNow) -> str {
+    if now.day < 10 { " ${now.day}" } else { std.text.show(now.day) }
+}
+
+fn pm_date_fmt(now: PromptNow, fmt: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < fmt.len() {
+        let c = fmt.byte(i)
+        if c != 37 || i + 1 >= fmt.len() {
+            out.push(fmt[i..i + 1].clone())
+            i += 1
+            continue
+        }
+        let d = fmt.byte(i + 1)
+        if d == 57 && i + 2 < fmt.len() && fmt.byte(i + 2) == 46 {
+            // %9. fractional seconds
+            out.push(now.nano.clone())
+            i += 3
+            continue
+        }
+        if d == 78 {
+            out.push(now.nano.clone())
+            i += 2
+            continue
+        }
+        if d == 89 { out.push(std.text.show(now.year)); i += 2; continue }
+        if d == 121 { out.push(pm_pad2(now.year % 100)); i += 2; continue }
+        if d == 109 { out.push(pm_pad2(now.month)); i += 2; continue }
+        if d == 100 { out.push(pm_pad2(now.day)); i += 2; continue }
+        if d == 101 { out.push(pm_day_space(now)); i += 2; continue }
+        if d == 72 { out.push(pm_pad2(now.hour)); i += 2; continue }
+        if d == 77 { out.push(pm_pad2(now.min)); i += 2; continue }
+        if d == 83 { out.push(pm_pad2(now.sec)); i += 2; continue }
+        if d == 97 { out.push(now.wday.clone()); i += 2; continue }
+        if d == 37 { out.push("%"); i += 2; continue }
+        out.push("%")
+        out.push(fmt[i + 1..i + 2].clone())
+        i += 2
+    }
+    out
+}
+
+// ---- main prompt parser ---------------------------------------------------
+
+struct PState {
+    used_now: bool
+    now: PromptNow
+}
+
+
+fn pm_parse(mut env: core.Env, s: str, start: u64, end: u64, mut st: PState) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let out = ""
+    let i = start
+    while i < end {
+        let c = s.byte(i)
+        if c != 37 {
+            let len = p_char_len(s, i)
+            let stop = if i + len > end { end } else { i + len }
+            out.push(s[i..stop].clone())
+            i = stop
+            continue
+        }
+        if i + 1 >= end {
+            out.push("%")
+            i += 1
+            continue
+        }
+        let mut_j = i + 1
+        let minus = false
+        if mut_j < end && s.byte(mut_j) == 45 {
+            minus = true
+            mut_j += 1
+        }
+        let arg: i64 = 0
+        if mut_j < end && s.byte(mut_j) >= 48 && s.byte(mut_j) <= 57 {
+            let v: i64 = 0
+            while mut_j < end && s.byte(mut_j) >= 48 && s.byte(mut_j) <= 57 {
+                v = v * 10 + (s.byte(mut_j) - 48).to_i64()
+                mut_j += 1
+            }
+            arg = if minus { -v } else { v }
+        } else if minus {
+            arg = -1
+        }
+        if mut_j >= end {
+            out.push(s[i..end].clone())
+            break
+        }
+        let esc = s.byte(mut_j)
+        if esc == 40 {
+            // %(X.true.false)
+            mut_j += 1
+            let cond_arg: i64 = 0
+            if mut_j < end && s.byte(mut_j) >= 48 && s.byte(mut_j) <= 57 {
+                let v: i64 = 0
+                while mut_j < end && s.byte(mut_j) >= 48 && s.byte(mut_j) <= 57 {
+                    v = v * 10 + (s.byte(mut_j) - 48).to_i64()
+                    mut_j += 1
+                }
+                cond_arg = v
+            }
+            if mut_j >= end { break }
+            let tc = s.byte(mut_j)
+            mut_j += 1
+            if mut_j >= end { break }
+            let sep = s.byte(mut_j)
+            mut_j += 1
+            let true_start = mut_j
+            let mut_depth: u64 = 0
+            while mut_j < end {
+                let b = s.byte(mut_j)
+                if b == 92 && mut_j + 1 < end { mut_j += 2; continue }
+                if b == 40 { mut_depth += 1 }
+                if b == 41 && mut_depth > 0 { mut_depth -= 1 }
+                if b == sep && mut_depth == 0 { break }
+                mut_j += 1
+            }
+            let true_end = mut_j
+            if mut_j < end && s.byte(mut_j) == sep { mut_j += 1 }
+            let false_start = mut_j
+            mut_depth = 0
+            while mut_j < end {
+                let b = s.byte(mut_j)
+                if b == 92 && mut_j + 1 < end { mut_j += 2; continue }
+                if b == 40 { mut_depth += 1 }
+                if b == 41 {
+                    if mut_depth == 0 { break }
+                    mut_depth -= 1
+                }
+                mut_j += 1
+            }
+            let false_end = mut_j
+            if mut_j < end && s.byte(mut_j) == 41 { mut_j += 1 }
+            let cond_ok = if tc == 63 {
+                env.status.to_i64() == cond_arg
+            } else if tc == 33 {
+                zshb_is_root(env)
+            } else if tc == 35 {
+                zshb_is_root(env)
+            } else if tc == 76 {
+                let shlvl = std.num.parse_i64(env_get_scalar(env, "SHLVL")) catch { _ => 0 }
+                if cond_arg == 0 { shlvl >= 0 } else { shlvl >= cond_arg }
+            } else if tc == 118 {
+                let arr = match env.vars.lookup("psvar".clone()) {
+                    .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
+                    _ => 0,
+                }
+                arr >= cond_arg
+            } else if tc == 101 {
+                cond_arg == 0 || env_get_scalar(env, "__zshb_fnname").len() > 0
+            } else if tc == 95 {
+                env_get_scalar(env, "__zshb_cmdstack").len() > 0
+            } else { false }
+            if cond_ok {
+                out.push(pm_parse(mut env, s, true_start, true_end, mut st))
+            } else {
+                out.push(pm_parse(mut env, s, false_start, false_end, mut st))
+            }
+            i = mut_j
+            continue
+        }
+        let esc_at = mut_j
+        i = mut_j + 1
+        if esc == 37 { out.push("%"); continue }
+        if esc == 41 { out.push(")"); continue }
+        if esc == 123 {
+            // %{ ... %} invisible region: process content but drop markers
+            let mut_k = i
+            let mut_depth2: u64 = 0
+            while mut_k + 1 < end {
+                if s.byte(mut_k) == 37 && s.byte(mut_k + 1) == 123 { mut_depth2 += 1 }
+                if s.byte(mut_k) == 37 && s.byte(mut_k + 1) == 125 {
+                    if mut_depth2 == 0 {
+                        out.push(pm_parse(mut env, s, i, mut_k, mut st))
+                        i = mut_k + 2
+                        break
+                    }
+                    mut_depth2 -= 1
+                }
+                mut_k += 1
+            }
+            continue
+        }
+        if esc == 125 { continue }
+        if esc == 63 { out.push(std.text.show(env.status)); continue }
+        if esc == 35 {
+            if zshb_is_root(env) { out.push("#") } else { out.push("%") }
+            continue
+        }
+        if esc == 126 {
+            let cwd = env_get_scalar(env, "PWD")
+            let p = if cwd.len() > 0 { cwd } else { env.cwd.clone() }
+            out.push(pm_prompt_path(mut env, p, arg, true))
+            continue
+        }
+        if esc == 100 || esc == 47 {
+            let cwd = env_get_scalar(env, "PWD")
+            let p = if cwd.len() > 0 { cwd } else { env.cwd.clone() }
+            out.push(pm_prompt_path(mut env, p, arg, false))
+            continue
+        }
+        if esc == 99 || esc == 46 {
+            let cwd = env_get_scalar(env, "PWD")
+            let p = if cwd.len() > 0 { cwd } else { env.cwd.clone() }
+            let keep = if arg == 0 { 1 } else { arg }
+            out.push(pm_prompt_path(mut env, p, keep, true))
+            continue
+        }
+        if esc == 67 {
+            let cwd = env_get_scalar(env, "PWD")
+            let p = if cwd.len() > 0 { cwd } else { env.cwd.clone() }
+            let keep = if arg == 0 { 1 } else { arg }
+            out.push(pm_prompt_path(mut env, p, keep, false))
+            continue
+        }
+        if esc == 78 {
+            if arg > 0 {
+                let name = zshb_prompt_script_name(env)
+                out.push(pm_trailing_components(name, arg.to_u64()))
+            } else {
+                out.push(zshb_prompt_script_name(env))
+            }
+            continue
+        }
+        if esc == 120 {
+            let fname = env_get_scalar(env, "__zshb_fnfile")
+            if fname.len() > 0 {
+                out.push(pm_trailing_components(fname, if arg > 0 { arg.to_u64() } else { 1 }))
+            } else {
+                out.push(zshb_prompt_script_name(env))
+            }
+            continue
+        }
+        if esc == 104 || esc == 33 { out.push("0"); continue }
+        if esc == 77 { out.push(zshb_prompt_host(mut env)); continue }
+        if esc == 109 {
+            let h = zshb_prompt_host(mut env)
+            let dot = h.find(".") catch { _ => h.len() }
+            out.push(h[0..dot].clone())
+            continue
+        }
+        if esc == 110 { out.push(zshb_prompt_current_user(mut env)); continue }
+        if esc == 76 { out.push(env_get_scalar(env, "SHLVL")); continue }
+        if esc == 105 { out.push(zshb_prompt_line(env)); continue }
+        if esc == 73 {
+            let cur = zshb_prompt_line(env)
+            let n = std.num.parse_i64(cur) catch { _ => 0 }
+            out.push(std.text.show(n))
+            continue
+        }
+        if esc == 95 || esc == 94 {
+            let stack = env_get_scalar(env, "__zshb_cmdstack")
+            if stack.len() == 0 { continue }
+            if arg < 0 {
+                let parts = stack.split(" ")
+                let want = if (-arg).to_u64() > parts.len() { parts.len() } else { (-arg).to_u64() }
+                let mut_k: u64 = 0
+                while mut_k < want {
+                    if mut_k > 0 { out.push(" ") }
+                    out.push(parts.get_cloned(mut_k) ?? "")
+                    mut_k += 1
+                }
+            } else {
+                out.push(zshb_cmdstack_top(env))
+            }
+            continue
+        }
+        if esc == 118 {
+            let idx: i64 = if arg == 0 { 1 } else if arg < 0 { 0 } else { arg }
+            match env.vars.lookup("psvar".clone()) {
+                .Some(core.Variable.Array { values, .. }) => {
+                    if idx > 0 && idx.to_u64() <= values.len() {
+                        out.push(values.get_cloned(idx.to_u64() - 1) ?? "")
+                    }
+                },
+                .Some(core.Variable.Scalar { value, .. }) => {
+                    if idx == 1 { out.push(value.clone()) }
+                },
+                _ => {}
+            }
+            continue
+        }
+        if esc == 119 || esc == 87 || esc == 68 || esc == 84 || esc == 42 || esc == 116 || esc == 64 {
+            if !st.used_now {
+                st.now = pm_now()
+                st.used_now = true
+            }
+            let now = st.now
+            if esc == 119 {
+                out.push(now.wday.clone())
+                out.push(" ")
+                out.push(pm_day_space(now))
+                continue
+            }
+            if esc == 87 {
+                out.push(pm_pad2(now.month))
+                out.push("/")
+                out.push(pm_pad2(now.day))
+                out.push("/")
+                out.push(pm_pad2(now.year % 100))
+                continue
+            }
+            if esc == 68 {
+                if i < end && s.byte(i) == 123 {
+                    let fstart = i + 1
+                    let mut_k = fstart
+                    while mut_k < end && s.byte(mut_k) != 125 { mut_k += 1 }
+                    let fmt = s[fstart..mut_k].clone()
+                    out.push(pm_date_fmt(now, fmt))
+                    i = if mut_k < end { mut_k + 1 } else { mut_k }
+                } else {
+                    out.push(pm_date_fmt(now, "%y-%m-%d".clone()))
+                }
+                continue
+            }
+            if esc == 84 {
+                out.push("${pm_pad2(now.hour)}:${pm_pad2(now.min)}")
+                continue
+            }
+            if esc == 42 {
+                out.push("${pm_pad2(now.hour)}:${pm_pad2(now.min)}:${pm_pad2(now.sec)}")
+                continue
+            }
+            // %t / %@
+            let mut_h = now.hour % 12
+            if mut_h == 0 { mut_h = 12 }
+            let ampm = if now.hour < 12 { "AM".clone() } else { "PM".clone() }
+            out.push("${mut_h}:${pm_pad2(now.min)}${ampm}")
+            continue
+        }
+        if esc == 66 || esc == 98 || esc == 83 || esc == 115 || esc == 85 || esc == 117 {
+            // Attributes: terminfo highlights are empty under TERM=dumb.
+            continue
+        }
+        if esc == 70 || esc == 102 || esc == 75 || esc == 107 {
+            if esc == 70 || esc == 75 {
+                if i < end && s.byte(i) == 123 {
+                    let mut_k = i + 1
+                    while mut_k < end && s.byte(mut_k) != 125 { mut_k += 1 }
+                    i = if mut_k < end { mut_k + 1 } else { mut_k }
+                }
+            }
+            continue
+        }
+        if esc == 60 || esc == 62 {
+            // Truncation: %<n<prefix<content%<<suffix
+            let truncchar = esc
+            let trunc_start = i
+            let mut_k = trunc_start
+            while mut_k < end && s.byte(mut_k) != truncchar { mut_k += 1 }
+            let prefix = s[trunc_start..mut_k].clone()
+            if mut_k >= end { break }
+            mut_k += 1
+            let content_start = mut_k
+            let term = if truncchar == 60 { "%<<".clone() } else { "%>>".clone() }
+            let mut_cend = end
+            let mut_after = end
+            let mut_scan = content_start
+            while mut_scan + 2 < end {
+                if s.byte(mut_scan) == 37 && s.byte(mut_scan + 1) == truncchar && s.byte(mut_scan + 2) == truncchar {
+                    mut_cend = mut_scan
+                    mut_after = mut_scan + 3
+                    break
+                }
+                mut_scan += 1
+            }
+            let content = pm_parse(mut env, s, content_start, mut_cend, mut st)
+            let width = arg
+            let pref_chars = prefix.len()
+            let content_chars = content.len()
+            if width > 0 && content_chars > width.to_u64() {
+                let maxw: u64 = if pref_chars < width.to_u64() { width.to_u64() - pref_chars } else { 0 }
+                if pref_chars >= width.to_u64() {
+                    out.push(prefix)
+                } else if truncchar == 60 {
+                    out.push(prefix)
+                    let skip = content_chars - maxw
+                    out.push(content[skip..content.len()].clone())
+                } else {
+                    out.push(content[0..maxw].clone())
+                    out.push(prefix)
+                }
+            } else {
+                out.push(content)
+            }
+            let _ = term
+            i = mut_after
+            continue
+        }
+        // Unknown escape: preserve literally.
+        out.push("%")
+        let len = p_char_len(s, esc_at)
+        let stop = if esc_at + len > end { end } else { esc_at + len }
+        out.push(s[esc_at..stop].clone())
+    }
+    out
+}
+
+/// Expand one prompt template against `env`.
+pub fn prompt_expand_env(mut env: core.Env, s: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let mut_in = s.clone()
+    if env.option_enabled("PROMPT_BANG") && mut_in.contains("!") {
+        let bb = std.bytes.Bytes.new()
+        let ib: u64 = 0
+        while ib < mut_in.len() {
+            if mut_in.byte(ib) == 33 { bb.push_byte(48) } else { bb.push_byte(mut_in.byte(ib)) }
+            ib += 1
+        }
+        mut_in = bb.into_str_lossy()
+    }
+    if !env.option_enabled("PROMPT_PERCENT") {
+        return mut_in.clone()
+    }
+    let st = PState { used_now: false, now: PromptNow {
+        year: 1970, month: 1, day: 1, hour: 0, min: 0, sec: 0,
+        nano: "000000000".clone(), wday: "Thu".clone(),
+    } }
+    pm_parse(mut env, mut_in, 0, mut_in.len(), mut st)
+}

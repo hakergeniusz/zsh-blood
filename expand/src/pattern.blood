@@ -1,0 +1,581 @@
+/// Character-aware zsh pattern matching with POSIX/Unicode character
+/// classes, extendedglob repetition (`#`, `##`, `(#cN)`), alternation groups,
+/// and `(#b)` capture groups.
+namespace expand
+
+pub struct GlobGroup {
+    pub text: str
+    pub begin: u64
+    pub end: u64
+}
+
+pub struct GlobCapture {
+    pub matched: bool
+    pub groups: Vec<GlobGroup>
+}
+
+@derive(Copy)
+struct GlChar {
+    end: u64
+    cp: i64
+    sentinel: bool
+    raw: u8
+}
+
+fn pg_byte_len(b: u8) -> u64 {
+    if b < 128 { 1 }
+    else if b >= 192 && b <= 223 { 2 }
+    else if b >= 224 && b <= 239 { 3 }
+    else if b >= 240 && b <= 247 { 4 }
+    else { 1 }
+}
+
+fn pg_char_at(s: str, i: u64) -> GlChar {
+    let n = s.len()
+    if i >= n { return GlChar { end: i, cp: -1, sentinel: false, raw: 0 } }
+    let b = s.byte(i)
+    let len = pg_byte_len(b)
+    if len == 1 || i + len > n {
+        return GlChar { end: i + 1, cp: b.to_i64(), sentinel: false, raw: b }
+    }
+    let cp: i64 = if len == 2 {
+        ((b & 31).to_i64() << 6) | (s.byte(i + 1) & 63).to_i64()
+    } else if len == 3 {
+        ((b & 15).to_i64() << 12) | ((s.byte(i + 1) & 63).to_i64() << 6) | (s.byte(i + 2) & 63).to_i64()
+    } else {
+        ((b & 7).to_i64() << 18) | ((s.byte(i + 1) & 63).to_i64() << 12) |
+            ((s.byte(i + 2) & 63).to_i64() << 6) | (s.byte(i + 3) & 63).to_i64()
+    }
+    if cp >= 0xE000 && cp <= 0xE07F {
+        let raw = (0x80 + (cp - 0xE000)).to_u8()
+        return GlChar { end: i + len, cp: -1, sentinel: true, raw: raw }
+    }
+    GlChar { end: i + len, cp: cp, sentinel: false, raw: 0 }
+}
+
+fn pg_text_starts(text: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let i: u64 = 0
+    while i < text.len() {
+        out.push(i)
+        let c = pg_char_at(text, i)
+        if c.end <= i { break }
+        i = c.end
+    }
+    out.push(text.len())
+    out
+}
+
+fn pg_slice_chars(text: str, starts: Vec<u64>, a: u64, b: u64) -> str {
+    if a >= b || b + 1 > starts.len() { return "".clone() }
+    let lo = starts[a]
+    let hi = starts[b]
+    if lo >= hi || hi > text.len() { return "".clone() }
+    text[lo..hi].clone()
+}
+
+// ---- Unicode / POSIX classes ---------------------------------------------
+
+fn pg_is_ascii_alpha(cp: i64) -> bool {
+    (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+fn pg_is_ascii_digit(cp: i64) -> bool { cp >= 48 && cp <= 57 }
+
+fn pg_is_alpha_cp(cp: i64) -> bool {
+    if pg_is_ascii_alpha(cp) { return true }
+    if cp >= 0xC0 && cp <= 0xFF && cp != 0xD7 && cp != 0xF7 { return true }
+    if cp >= 0x100 && cp <= 0x24F { return true }
+    if cp >= 0x370 && cp <= 0x3FF {
+        if cp == 0x37E || cp == 0x387 || cp == 0x3D7 { return false }
+        return true
+    }
+    if cp >= 0x400 && cp <= 0x52F { return true }
+    if cp >= 0x1F00 && cp <= 0x1FFF { return true }
+    false
+}
+
+fn pg_greek_ext_upper(cp: i64) -> bool {
+    if cp >= 0x1F08 && cp <= 0x1F0F { return true }
+    if cp >= 0x1F18 && cp <= 0x1F1D { return true }
+    if cp >= 0x1F28 && cp <= 0x1F2F { return true }
+    if cp >= 0x1F38 && cp <= 0x1F3F { return true }
+    if cp >= 0x1F48 && cp <= 0x1F4D { return true }
+    if cp == 0x1F59 || cp == 0x1F5B || cp == 0x1F5D || cp == 0x1F5F { return true }
+    if cp >= 0x1F68 && cp <= 0x1F6F { return true }
+    if cp >= 0x1F88 && cp <= 0x1F8F { return true }
+    if cp >= 0x1F98 && cp <= 0x1F9F { return true }
+    if cp >= 0x1FA8 && cp <= 0x1FAF { return true }
+    if cp >= 0x1FB8 && cp <= 0x1FBC { return true }
+    if cp >= 0x1FC8 && cp <= 0x1FCC { return true }
+    if cp >= 0x1FD8 && cp <= 0x1FDB { return true }
+    if cp >= 0x1FE8 && cp <= 0x1FEC { return true }
+    if cp >= 0x1FF8 && cp <= 0x1FFC { return true }
+    false
+}
+
+fn pg_is_lower_cp(cp: i64) -> bool {
+    if cp >= 97 && cp <= 122 { return true }
+    if cp >= 0xDF && cp <= 0xF6 && cp != 0xF7 { return true }
+    if cp >= 0xF8 && cp <= 0xFF { return true }
+    if cp >= 0x100 && cp <= 0x24F && !pg_is_alpha_cp(cp + 0x100) && (cp % 2 == 1) { return true }
+    if cp >= 0x3B1 && cp <= 0x3C9 { return true }
+    if cp == 0x3AC || cp == 0x3AD || cp == 0x3AE || cp == 0x3AF || cp == 0x3CC || cp == 0x3CD || cp == 0x3CE { return true }
+    if cp >= 0x430 && cp <= 0x45F { return true }
+    if cp >= 0x1F00 && cp <= 0x1FFF {
+        if pg_greek_ext_upper(cp) { return false }
+        return true
+    }
+    false
+}
+
+fn pg_is_upper_cp(cp: i64) -> bool {
+    if cp >= 65 && cp <= 90 { return true }
+    if cp >= 0xC0 && cp <= 0xDE && cp != 0xD7 { return true }
+    if cp >= 0x100 && cp <= 0x24F && !pg_is_alpha_cp(cp + 0x100) && (cp % 2 == 0) { return true }
+    if cp >= 0x391 && cp <= 0x3A9 && cp != 0x3A2 { return true }
+    if cp == 0x386 || cp == 0x388 || cp == 0x389 || cp == 0x38A || cp == 0x38C || cp == 0x38E || cp == 0x38F { return true }
+    if cp >= 0x400 && cp <= 0x42F { return true }
+    if cp >= 0x1F00 && cp <= 0x1FFF && pg_greek_ext_upper(cp) { return true }
+    false
+}
+
+fn pg_is_space_cp(cp: i64) -> bool {
+    cp == 9 || cp == 10 || cp == 11 || cp == 12 || cp == 13 || cp == 32 || cp == 0xA0
+}
+
+fn pg_is_punct_cp(cp: i64) -> bool {
+    if cp >= 33 && cp <= 47 { return true }
+    if cp >= 58 && cp <= 64 { return true }
+    if cp >= 91 && cp <= 96 { return true }
+    if cp >= 123 && cp <= 126 { return true }
+    if cp >= 0x2010 && cp <= 0x2027 { return true }
+    false
+}
+
+fn pg_class_name_matches(name: str, c: GlChar, posix_ident: bool) -> bool {
+    if name == "alpha" { return !c.sentinel && pg_is_alpha_cp(c.cp) }
+    if name == "lower" { return !c.sentinel && pg_is_lower_cp(c.cp) }
+    if name == "upper" { return !c.sentinel && pg_is_upper_cp(c.cp) }
+    if name == "alnum" {
+        return !c.sentinel && (pg_is_alpha_cp(c.cp) || pg_is_ascii_digit(c.cp))
+    }
+    if name == "digit" { return !c.sentinel && pg_is_ascii_digit(c.cp) }
+    if name == "space" { return !c.sentinel && pg_is_space_cp(c.cp) }
+    if name == "blank" { return !c.sentinel && (c.cp == 32 || c.cp == 9) }
+    if name == "punct" { return !c.sentinel && pg_is_punct_cp(c.cp) }
+    if name == "cntrl" { return !c.sentinel && ((c.cp >= 0 && c.cp < 32) || c.cp == 127) }
+    if name == "graph" || name == "print" {
+        return !c.sentinel && !pg_is_space_cp(c.cp) && !((c.cp >= 0 && c.cp < 32) || c.cp == 127)
+    }
+    if name == "xdigit" {
+        return !c.sentinel && ((c.cp >= 48 && c.cp <= 57) || (c.cp >= 65 && c.cp <= 70) || (c.cp >= 97 && c.cp <= 102))
+    }
+    if name == "IDENT" || name == "ident" {
+        if c.sentinel { return false }
+        if pg_is_ascii_alpha(c.cp) || pg_is_ascii_digit(c.cp) || c.cp == 95 { return true }
+        if posix_ident { return false }
+        return pg_is_alpha_cp(c.cp)
+    }
+    if name == "INCOMPLETE" {
+        return c.sentinel && c.raw >= 0xC2 && c.raw <= 0xF4
+    }
+    if name == "INVALID" {
+        return c.sentinel && !(c.raw >= 0xC2 && c.raw <= 0xF4)
+    }
+    false
+}
+
+fn pg_find_class_close(p: str, open: u64) -> Option<u64> {
+    let n = p.len()
+    let i = open + 1
+    if i < n && (p.byte(i) == 33 || p.byte(i) == 94) { i += 1 }
+    let close_at = i
+    if i < n && p.byte(i) == 93 {
+        i += 1
+        if i >= n { return .Some(close_at) }
+    }
+    let mut_i = i
+    while mut_i < n {
+        let c = p.byte(mut_i)
+        if c == 92 && mut_i + 1 < n { mut_i += 2; continue }
+        if c == 91 && mut_i + 1 < n && (p.byte(mut_i + 1) == 58 || p.byte(mut_i + 1) == 46 || p.byte(mut_i + 1) == 61) {
+            let mark = p.byte(mut_i + 1)
+            let k = mut_i + 2
+            let mut_k = k
+            let found = false
+            while mut_k + 1 < n {
+                if p.byte(mut_k) == mark && p.byte(mut_k + 1) == 93 {
+                    found = true
+                    break
+                }
+                mut_k += 1
+            }
+            if found {
+                mut_i = mut_k + 2
+                continue
+            }
+        }
+        if c == 93 { return .Some(mut_i) }
+        mut_i += pg_byte_len(c)
+    }
+    .None
+}
+
+fn pg_class_body_contains(p: str, body_start: u64, body_end: u64, c: GlChar, posix_ident: bool) -> bool {
+    let i = body_start
+    while i < body_end {
+        // POSIX class token [:name:]
+        if p.byte(i) == 91 && i + 1 < body_end && p.byte(i + 1) == 58 {
+            let k = i + 2
+            let mut_k = k
+            let found = false
+            while mut_k + 1 < body_end {
+                if p.byte(mut_k) == 58 && p.byte(mut_k + 1) == 93 {
+                    found = true
+                    break
+                }
+                mut_k += 1
+            }
+            if found {
+                let name = p[k..mut_k].clone()
+                if pg_class_name_matches(name, c, posix_ident) { return true }
+                i = mut_k + 2
+                continue
+            }
+        }
+        let mut_i = i
+        let escaped = p.byte(i) == 92 && i + 1 < body_end
+        if escaped { mut_i = i + 1 }
+        let a = pg_char_at(p, mut_i)
+        if a.end <= mut_i || a.end > body_end { break }
+        // Range a-b? Escaped characters are literal members.
+        if !escaped && a.end + 1 < body_end && p.byte(a.end) == 45 && p.byte(a.end + 1) != 93 {
+            let b = pg_char_at(p, a.end + 1)
+            if b.end > a.end + 1 && b.end <= body_end {
+                if !c.sentinel && !a.sentinel && !b.sentinel && c.cp >= a.cp && c.cp <= b.cp {
+                    return true
+                }
+                i = b.end
+                continue
+            }
+        }
+        if !c.sentinel && !a.sentinel && c.cp == a.cp { return true }
+        if c.sentinel && a.sentinel && c.raw == a.raw { return true }
+        i = a.end
+    }
+    false
+}
+
+fn pg_class_matches(p: str, open: u64, close: u64, c: GlChar, posix_ident: bool) -> bool {
+    let i = open + 1
+    let neg = p.byte(i) == 33 || p.byte(i) == 94
+    let body_start = if neg { i + 1 } else { i }
+    let inside = pg_class_body_contains(p, body_start, close, c, posix_ident)
+    if neg { !inside } else { inside }
+}
+
+// ---- group helpers --------------------------------------------------------
+
+fn pg_find_group_close(p: str, open: u64) -> Option<u64> {
+    let n = p.len()
+    let i = open + 1
+    let depth: i64 = 1
+    while i < n {
+        let c = p.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if c == 91 {
+            match pg_find_class_close(p, i) {
+                .Some(cl) => { i = cl + 1; continue },
+                .None => { i += 1; continue },
+            }
+        }
+        if c == 40 { depth += 1; i += 1; continue }
+        if c == 41 {
+            depth -= 1
+            if depth == 0 { return .Some(i) }
+            i += 1
+            continue
+        }
+        i += pg_byte_len(c)
+    }
+    .None
+}
+
+fn pg_split_alts(inner: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let n = inner.len()
+    let start: u64 = 0
+    let depth: i64 = 0
+    let i: u64 = 0
+    while i < n {
+        let c = inner.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if c == 91 {
+            match pg_find_class_close(inner, i) {
+                .Some(cl) => { i = cl + 1; continue },
+                .None => { i += 1; continue },
+            }
+        }
+        if c == 40 { depth += 1; i += 1; continue }
+        if c == 41 { if depth > 0 { depth -= 1 }; i += 1; continue }
+        if c == 124 && depth == 0 {
+            out.push(inner[start..i].clone())
+            i += 1
+            start = i
+            continue
+        }
+        i += pg_byte_len(c)
+    }
+    out.push(inner[start..n].clone())
+    out
+}
+
+fn pg_has_capture_flag(pat: str) -> bool {
+    if pat.contains("(#b)") { return true }
+    if pat.contains("(#m)") { return true }
+    false
+}
+
+// ---- matcher --------------------------------------------------------------
+
+struct PmAtom {
+    end: u64
+    kind: u8 // 1 literal, 2 any, 3 class, 4 group
+    lit: str
+    close: u64
+}
+
+fn pg_parse_atom(pat: str, pi: u64) -> PmAtom {
+    let n = pat.len()
+    let c = pat.byte(pi)
+    if c == 63 {
+        return PmAtom { end: pi + 1, kind: 2, lit: "", close: 0 }
+    }
+    if c == 92 {
+        if pi + 1 >= n {
+            return PmAtom { end: pi + 1, kind: 1, lit: "\\".clone(), close: 0 }
+        }
+        let ch = pg_char_at(pat, pi + 1)
+        return PmAtom { end: ch.end, kind: 1, lit: pat[pi + 1..ch.end].clone(), close: 0 }
+    }
+    if c == 91 {
+        match pg_find_class_close(pat, pi) {
+            .Some(cl) => return PmAtom { end: cl + 1, kind: 3, lit: pat[pi..cl + 1].clone(), close: cl },
+            .None => return PmAtom { end: pi + 1, kind: 1, lit: "[".clone(), close: 0 },
+        }
+    }
+    if c == 40 {
+        match pg_find_group_close(pat, pi) {
+            .Some(cl) => return PmAtom { end: cl + 1, kind: 4, lit: pat[pi + 1..cl].clone(), close: cl },
+            .None => return PmAtom { end: pi + 1, kind: 1, lit: "(".clone(), close: 0 },
+        }
+    }
+    let ch = pg_char_at(pat, pi)
+    PmAtom { end: ch.end, kind: 1, lit: pat[pi..ch.end].clone(), close: 0 }
+}
+
+fn pg_atom_suffix(pat: str, atom_end: u64) -> (u64, u64, u64) {
+    // returns (after_suffix, min_repeat, max_repeat); max=0 means unbounded
+    let n = pat.len()
+    if atom_end < n && pat.byte(atom_end) == 35 {
+        if atom_end + 1 < n && pat.byte(atom_end + 1) == 35 {
+            return (atom_end + 2, 1, 0)
+        }
+        if atom_end + 3 < n && pat.byte(atom_end + 1) == 99 && pat.byte(atom_end + 2) >= 48 && pat.byte(atom_end + 2) <= 57 {
+            // #cN form (rare)
+            let q = atom_end + 2
+            let v: u64 = 0
+            while q < n && pat.byte(q) >= 48 && pat.byte(q) <= 57 {
+                v = v * 10 + (pat.byte(q) - 48).to_u64()
+                q += 1
+            }
+            return (q, v, v)
+        }
+        return (atom_end + 1, 0, 0)
+    }
+    if atom_end + 3 < n && pat.byte(atom_end) == 40 && pat.byte(atom_end + 1) == 35 && pat.byte(atom_end + 2) == 99 {
+        let q = atom_end + 3
+        let v: u64 = 0
+        while q < n && pat.byte(q) >= 48 && pat.byte(q) <= 57 {
+            v = v * 10 + (pat.byte(q) - 48).to_u64()
+            q += 1
+        }
+        if q < n && pat.byte(q) == 41 {
+            return (q + 1, v, v)
+        }
+    }
+    (atom_end, 1, 1)
+}
+
+fn pg_match_seq_all(pat: str, pi: u64, text: str, starts: Vec<u64>, ti: u64,
+    posix_ident: bool, cap: bool) -> Vec<(u64, Vec<GlobGroup>)>
+{
+    let out = Vec.new<(u64, Vec<GlobGroup>)>()
+    let pl = pat.len()
+    let nt = starts.len() - 1
+    if pi >= pl {
+        out.push((ti, Vec.new<GlobGroup>()))
+        return out
+    }
+    if pat.byte(pi) == 40 && pi + 1 < pl && pat.byte(pi + 1) == 35 {
+        match pg_find_group_close(pat, pi) {
+            .Some(cl) => {
+                let inner = pat[pi + 2..cl].clone()
+                let is_flag = inner.len() > 0 && (
+                    inner == "b" || inner == "m" || inner == "B" || inner == "M" ||
+                    inner.byte(0) == 113 || inner.byte(0) == 105 || inner.byte(0) == 73 || inner.byte(0) == 99
+                )
+                if is_flag {
+                    return pg_match_seq_all(pat, cl + 1, text, starts, ti, posix_ident, cap)
+                }
+            },
+            .None => {}
+        }
+    }
+    let pc = pat.byte(pi)
+    if pc == 42 {
+        let mut_k = pi + 1
+        while mut_k < pl && pat.byte(mut_k) == 42 { mut_k += 1 }
+        let mut_j: i64 = nt.to_i64()
+        while mut_j >= ti.to_i64() {
+            let subs = pg_match_seq_all(pat, mut_k, text, starts.clone(), mut_j.to_u64(), posix_ident, cap)
+            for r in subs { out.push(r.clone()) }
+            mut_j -= 1
+        }
+        return out
+    }
+    let atom = pg_parse_atom(pat, pi)
+    let suf = pg_atom_suffix(pat, atom.end)
+    let after = suf.0
+    let min_r = suf.1
+    let max_r = suf.2
+    if max_r == 1 && min_r == 1 {
+        for one in pg_atom_once_all(pat, pi, atom.end, atom, text, starts.clone(), ti, posix_ident, cap) {
+            let subs = pg_match_seq_all(pat, after, text, starts.clone(), one.0, posix_ident, cap)
+            for r in subs {
+                let all = Vec.new<GlobGroup>()
+                for g in one.1.clone() { all.push(g.clone()) }
+                for g in r.1 { all.push(g.clone()) }
+                out.push((r.0, all))
+            }
+        }
+        return out
+    }
+    let mut_k = if max_r == 0 { nt + 1 } else { max_r }
+    while mut_k >= min_r {
+        for pair in pg_repeat_atom_all(pat, pi, atom.end, atom, text, starts.clone(), ti, mut_k, posix_ident, cap) {
+            let subs = pg_match_seq_all(pat, after, text, starts.clone(), pair.0, posix_ident, cap)
+            for r in subs {
+                let all = Vec.new<GlobGroup>()
+                for g in pair.1.clone() { all.push(g.clone()) }
+                for g in r.1 { all.push(g.clone()) }
+                out.push((r.0, all))
+            }
+        }
+        if mut_k == 0 { break }
+        mut_k -= 1
+    }
+    out
+}
+
+fn pg_repeat_atom_all(pat: str, atom_start: u64, atom_end: u64, atom: PmAtom,
+    text: str, starts: Vec<u64>, ti: u64, count: u64,
+    posix_ident: bool, cap: bool) -> Vec<(u64, Vec<GlobGroup>)>
+{
+    let out = Vec.new<(u64, Vec<GlobGroup>)>()
+    if count == 0 {
+        out.push((ti, Vec.new<GlobGroup>()))
+        return out
+    }
+    for pair in pg_atom_once_all(pat, atom_start, atom_end, atom, text, starts.clone(), ti, posix_ident, cap) {
+        if pair.0 == ti && count > 1 {
+            continue
+        }
+        let rest = pg_repeat_atom_all(pat, atom_start, atom_end, atom, text, starts.clone(), pair.0, count - 1, posix_ident, cap)
+        for r in rest {
+            let gs = Vec.new<GlobGroup>()
+            for g in pair.1.clone() { gs.push(g.clone()) }
+            for g in r.1 { gs.push(g.clone()) }
+            out.push((r.0, gs))
+        }
+    }
+    out
+}
+
+fn pg_atom_once_all(pat: str, atom_start: u64, atom_end: u64, atom: PmAtom,
+    text: str, starts: Vec<u64>, ti: u64, posix_ident: bool, cap: bool) -> Vec<(u64, Vec<GlobGroup>)>
+{
+    let out = Vec.new<(u64, Vec<GlobGroup>)>()
+    let nt = starts.len() - 1
+    if atom.kind == 2 {
+        if ti < nt {
+            out.push((ti + 1, Vec.new<GlobGroup>()))
+        }
+        return out
+    }
+    if atom.kind == 1 {
+        if ti >= nt { return out }
+        let lo = starts[ti]
+        let hi = starts[ti + 1]
+        let tc = pg_char_at(text, lo)
+        if tc.end != hi { return out }
+        if atom.lit.len() == hi - lo && text[lo..hi].clone() == atom.lit {
+            out.push((ti + 1, Vec.new<GlobGroup>()))
+            return out
+        }
+        if atom.lit.len() > 0 {
+            let pc = pg_char_at(atom.lit, 0)
+            if !tc.sentinel && !pc.sentinel && tc.cp == pc.cp {
+                out.push((ti + 1, Vec.new<GlobGroup>()))
+            }
+        }
+        return out
+    }
+    if atom.kind == 3 {
+        if ti >= nt { return out }
+        let tc = pg_char_at(text, starts[ti])
+        if pg_class_matches(pat, atom_start, atom.close, tc, posix_ident) {
+            out.push((ti + 1, Vec.new<GlobGroup>()))
+        }
+        return out
+    }
+    if atom.kind == 4 {
+        let alts = pg_split_alts(atom.lit.clone())
+        for alt in alts {
+            let subs = pg_match_seq_all(alt.clone(), 0, text.clone(), starts.clone(), ti, posix_ident, cap)
+            for sub in subs {
+                let gs = Vec.new<GlobGroup>()
+                if cap {
+                    gs.push(GlobGroup {
+                        text: pg_slice_chars(text.clone(), starts.clone(), ti, sub.0),
+                        begin: ti + 1,
+                        end: sub.0,
+                    })
+                }
+                for g in sub.1 { gs.push(g.clone()) }
+                out.push((sub.0, gs))
+            }
+        }
+        return out
+    }
+    out
+}
+
+pub fn pattern_match_capture(pattern: str, text: str, posix_ident: bool) -> GlobCapture {
+    let starts = pg_text_starts(text.clone())
+    let cap = pg_has_capture_flag(pattern.clone())
+    let res = pg_match_seq_all(pattern.clone(), 0, text.clone(), starts.clone(), 0, posix_ident, cap)
+    let nt = starts.len() - 1
+    for pair in res {
+        if pair.0 == nt {
+            return GlobCapture { matched: true, groups: pair.1.clone() }
+        }
+    }
+    GlobCapture { matched: false, groups: Vec.new<GlobGroup>() }
+}
+
+pub fn pattern_match(pattern: str, text: str) -> bool {
+    let r = pattern_match_capture(pattern, text, false)
+    r.matched
+}

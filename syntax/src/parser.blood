@@ -180,8 +180,16 @@ fn Parser.peek_text(p: Parser) -> str {
     p.peek().text.clone()
 }
 
+fn p_is_sentinel(text: str, pos: u64) -> bool {
+    if pos + 2 >= text.len() { return false }
+    if text.byte(pos) != 0xEE { return false }
+    let b1 = text.byte(pos + 1)
+    let b2 = text.byte(pos + 2)
+    (b1 == 0x80 || b1 == 0x81) && b2 >= 0x80 && b2 <= 0xBF
+}
+
 fn is_name_start_byte(b: u8) -> bool {
-    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b >= 128
 }
 
 fn is_name_cont_byte(b: u8) -> bool {
@@ -366,6 +374,9 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
         return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
     }
     let b1 = text.byte(i + 1)
+    if p_is_sentinel(text.clone(), i + 1) {
+        return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
+    }
     if b1 == 43 {
         // `$+name[sub]`: test whether a parameter/subscript is set.
         let j = i + 2
@@ -432,15 +443,16 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
         }
         return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
     }
-    if b1 == 126 {
-        // `$~name`: force GLOB_SUBST activation on the expanded value.
+    if b1 == 126 || b1 == 61 {
+        // `$~name`: force glob substitution; `$=name`: force field splitting.
+        let mark = text[i + 1..i + 2].clone()
         let j = i + 2
         if j < n {
             let b = text.byte(j)
             if is_special_param_byte(b) {
                 let name = text[j..j + 1].clone()
                 let me = pm_modifier_suffix_end(text, j + 1, n)
-                let body = if me > j + 1 { "~${name}${text[j + 1..me].clone()}" } else { "~${name}" }
+                let body = if me > j + 1 { "${mark}${name}${text[j + 1..me].clone()}" } else { "${mark}${name}" }
                 return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: if me > j + 1 { me } else { j + 1 } }
             }
             if is_name_start_byte(b) {
@@ -799,6 +811,16 @@ fn parse_word_text(text: str, line: u64) -> core.Word fails { core.ParseError } 
 
         // Tilde at very beginning (unquoted)
         if i == 0 && b == 126 {
+            if i + 1 < n && text.byte(i + 1) == 91 {
+                let mut_rb = i + 2
+                while mut_rb < n && text.byte(mut_rb) != 93 { mut_rb += 1 }
+                if mut_rb < n {
+                    let dname = text[i + 1..mut_rb + 1].clone()
+                    parts.push(core.WordPart.Tilde { name: dname })
+                    i = mut_rb + 1
+                    continue
+                }
+            }
             // ~ or ~name
             let j = i + 1
             loop {
@@ -998,6 +1020,11 @@ fn parse_word_text(text: str, line: u64) -> core.Word fails { core.ParseError } 
         parts.push(core.WordPart.Lit { text: text.clone(), quote: .Unquoted })
     }
     core.Word { parts: parts }
+}
+
+pub fn parse_word_literal(text: str, line: u64) -> core.Word fails { core.ParseError } {
+    let w = parse_word_text(text, line)?
+    w
 }
 
 fn token_to_word(t: core.Token) -> core.Word fails { core.ParseError } {
@@ -1248,6 +1275,7 @@ fn Parser.parse_call_tail(mut p: Parser) -> (Vec<core.Word>, Vec<core.Redirect>)
 }
 
 fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.ParseError } {
+    let cmd_line = p.peek_line()
     let assigns: Vec<(str, core.Word)> = []
     let args: Vec<core.Word> = []
     let redirs: Vec<core.Redirect> = []
@@ -1324,6 +1352,7 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
         if t.kind == .Word {
             let wtok = p.bump()
             let wtxt = wtok.text.clone()
+            let fn_line = wtok.line
             // function def: name() { ... } or name1 name2 ... nameN() { ... }
             if p.at(.Lparen) && assigns.len() == 0 && redirs.len() == 0 {
                 let save = p.pos
@@ -1353,7 +1382,7 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
                         let joined = std.text.join(names, " ")
                         "__multi_fn__:${joined}"
                     }
-                    return core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs, trace: "".clone() }
+                    return core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs, trace: "".clone(), line: fn_line }
                 }
                 p.pos = save
             }
@@ -1374,7 +1403,7 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
     if !saw_cmd && args.len() == 0 && assigns.len() == 0 && redirs.len() == 0 {
         return core.Command.Noop
     }
-    core.Command.Simple(core.SimpleCmd { assigns: assigns, args: args, redirs: redirs })
+    core.Command.Simple(core.SimpleCmd { assigns: assigns, args: args, redirs: redirs, line: cmd_line })
 }
 
 fn strip_simple_quotes(s: str) -> str {
@@ -1424,11 +1453,13 @@ fn Parser.parse_array_literal_word(mut p: Parser) -> core.Word fails { core.Pars
 }
 
 fn Parser.parse_cond_command(mut p: Parser) -> core.Command fails { core.ParseError } {
-    // current token is [[ (already bumped by caller in some paths) or we are at [[
+    let cond_line = p.peek_line()
     if p.at(.Word) && p.peek_text() == "[[" {
         let _ = p.bump()
     }
     let expr = ""
+    let in_pat = false
+    let pat_first = false
     loop {
         if p.at_eof() {
             fail core.ParseError { message: "parse error near `\\n'", line: p.peek_line() }
@@ -1438,12 +1469,30 @@ fn Parser.parse_cond_command(mut p: Parser) -> core.Command fails { core.ParseEr
             break
         }
         let t = p.bump()
+        let tx = t.text.clone()
+        if in_pat {
+            if t.kind == .And || t.kind == .Or || tx == "&&" || tx == "||" {
+                expr.push(" ")
+                expr.push(tx)
+                in_pat = false
+            } else {
+                if pat_first {
+                    expr.push(" ")
+                    pat_first = false
+                }
+                expr.push(tx)
+            }
+            continue
+        }
         if expr.len() > 0 { expr.push(" ") }
-        expr.push(t.text.clone())
+        expr.push(tx.clone())
+        if tx == "=" || tx == "==" || tx == "!=" {
+            in_pat = true
+            pat_first = true
+        }
     }
-    core.Command.Cond { expr: expr }
+    core.Command.Cond { expr: expr, line: cond_line }
 }
-
 fn Parser.parse_arith_command(mut p: Parser) -> core.Command fails { core.ParseError } {
     // assumes at first Lparen of ((
     let start = p.peek_line()
@@ -1695,6 +1744,7 @@ fn Parser.parse_command_inner(mut p: Parser) -> core.Command fails { core.ParseE
 }
 
 fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseError } {
+    let def_line = p.peek_line()
     let _ = p.bump() // function
     let trace = "".clone()
     let opts_done = false
@@ -1775,7 +1825,7 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
         let joined = std.text.join(names, " ")
         "__multi_fn__:${joined}"
     }
-    core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs, trace: trace }
+    core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs, trace: trace, line: def_line }
 }
 
 fn Parser.has_then_ahead(p: Parser) -> bool {
@@ -2140,7 +2190,11 @@ fn Parser.parse_case(mut p: Parser) -> core.Command fails { core.ParseError } {
         if p.at_eof() { fail core.ParseError { message: "unterminated case", line: start } }
 
         // optional outer (
-        if p.at(.Lparen) { let _ = p.bump() }
+        let outer_consumed = false
+        if p.at(.Lparen) {
+            let _ = p.bump()
+            outer_consumed = true
+        }
 
         // patterns separated by top-level |, nested (...) kept in the pattern
         let patterns: Vec<core.Word> = []
@@ -2163,9 +2217,16 @@ fn Parser.parse_case(mut p: Parser) -> core.Command fails { core.ParseError } {
                 // belongs to the pattern itself (e.g. `(a)(b)` patterns).
                 // Arithmetic command bodies `(( ... ))` start with two
                 // consecutive Lparen tokens and must instead end the pattern.
+                // If the leading `(` was consumed as outer case syntax,
+                // restore it as a pattern group when more pattern follows.
                 if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
                     let next2_lparen = p.pos + 2 < p.tokens.len() && p.tokens[p.pos + 2].kind == .Lparen
                     if !next2_lparen {
+                        if outer_consumed {
+                            let pre = "("
+                            pre.push(cur.clone())
+                            cur = pre
+                        }
                         cur.push(")")
                         prev_word = false
                         let _ = p.bump()

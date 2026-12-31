@@ -1,0 +1,600 @@
+/// Interactive `!` history expansion for lines read by the REPL.
+///
+/// The state holds the expanded input lines seen so far plus the most recent
+/// `s/l/r/` substitution, which `:&` repeats.  Supported grammar: event
+/// numbers (`!N`, `!-N`, `!!`, default previous for `!:`), word designators
+/// (`0`, `N`, `$`, `a-b`), and the `s`, `&`, `h`, `t`, `r`, `e`, `P`, `l`, `u`
+/// modifiers (including numeric arguments on `h`/`t`).
+namespace app
+
+pub struct HistState {
+    pub events: Vec<str>
+    pub last_l: str
+    pub last_r: str
+    pub has_last: bool
+}
+
+pub fn HistState.new() -> HistState {
+    HistState {
+        events: Vec.new<str>(),
+        last_l: "",
+        last_r: "",
+        has_last: false,
+    }
+}
+
+priv fn hx_is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn hx_space(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+priv fn hx_split_words(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let cur = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if hx_space(c) {
+            if cur.len() > 0 {
+                out.push(cur)
+                cur = ""
+            }
+            i += 1
+            continue
+        }
+        cur.push(s[i..i + 1].clone())
+        i += 1
+    }
+    if cur.len() > 0 {
+        out.push(cur)
+    }
+    out
+}
+
+priv fn hx_unescape_once(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 92 && i + 1 < s.len() {
+            out.push(s[i + 1..i + 2].clone())
+            i += 2
+            continue
+        }
+        out.push(s[i..i + 1].clone())
+        i += 1
+    }
+    out
+}
+
+/// zsh history modifiers strip one level of backslash quoting while parsing
+/// the delimiter, and the replacement is quoted again for the lexical pass;
+/// two passes match the observed `\\\\?` -> `\?`.
+priv fn hx_modifier_unescape(s: str) -> str {
+    let once = hx_unescape_once(s)
+    hx_unescape_once(once)
+}
+
+priv fn hx_find_sub(word: str, pat: str, from: u64) -> i64 {
+    if pat.len() == 0 { return -1 }
+    if from > word.len() { return -1 }
+    let i = from
+    while i + pat.len() <= word.len() {
+        let ok = true
+        let k: u64 = 0
+        while k < pat.len() {
+            if word.byte(i + k) != pat.byte(k) {
+                ok = false
+                break
+            }
+            k += 1
+        }
+        if ok { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+priv fn hx_substitute(word: str, pat: str, repl: str, global: bool) -> str {
+    if pat.len() == 0 { return word.clone() }
+    let out = ""
+    let pos: u64 = 0
+    let replaced = false
+    while pos <= word.len() {
+        let at = hx_find_sub(word, pat, pos)
+        if at < 0 {
+            break
+        }
+        let ai = at.to_u64()
+        if ai > pos {
+            out.push(word[pos..ai].clone())
+        }
+        out.push(repl.clone())
+        pos = ai + pat.len()
+        replaced = true
+        if !global { break }
+    }
+    if !replaced {
+        return word.clone()
+    }
+    if pos < word.len() {
+        out.push(word[pos..word.len()].clone())
+    }
+    out
+}
+
+priv fn hx_nonempty_parts(path: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let cur = ""
+    let i: u64 = 0
+    while i < path.len() {
+        if path.byte(i) == 47 {
+            if cur.len() > 0 {
+                out.push(cur)
+                cur = ""
+            }
+        } else {
+            cur.push(path[i..i + 1].clone())
+        }
+        i += 1
+    }
+    if cur.len() > 0 {
+        out.push(cur)
+    }
+    out
+}
+
+priv fn hx_join_parts(parts: Vec<str>, absolute: bool) -> str {
+    let out = if absolute { "/".clone() } else { "".clone() }
+    let i: u64 = 0
+    while i < parts.len() {
+        if i > 0 { out.push("/") }
+        out.push(parts.get_cloned(i) ?? "")
+        i += 1
+    }
+    out
+}
+
+priv fn hx_h_modifier(word: str, arg: i64) -> str {
+    let absolute = word.starts_with("/")
+    let parts = hx_nonempty_parts(word)
+    let n = parts.len().to_i64()
+    if n == 0 {
+        return if absolute { "/".clone() } else { ".".clone() }
+    }
+    let keep: i64 = if arg >= 0 {
+        if absolute { arg - 1 } else { arg }
+    } else {
+        n - 1
+    }
+    if keep <= 0 {
+        return if absolute { "/".clone() } else { ".".clone() }
+    }
+    if keep >= n {
+        return word.clone()
+    }
+    let picked = Vec.new<str>()
+    let k: u64 = 0
+    while k < keep.to_u64() {
+        picked.push(parts.get_cloned(k) ?? "")
+        k += 1
+    }
+    hx_join_parts(picked, absolute)
+}
+
+priv fn hx_t_modifier(word: str, arg: i64) -> str {
+    let absolute = word.starts_with("/")
+    let parts = hx_nonempty_parts(word)
+    let n = parts.len().to_i64()
+    if n <= 0 {
+        return word.clone()
+    }
+    let want: i64 = if arg >= 0 { arg } else { 1 }
+    if want <= 0 {
+        return "".clone()
+    }
+    if want >= n {
+        return hx_join_parts(parts, absolute)
+    }
+    let picked = Vec.new<str>()
+    let start = n - want
+    let k: u64 = start.to_u64()
+    while k < parts.len() {
+        picked.push(parts.get_cloned(k) ?? "")
+        k += 1
+    }
+    hx_join_parts(picked, false)
+}
+
+priv fn hx_p_modifier(word: str) -> str {
+    if word.starts_with("/") {
+        return word.clone()
+    }
+    if word.len() == 0 { return "/".clone() }
+    let out = "/"
+    out.push(word)
+    out
+}
+
+priv fn hx_parse_number(s: str, start: u64) -> (i64, u64) {
+    let v: i64 = 0
+    let i = start
+    while i < s.len() && hx_is_digit(s.byte(i)) {
+        v = v * 10 + (s.byte(i) - 48).to_i64()
+        i += 1
+    }
+    (v, i)
+}
+
+fn hx_apply_sub(mut state: HistState, words: Vec<str>, pat: str, repl: str, global: bool) -> Vec<str> {
+    state.last_l = pat.clone()
+    state.last_r = repl.clone()
+    state.has_last = true
+    let out = Vec.new<str>()
+    for w in words {
+        out.push(hx_substitute(w, pat, repl, global))
+    }
+    out
+}
+
+fn hx_apply_mod(words: Vec<str>, which: u8, arg: i64) -> Vec<str> {
+    let out = Vec.new<str>()
+    for w in words {
+        if which == 104 {
+            out.push(hx_h_modifier(w, arg))
+        } else if which == 116 {
+            out.push(hx_t_modifier(w, arg))
+        } else if which == 114 {
+            let base = hx_t_modifier(w.clone(), 1)
+            let dot: i64 = -1
+            let j: u64 = 0
+            while j < base.len() {
+                if base.byte(j) == 46 { dot = j.to_i64() }
+                j += 1
+            }
+            if dot < 0 {
+                out.push(w.clone())
+            } else {
+                let dir = hx_h_modifier(w.clone(), -1)
+                let stem = base[0..dot.to_u64()].clone()
+                if dir == "." {
+                    out.push(stem)
+                } else {
+                    let joined = "${dir}/${stem}"
+                    out.push(joined.replace("//", "/"))
+                }
+            }
+        } else if which == 101 {
+            let base = hx_t_modifier(w, 1)
+            let dot: i64 = -1
+            let j: u64 = 0
+            while j < base.len() {
+                if base.byte(j) == 46 { dot = j.to_i64() }
+                j += 1
+            }
+            if dot < 0 {
+                out.push("".clone())
+            } else {
+                out.push(base[dot.to_u64() + 1..base.len()].clone())
+            }
+        } else if which == 80 {
+            out.push(hx_p_modifier(w))
+        } else if which == 108 {
+            out.push(std.text.ascii_lower_str(w))
+        } else if which == 117 {
+            out.push(std.text.ascii_upper_str(w))
+        } else {
+            out.push(w.clone())
+        }
+    }
+    out
+}
+
+priv fn hx_resolve_event(events: Vec<str>, kind: str, neg_rel: bool, num: i64) -> Option<(u64, str)> {
+    if events.len() == 0 { return .None }
+    if kind == "last" {
+        let idx = events.len() - 1
+        return .Some((idx, events.get_cloned(idx) ?? ""))
+    }
+    let n = events.len().to_i64()
+    let idx: i64 = if neg_rel {
+        n - num
+    } else {
+        if num <= 0 { return .None }
+        num - 1
+    }
+    if idx < 0 || idx >= n { return .None }
+    let ui = idx.to_u64()
+    .Some((ui, events.get_cloned(ui) ?? ""))
+}
+
+priv fn hx_select_words(words: Vec<str>, spec: str) -> Option<Vec<str>> {
+    if spec == "*" {
+        if words.len() <= 1 { return .Some(Vec.new<str>()) }
+        return .Some(words.slice(1, words.len()))
+    }
+    if spec == "^" {
+        if words.len() <= 1 { return .None }
+        return .Some([words.get_cloned(1) ?? ""])
+    }
+    if spec == "$" {
+        if words.len() == 0 { return .None }
+        return .Some([words.get_cloned(words.len() - 1) ?? ""])
+    }
+    let dash_at: i64 = -1
+    let di: u64 = 0
+    while di < spec.len() {
+        if spec.byte(di) == 45 && dash_at < 0 { dash_at = di.to_i64() }
+        di += 1
+    }
+    if dash_at >= 0 {
+        let dpos = dash_at.to_u64()
+        let a_txt = spec[0..dpos].clone()
+        let b_txt = spec[dpos + 1..spec.len()].clone()
+        let a = std.num.parse_i64(a_txt) catch { _ => return .None }
+        let b: i64 = if b_txt == "$" {
+            words.len().to_i64() - 1
+        } else {
+            std.num.parse_i64(b_txt) catch { _ => return .None }
+        }
+        if a < 0 || b < 0 || a > b || b >= words.len().to_i64() { return .None }
+        let out = Vec.new<str>()
+        let k = a
+        while k <= b {
+            out.push(words.get_cloned(k.to_u64()) ?? "")
+            k += 1
+        }
+        return .Some(out)
+    }
+    let n = std.num.parse_i64(spec) catch { _ => return .None }
+    if n < 0 || n >= words.len().to_i64() { return .None }
+    .Some([words.get_cloned(n.to_u64()) ?? ""])
+}
+
+struct HxSubst {
+    delim: u8
+    pat: str
+    repl: str
+    next: u64
+}
+
+fn hx_parse_subst(line: str, start: u64) -> Option<HxSubst> {
+    if start >= line.len() { return .None }
+    let delim = line.byte(start)
+    let i = start + 1
+    let pat = ""
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == 92 && i + 1 < line.len() {
+            pat.push(line[i..i + 2].clone())
+            i += 2
+            continue
+        }
+        if c == delim {
+            i += 1
+            break
+        }
+        pat.push(line[i..i + 1].clone())
+        i += 1
+    }
+    if i > line.len() { return .None }
+    let repl = ""
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == 92 && i + 1 < line.len() {
+            repl.push(line[i..i + 2].clone())
+            i += 2
+            continue
+        }
+        if c == delim {
+            i += 1
+            break
+        }
+        repl.push(line[i..i + 1].clone())
+        i += 1
+    }
+    .Some(HxSubst { delim: delim, pat: pat, repl: repl, next: i })
+}
+
+/// Parse one `!` reference starting just after the bang at `start`. Returns
+/// (replacement text, index after the reference) or `None` when the bang is
+/// literal.
+fn hx_expand_one(mut state: HistState, line: str, start: u64) -> Option<(str, u64)> {
+    if start >= line.len() { return .None }
+    let n = line.len()
+    let i = start
+    let mut_kind = ""
+    let neg_rel = false
+    let num: i64 = 0
+    if line.byte(i) == 33 {
+        mut_kind = "last"
+        i += 1
+    } else if line.byte(i) == 58 {
+        mut_kind = "last"
+    } else if line.byte(i) == 45 && i + 1 < n && hx_is_digit(line.byte(i + 1)) {
+        let parsed = hx_parse_number(line, i + 1)
+        num = parsed.0
+        i = parsed.1
+        neg_rel = true
+        mut_kind = "num"
+    } else if hx_is_digit(line.byte(i)) {
+        let parsed = hx_parse_number(line, i)
+        num = parsed.0
+        i = parsed.1
+        mut_kind = "num"
+    } else {
+        return .None
+    }
+    let kind = mut_kind
+
+    let resolved = hx_resolve_event(state.events.clone(), kind.clone(), neg_rel, num)
+    let .Some(pair) = resolved else { return .None }
+    let event_text = pair.1.clone()
+    let event_words = hx_split_words(event_text.clone())
+
+    let words = Vec.new<str>()
+    let have_words = false
+    let modified = false
+    let pos = i
+    while pos < n && line.byte(pos) == 58 {
+        let j = pos + 1
+        let c0 = line.byte(j)
+        if hx_is_digit(c0) || c0 == 36 || c0 == 94 || c0 == 42 {
+            let spec_start = j
+            if c0 == 36 || c0 == 94 || c0 == 42 {
+                j += 1
+            } else {
+                while j < n && hx_is_digit(line.byte(j)) {
+                    j += 1
+                }
+                if j < n && line.byte(j) == 45 && j + 1 < n && (hx_is_digit(line.byte(j + 1)) || line.byte(j + 1) == 36) {
+                    j += 2
+                    if line.byte(j - 1) == 36 {
+                        // consumed `$`
+                    } else {
+                        while j < n && hx_is_digit(line.byte(j)) {
+                            j += 1
+                        }
+                    }
+                }
+            }
+            let spec = line[spec_start..j].clone()
+            let picked = hx_select_words(event_words.clone(), spec)
+            let .Some(ws) = picked else { return .None }
+            words = ws
+            have_words = true
+            modified = true
+        }
+        // Modifiers until a separating colon or end of the reference token.
+        let cont = true
+        while j < n && line.byte(j) != 58 && !hx_space(line.byte(j)) {
+            let mc = line.byte(j)
+            if mc == 103 && j + 1 < n && line.byte(j + 1) == 115 {
+                let parsed = hx_parse_subst(line, j + 2)
+                let .Some(ps) = parsed else { cont = false; break }
+                let pat = hx_modifier_unescape(ps.pat.clone())
+                let repl = hx_modifier_unescape(ps.repl.clone())
+                j = ps.next
+                let base = if have_words { words.clone() } else { event_words.clone() }
+                words = hx_apply_sub(mut state, base, pat, repl, true)
+                have_words = true
+                modified = true
+                continue
+            }
+            if mc == 115 {
+                let parsed = hx_parse_subst(line, j + 1)
+                let .Some(ps) = parsed else { cont = false; break }
+                let pat = hx_modifier_unescape(ps.pat.clone())
+                let repl = hx_modifier_unescape(ps.repl.clone())
+                j = ps.next
+                let base = if have_words { words.clone() } else { event_words.clone() }
+                words = hx_apply_sub(mut state, base, pat, repl, false)
+                have_words = true
+                modified = true
+                continue
+            }
+            if mc == 38 {
+                if state.has_last {
+                    let pl = state.last_l.clone()
+                    let pr = state.last_r.clone()
+                    let base = if have_words { words.clone() } else { event_words.clone() }
+                    words = hx_apply_sub(mut state, base, pl, pr, false)
+                    have_words = true
+                    modified = true
+                }
+                j += 1
+                continue
+            }
+            if mc == 104 || mc == 116 || mc == 114 || mc == 101 {
+                let which = mc
+                j += 1
+                let arg: i64 = -1
+                if j < n && hx_is_digit(line.byte(j)) {
+                    let pn = hx_parse_number(line, j)
+                    arg = pn.0
+                    j = pn.1
+                }
+                let base = if have_words { words.clone() } else { event_words.clone() }
+                words = hx_apply_mod(base, which, arg)
+                have_words = true
+                modified = true
+                continue
+            }
+            if mc == 80 || mc == 108 || mc == 117 {
+                let which = mc
+                j += 1
+                let base = if have_words { words.clone() } else { event_words.clone() }
+                words = hx_apply_mod(base, which, -1)
+                have_words = true
+                modified = true
+                continue
+            }
+            cont = false
+            break
+        }
+        let _ = cont
+        pos = j
+        if j < n && line.byte(j) == 58 {
+            i = j
+            continue
+        }
+        i = j
+        break
+    }
+    // The loop mutates `i`; recopy because inner branches shadowed it.
+    let end_pos = i
+    let replacement = if modified {
+        std.text.join(words, " ")
+    } else if kind == "last" && end_pos == start + 1 && line.byte(start) == 33 {
+        event_text.clone()
+    } else {
+        event_text.clone()
+    }
+    .Some((replacement, end_pos))
+}
+
+/// Expand `!` references in one input line and append the expanded line to
+/// the event history.
+pub fn history_expand_line(mut state: HistState, line: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    let in_single = false
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == 39 {
+            in_single = !in_single
+            out.push(line[i..i + 1].clone())
+            i += 1
+            continue
+        }
+        if c == 92 && !in_single && i + 1 < line.len() {
+            out.push(line[i..i + 2].clone())
+            i += 2
+            continue
+        }
+        if c == 33 && !in_single {
+            let expanded = hx_expand_one(mut state, line, i + 1)
+            match expanded {
+                .Some(pair) => {
+                    out.push(pair.0)
+                    i = pair.1
+                    continue
+                },
+                .None => {
+                    out.push("!")
+                    i += 1
+                    continue
+                },
+            }
+        }
+        out.push(line[i..i + 1].clone())
+        i += 1
+    }
+    if line.len() > 0 {
+        state.events.push(out.clone())
+    }
+    out
+}

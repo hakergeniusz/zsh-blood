@@ -416,20 +416,25 @@ fn gl_expand_alts(pat: str) -> Vec<str> {
 /// Pure zsh-pattern match of `pattern` against a single `name` (no filesystem
 /// leading-dot rule; see the module docs).
 pub fn glob_match(pattern: str, name: str) -> bool {
-    let expanded = gl_expand_posix(pattern)
-    let alts = gl_expand_alts(expanded)
-    for a in alts {
-        if gl_match_at(a, 0, name, 0) { return true }
-    }
-    // Byte-wise matching cannot see a multibyte character as one member of a
-    // bracket class (or as one `?`). Retry with a codepoint matcher when the
-    // pattern or subject carries non-ASCII bytes.
-    if gl_has_nonascii(pattern.clone()) || gl_has_nonascii(name.clone()) {
+    if pattern_match(pattern.clone(), name.clone()) { return true }
+    if pattern.contains("<") && pattern.contains(">") {
+        let expanded = gl_expand_posix(pattern)
+        let alts = gl_expand_alts(expanded)
         for a in alts {
-            if gl_match_utf(a, 0, name, 0) { return true }
+            if gl_match_at(a, 0, name.clone(), 0) { return true }
         }
     }
     false
+}
+
+/// Capture variant used by `[[ ... = (#b)... ]]`.
+pub fn glob_match_capture(pattern: str, name: str, posix_ident: bool) -> GlobCapture {
+    pattern_match_capture(pattern, name, posix_ident)
+}
+
+pub fn glob_match_posix(pattern: str, name: str, posix_ident: bool) -> bool {
+    let r = pattern_match_capture(pattern, name, posix_ident)
+    r.matched
 }
 
 fn gl_has_nonascii(s: str) -> bool {
@@ -869,33 +874,57 @@ fn gl_split_excl(pat: str) -> Vec<str> {
     out
 }
 
+fn gl_escape_ext_meta(pat: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(pat.len() + 4)
+    let in_br = false
+    let i: u64 = 0
+    while i < pat.len() {
+        let c = pat.byte(i)
+        if c == 92 && i + 1 < pat.len() {
+            out.push_byte(c)
+            out.push_byte(pat.byte(i + 1))
+            i += 2
+            continue
+        }
+        if c == 91 { in_br = true }
+        else if c == 93 { in_br = false }
+        if c == 35 && !in_br { out.push_byte(92) }
+        out.push_byte(c)
+        i += 1
+    }
+    out.to_str() catch { _ => pat.clone() }
+}
+
 /// Pattern match with zsh extendedglob semantics when `extended` is true.
 pub fn glob_match_ext(pattern: str, name: str, extended: bool) -> bool {
+    glob_match_ext_posix(pattern, name, extended, false)
+}
+
+pub fn glob_match_ext_posix(pattern: str, name: str, extended: bool, posix_ident: bool) -> bool {
     if !extended {
-        return glob_match(pattern, name)
+        return glob_match_posix(gl_escape_ext_meta(pattern), name, posix_ident)
     }
     let segs = gl_split_excl(pattern)
     if segs.len() > 1 {
-        if !glob_match_ext(segs.get_cloned(0) ?? "", name.clone(), true) { return false }
+        if !glob_match_ext_posix(segs.get_cloned(0) ?? "", name.clone(), true, posix_ident) { return false }
         let k: u64 = 1
         while k < segs.len() {
-            if glob_match_ext(segs.get_cloned(k) ?? "", name.clone(), true) { return false }
+            if glob_match_ext_posix(segs.get_cloned(k) ?? "", name.clone(), true, posix_ident) { return false }
             k += 1
         }
         return true
     }
     if pattern.len() > 0 && pattern.byte(0) == 94 {
         let rest = pattern[1..pattern.len()].clone()
-        return !glob_match_ext(rest, name, true)
+        return !glob_match_ext_posix(rest, name, true, posix_ident)
     }
-    let has_ext_meta = pattern.contains("#") || pattern.contains("~") || pattern.contains("^")
-    if !has_ext_meta && (gl_has_nonascii(pattern.clone()) || gl_has_nonascii(name.clone())) {
-        return glob_match(pattern, name)
+    if pattern.contains("<") && pattern.contains(">") {
+        let expanded = gl_expand_posix(pattern)
+        let alts = gl_expand_alts(expanded)
+        for a in alts {
+            if glx_match_at(a, 0, name.clone(), 0) { return true }
+        }
+        return false
     }
-    let expanded = gl_expand_posix(pattern)
-    let alts = gl_expand_alts(expanded)
-    for a in alts {
-        if glx_match_at(a, 0, name.clone(), 0) { return true }
-    }
-    false
+    pattern_match_capture(pattern, name, posix_ident).matched
 }

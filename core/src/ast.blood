@@ -82,6 +82,7 @@ pub struct SimpleCmd {
     pub assigns: Vec<(str, Word)>
     pub args: Vec<Word>
     pub redirs: Vec<Redirect>
+    pub line: u64
 }
 
 pub enum Command {
@@ -93,13 +94,13 @@ pub enum Command {
     While { until: bool, cond: Box<Command>, body: Box<Command> }
     For { name: str, words: Option<Vec<Word>>, body: Box<Command> }
     Case { word: Word, arms: Vec<(Vec<Word>, Command)> }
-    Function { name: str, body: Box<Command>, redirs: Vec<Redirect>, trace: str }
+    Function { name: str, body: Box<Command>, redirs: Vec<Redirect>, trace: str, line: u64 }
     AnonCall { body: Box<Command>, args: Vec<Word>, redirs: Vec<Redirect>, trace: str }
     Redirected { body: Box<Command>, redirs: Vec<Redirect> }
     Group(Box<Command>)
     Subshell(Box<Command>)
     Arith { expr: str }
-    Cond { expr: str }
+    Cond { expr: str, line: u64 }
     Located { line: u64, body: Box<Command> }
     Noop
 }

@@ -13,7 +13,7 @@ pub fn is_builtin(name: str) -> bool {
         // Final-wiring builtins whose helpers live in builtins_more.blood.
         name == "read" || name == "getopts" || name == "alias" ||
         name == "unalias" || name == "setopt" || name == "unsetopt" ||
-        name == "trap" || name == "ulimit" || name == "history" ||
+        name == "trap" || name == "ulimit" || name == "hash" || name == "history" ||
         name == "fc" || name == "time" || name == "emulate" ||
         name == "let" || name == "umask" || name == "whence" || name == "which" ||
         name == "autoload" || name == "unfunction" || name == "functions" || name == "coproc" ||
@@ -474,14 +474,8 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return zshb_more_status(result)
     }
-    if name == "history" || name == "fc" {
-        let table = zshb_hist_load(env)
-        let result = if name == "history" {
-            builtin_history(mut table, args)
-        } else {
-            builtin_fc(mut table, args)
-        }
-        zshb_hist_save(mut env, table)
+    if name == "hash" || name == "history" || name == "fc" {
+        let result = zh_fc_env(mut env, name.clone(), args)
         out.push(result.out.clone())
         if result.err.len() > 0 {
             err.push(zshb_builtin_err_prefix(env, name.clone(), args.clone(), 0))
@@ -619,8 +613,13 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     }
     if name == "." || name == "source" {
         if args.len() == 0 { return er(0) }
-        let path = shell_resolve_path(env, args[0].clone())
-        let mut_zwc_src = ""
+        let mut_path = shell_resolve_path(env, args[0].clone())
+        if !mut_path.starts_with("/") {
+            let cwdp = zshb_scalar(env, "PWD".clone())
+            if cwdp.len() > 0 { mut_path = "${cwdp}/${mut_path}" }
+        }
+        let path = mut_path
+        let mut_src = ""
         let zwc_path = "${path}.zwc"
         let zwc_exists = std.sys.Fs.exists(zwc_path.clone()) catch { _ => false }
         let mut_use_zwc = zwc_exists
@@ -640,7 +639,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             let desc = if slash + 1 < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }
             let zload = zshb_zwc_load(zbytes, desc)
             if zload.status == 0 {
-                mut_zwc_src = zload.source
+                mut_src = zload.source
             } else if zload.status == 1 {
                 let pfx = zshb_arith_prefix(env, "source ${args[0].clone()}")
                 err.push(pfx)
@@ -649,10 +648,20 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                 err.push("\n")
             }
         }
-        let src = if mut_zwc_src.len() > 0 {
-            mut_zwc_src
-        } else {
-            std.sys.Fs.read_text(path) catch { _ => {
+        let mut_read_ok = mut_src.len() > 0
+        if !mut_read_ok {
+            let raw_bytes = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
+            if raw_bytes.len() == 0 {
+                let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+                if !exists { mut_read_ok = false } else { mut_read_ok = true }
+            } else {
+                mut_read_ok = true
+            }
+            if mut_read_ok {
+                mut_src = zshb_bytes_to_internal(raw_bytes.view_of())
+            }
+        }
+        if !mut_read_ok {
             if name == "source" {
                 err.push("zsh-blood: source: cannot open ")
                 err.push(args[0].clone())
@@ -666,9 +675,9 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             err.push("\n")
             if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
             return er(127)
-        } }
         }
-        let script = syntax.parse_lines(src) catch { e => {
+        let src = mut_src
+        let script = syntax.parse_lines(src.clone()) catch { e => {
             err.push("${args[0].clone()}:${e.line}: ")
             err.push(e.message)
             err.push("\n")
@@ -680,10 +689,20 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         if args.len() > 1 {
             env.positional = args.slice(1, args.len())
         }
+        let had_sf = env.vars.contains("__zshb_src_file".clone())
+        let prev_sf = zshb_scalar(env, "__zshb_src_file".clone())
+        let had_st = env.vars.contains("__zshb_src_text".clone())
+        let prev_st = zshb_scalar(env, "__zshb_src_text".clone())
+        env.vars.insert("__zshb_src_file".clone(), core.Variable.Scalar { value: args[0].clone(), exported: false, readonly: false })
+        env.vars.insert("__zshb_src_text".clone(), core.Variable.Scalar { value: src.clone(), exported: false, readonly: false })
         let disp = args[0].clone()
         zshb_ctx_set(mut env, disp.clone(), disp, 0, -1)
         env_set_scalar(mut env, "__zshb_cur_line".clone(), "0".clone(), false)
         let sres = run_script_state(mut env, script)
+        if had_sf { env.vars.insert("__zshb_src_file".clone(), core.Variable.Scalar { value: prev_sf, exported: false, readonly: false }) }
+        else { let _ = env.vars.remove("__zshb_src_file".clone()) }
+        if had_st { env.vars.insert("__zshb_src_text".clone(), core.Variable.Scalar { value: prev_st, exported: false, readonly: false }) }
+        else { let _ = env.vars.remove("__zshb_src_text".clone()) }
         env.positional = saved_pos
         zshb_ctx_restore(mut env, src_snap)
         restore_scalar(mut env, "__zshb_cur_line", src_cur)
@@ -1080,6 +1099,150 @@ fn zshb_hist_save(mut env: core.Env, table: HistoryTable) {
     )
 }
 
+/// Append one line to the shell history table (used by `print -s`).
+pub fn zshb_history_add(mut env: core.Env, line: str) {
+    let table = zshb_hist_load(env)
+    history_push(mut table, line)
+    zshb_hist_save(mut env, table)
+}
+
+fn zh_pad5(n: u64) -> str {
+    let digits = std.text.show(n)
+    let out = ""
+    let pad = if digits.len() < 5 { 5 - digits.len() } else { 0 }
+    let k: u64 = 0
+    while k < pad {
+        out.push(" ")
+        k += 1
+    }
+    out.push(digits)
+    out
+}
+
+fn zh_hist_render(entries: Vec<str>, numbered: bool) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < entries.len() {
+        if numbered {
+            out.push(zh_pad5(i + 1))
+            out.push("  ")
+        }
+        let entry = entries.get_cloned(i) ?? ""
+        out.push(entry.replace("\n", "\\n"))
+        out.push("\n")
+        i += 1
+    }
+    out
+}
+
+fn zh_parse_nonneg(s: str) -> i64 {
+    let v: i64 = 0
+    let i: u64 = 0
+    if s.len() == 0 { return -1 }
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48 || c > 57 { return -1 }
+        v = v * 10 + (c - 48).to_i64()
+        i += 1
+    }
+    v
+}
+
+fn zh_fc_env(mut env: core.Env, name: str, args: Vec<str>) -> MoreResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let want_list = args.len() == 0
+    let numbered = true
+    let has_p = false
+    let op: i32 = 0
+    let filename = ""
+    let ai: u64 = 0
+    while ai < args.len() {
+        let a = args[ai].clone()
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let mut_k = 1
+            while mut_k < a.len() {
+                let ch = a.byte(mut_k)
+                if ch == 108 { want_list = true }
+                else if ch == 110 { numbered = false }
+                else if ch == 112 { has_p = true }
+                else if ch == 87 { op = 1 }
+                else if ch == 82 { op = 2 }
+                else if ch == 65 { op = 3 }
+                else if ch == 73 { }
+                else { }
+                mut_k += 1
+            }
+        } else if filename.len() == 0 {
+            filename = a.clone()
+        }
+        ai += 1
+    }
+    let table = zshb_hist_load(env)
+    let entries = table.entries.clone()
+    if has_p {
+        entries = Vec.new<str>()
+    }
+    if op == 1 {
+        // -W: write at most SAVEHIST entries (0/unset means all).
+        let savehist = zh_parse_nonneg(env_get_scalar(env, "SAVEHIST"))
+        let start: u64 = if savehist > 0 && entries.len() > savehist.to_u64() {
+            entries.len() - savehist.to_u64()
+        } else { 0 }
+        let text = ""
+        let k = start
+        while k < entries.len() {
+            let entry = entries.get_cloned(k) ?? ""
+            text.push(entry.replace("\n", "\\n"))
+            text.push("\n")
+            k += 1
+        }
+        let path = if filename.len() > 0 { filename.clone() } else { env_get_scalar(env, "HISTFILE") }
+        if path.len() > 0 {
+            let _ = std.sys.Fs.write(path, zshb_internal_to_bytes(text)) catch { _ => () }
+        }
+        let loaded = HistoryTable { entries: entries.clone() }
+        zshb_hist_save(mut env, loaded)
+        return bm_mr_ok()
+    }
+    if op == 2 || op == 3 {
+        let path = if filename.len() > 0 { filename.clone() } else { env_get_scalar(env, "HISTFILE") }
+        if path.len() > 0 {
+            let bytes = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
+            if bytes.len() > 0 {
+                let text = zshb_bytes_to_internal(bytes.view_of())
+                let lines = text.split("\n")
+                let li: u64 = 0
+                while li < lines.len() {
+                    let ln = lines.get_cloned(li) ?? ""
+                    if ln.len() > 0 {
+                        entries.push(ln)
+                    }
+                    li += 1
+                }
+            }
+        }
+        let loaded = HistoryTable { entries: entries.clone() }
+        zshb_hist_save(mut env, loaded)
+        if !want_list { return bm_mr_ok() }
+    }
+    if want_list || (op == 0 && args.len() == 0) {
+        if entries.len() == 0 {
+            if filename.len() > 0 && zh_parse_nonneg(filename) < 0 {
+                return bm_mr_err(1, "event not found: ${filename}", false, "fc", false)
+            }
+            return bm_mr_err(1, "no such event: 1", false, "fc", false)
+        }
+        let _ = name
+        let loaded = HistoryTable { entries: entries.clone() }
+        zshb_hist_save(mut env, loaded)
+        return bm_mr_out(zh_hist_render(entries, numbered))
+    }
+    if op == 0 {
+        // Plain `fc -l` handled above; remaining editing modes are unsupported.
+        return bm_mr_err(1, "fc: history editing/re-execution is not supported in this build", false, "fc", false)
+    }
+    bm_mr_ok()
+}
+
 // ---- getopts cursor ------------------------------------------------------
 
 fn zshb_go_load(env: core.Env) -> GetoptsState {
@@ -1312,7 +1475,7 @@ fn which_format_cmd(cmd: core.Command, level: u64, unit: str) -> str {
             if sc.args.len() == 0 { out.push(" ") }
             out.push("\n")
         }
-        .Cond { expr } => {
+        .Cond { expr, .. } => {
             out.push(pad.clone())
             out.push("[[ ${expr} ]]\n")
         }
@@ -1402,13 +1565,63 @@ fn zshb_source_line(env: core.Env, needle: str) -> u64 needs { std.sys.Fs } {
 
 /// Full zsh-style `path:line: command not found: name` diagnostic when the
 /// source line is recoverable, otherwise the historical shell-prefixed form.
+fn zshb_meta_display(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let info = zshb_q_char(s.clone(), i)
+        let end = info.0
+        if end <= i { break }
+        if info.2 {
+            let raw = info.3
+            if raw >= 128 {
+                out.push("\\M-")
+                let low = raw - 128
+                if low >= 32 && low < 127 {
+                    out.push(std.text.from_scalar(low.to_u32()))
+                } else if low < 32 {
+                    out.push("\\C-")
+                    out.push(std.text.from_scalar((64 + low).to_u32()))
+                } else {
+                    out.push("\\C-?")
+                }
+            } else {
+                out.push("\\C-")
+                if raw >= 1 && raw <= 26 { out.push(std.text.from_scalar((64 + raw).to_u32())) }
+                else if raw == 127 { out.push("?") }
+                else { out.push("?") }
+            }
+            i = end
+            continue
+        }
+        out.push(s[i..end].clone())
+        i = end
+    }
+    out
+}
+
 fn zshb_notfound_message(env: core.Env, name: str) -> str needs { std.sys.Fs } {
     let curline = match env.vars.lookup("__zshb_cur_line".clone()) {
         .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
         _ => 0,
     }
     let ctx_src = zshb_scalar(env, "__zshb_ctx_src".clone())
-    let body = if name.contains("/") { "no such file or directory: ${name}" } else { "command not found: ${name}" }
+    let dname = zshb_meta_display(name.clone())
+    let body = if name.contains("/") { "no such file or directory: ${name}" } else { "command not found: ${dname}" }
+    let sfile = zshb_scalar(env, "__zshb_src_file".clone())
+    if sfile.len() > 0 {
+        let stext = zshb_scalar(env, "__zshb_src_text".clone())
+        let slines = stext.lines()
+        let si: u64 = 0
+        while si < slines.len() {
+            let t = slines[si].clone()
+            if t.contains(name.clone()) || t.trim().starts_with(name.clone()) {
+                return "${sfile}:${si + 1}: command not found: ${dname}"
+            }
+            si += 1
+        }
+        return "${sfile}:1: command not found: ${dname}"
+    }
     let eval_src = zshb_scalar(env, "__zshb_eval_src".clone())
     if eval_src.len() > 0 || ctx_src == "(eval)" {
         if curline > 0 {
@@ -1452,7 +1665,7 @@ fn zshb_notfound_message(env: core.Env, name: str) -> str needs { std.sys.Fs } {
     if line > 0 && path.contains("/") {
         "${path}:${line}: ${body}"
     } else {
-        "zsh: command not found: ${name}"
+        "zsh: ${body}"
     }
 }
 
@@ -1460,20 +1673,46 @@ fn zshb_notfound_message(env: core.Env, name: str) -> str needs { std.sys.Fs } {
 /// is enabled. Format: `+<script>:<line>> <command>` (or `+<script>>` when
 /// the line cannot be recovered). Only the common builtin/argument form is
 /// reconstructed; quoting fidelity is a later parity stage.
-pub fn zshb_xtrace(env: core.Env, name: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
-    let on = match env.options.lookup("xtrace") {
+pub fn zshb_xtrace_on(env: core.Env) -> bool {
+    match env.options.lookup("xtrace") {
         .Some(v) => v,
         .None => match env.options.lookup("XTRACE") {
             .Some(v) => v,
             .None => env.option_enabled("xtrace"),
         },
     }
-    if !on { return }
-    let cmd = if args.len() > 0 {
-        "${name} ${std.text.join(args.clone(), " ")}"
-    } else {
-        name.clone()
+}
+
+fn zshb_xtrace_quote(a: str) -> str {
+    if a.len() == 0 { return "''".clone() }
+    let simple = true
+    let i: u64 = 0
+    while i < a.len() {
+        let c = a.byte(i)
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+            c == 95 || c == 47 || c == 46 || c == 45 || c == 58 || c == 64 || c == 43 || c == 44 || c == 61
+        if !ok { simple = false; break }
+        i += 1
     }
+    if simple { return a.clone() }
+    let out = "'"
+    let j: u64 = 0
+    while j < a.len() {
+        if a.byte(j) == 39 {
+            out.push("'\\''")
+            j += 1
+            continue
+        }
+        let len = p_char_len(a.clone(), j)
+        out.push(a[j..j + len].clone())
+        j += len
+    }
+    out.push("'")
+    out
+}
+
+fn zshb_xtrace_prefix(env: core.Env, fallback_name: str, fallback_line: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let frame = zshb_scalar(env, "__zshb_cur_frame".clone())
     let fnname = zshb_scalar(env, "__zshb_fnname".clone())
     let evcur = zshb_scalar(env, "__zshb_eval_cursor".clone())
@@ -1482,6 +1721,8 @@ pub fn zshb_xtrace(env: core.Env, name: str, args: Vec<str>) needs { std.sys.Fs,
         "(eval)".clone()
     } else if fnname.len() > 0 {
         fnname.clone()
+    } else if fallback_name.len() > 0 {
+        fallback_name.clone()
     } else {
         env.argv0.clone()
     }
@@ -1489,9 +1730,10 @@ pub fn zshb_xtrace(env: core.Env, name: str, args: Vec<str>) needs { std.sys.Fs,
         if evcur.len() > 0 && evcur != "0" { evcur.clone() } else { "1".clone() }
     } else if frame == "func" {
         if fnline.len() > 0 { fnline.clone() } else { "0".clone() }
+    } else if fallback_line.len() > 0 && fallback_line != "0" {
+        fallback_line.clone()
     } else {
-        let needle = if args.len() > 0 { args[0].clone() } else { name.clone() }
-        let ln = zshb_source_line(env, needle)
+        let ln = zshb_source_line(env, fallback_name)
         if ln > 0 {
             "${ln}"
         } else if evcur.len() > 0 && evcur != "0" {
@@ -1526,9 +1768,65 @@ pub fn zshb_xtrace(env: core.Env, name: str, args: Vec<str>) needs { std.sys.Fs,
         expanded.push_byte(pb[pi])
         pi += 1
     }
-    let text = "${expanded.into_str_lossy()}${cmd}\n"
-    let bytes = std.bytes.of_str(text)
-    std.sys.Stdio.write_err_bytes(bytes.view_of()) catch { _ => () }
+    expanded.into_str_lossy()
+}
+
+fn zshb_xtrace_write(env: core.Env, text: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let cap_err = zshb_scalar(env, "__zshb_cap_err".clone())
+    if cap_err.len() > 0 && cap_err != "__parent_err__" && cap_err != "__parent_out__" {
+        append_output_file(cap_err, text)
+    } else {
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str(text).view_of()) catch { _ => () }
+    }
+}
+
+pub fn zshb_xtrace_line(mut env: core.Env, cmd: str) -> ()
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if !zshb_xtrace_on(env) { return }
+    let prefix = zshb_xtrace_prefix(env, "".clone(), "".clone())
+    let text = "${prefix}${cmd}\n"
+    zshb_xtrace_write(env, text)
+}
+
+pub fn zshb_xtrace(env: core.Env, name: str, args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if !zshb_xtrace_on(env) { return }
+    let cmd = if args.len() > 0 {
+        let out = zshb_xtrace_quote(name.clone())
+        for a in args {
+            out.push(" ")
+            let eq = a.find("=") catch { _ => 0 }
+            if eq > 0 && eq < a.len() {
+                let left = a[0..eq].clone()
+                let okname = left.len() > 0 && {
+                    let isok = true
+                    let k: u64 = 0
+                    while k < left.len() {
+                        let c = left.byte(k)
+                        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) { isok = false; break }
+                        k += 1
+                    }
+                    isok
+                }
+                if okname {
+                    let right = a[eq + 1..a.len()].clone()
+                    out.push(left)
+                    out.push("=")
+                    out.push(zshb_xtrace_quote(right))
+                    continue
+                }
+            }
+            out.push(zshb_xtrace_quote(a))
+        }
+        out
+    } else {
+        zshb_xtrace_quote(name.clone())
+    }
+    let needle = if args.len() > 0 { args[0].clone() } else { name.clone() }
+    let prefix = zshb_xtrace_prefix(env, name.clone(), "".clone())
+    let _ = needle
+    let text = "${prefix}${cmd}\n"
+    zshb_xtrace_write(env, text)
 }
 
 fn zshb_pad_spaces(s: str, width: u64) -> str {

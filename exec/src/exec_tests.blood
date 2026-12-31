@@ -17,6 +17,7 @@ fn test_simple(move args: Vec<core.Word>, move redirs: Vec<core.Redirect>) -> co
         assigns: [],
         args,
         redirs,
+        line: 0,
     })
 }
 
@@ -25,6 +26,7 @@ fn test_assign(name: str, value: str) -> core.Command {
         assigns: [(name.clone(), test_lit(value))],
         args: [],
         redirs: [],
+        line: 0,
     })
 }
 
@@ -455,6 +457,7 @@ test "stage4 background script serializes state and resets ordinary traps" {
             body: std.Box.new(body),
             redirs: Vec.new<core.Redirect>(),
             trace: "".clone(),
+            line: 0,
         })
         zshb_trap_table_set(mut env, "TERM".clone(), "print SHOULD_NOT_RUN".clone())
         zshb_trap_table_set(mut env, "ZERR".clone(), "print zerr_kept".clone())

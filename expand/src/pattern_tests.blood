@@ -1,0 +1,32 @@
+namespace expand
+
+test "pattern classes match unicode and identifiers" {
+    assert pattern_match("[[:alpha:]]##", "Ἐν")
+    assert !pattern_match("[[:alpha:]]##", "Ἐν.")
+    assert pattern_match("?", "ホ")
+    assert pattern_match_capture("[[:IDENT:]]", "é", false).matched
+    assert !pattern_match_capture("[[:IDENT:]]", "é", true).matched
+    assert pattern_match_capture("[0-9](#c3)", "123", false).matched
+    assert !pattern_match_capture("[0-9](#c3)", "12", false).matched
+}
+
+test "pattern backreferences capture character offsets" {
+    let cap = pattern_match_capture("(#b)t(én)(éb)reux", "ténébreux", false)
+    assert cap.matched
+    assert cap.groups.len() == 2
+    assert cap.groups[0].text == "én"
+    assert cap.groups[0].begin == 2
+    assert cap.groups[0].end == 3
+    assert cap.groups[1].text == "éb"
+    assert cap.groups[1].begin == 4
+    assert cap.groups[1].end == 5
+}
+
+test "pattern invalid byte sentinels do not match unicode letters" {
+    let bad = ""
+    let badcp: u64 = 0xE003
+    std.text.push_scalar(mut bad, badcp.to_u32())
+    assert pattern_match_capture("[[:INVALID:]]", bad, false).matched
+    assert !pattern_match_capture("[[:alpha:]]", bad, false).matched
+    assert pattern_match_capture("*é*", "é", false).matched
+}

@@ -366,6 +366,7 @@ test "explicit exit is distinguished from internal error exits" {
             assigns: [],
             args: [core.Word { parts: [core.WordPart.Lit { text: "exit", quote: core.QuoteKind.Unquoted }] }, core.Word { parts: [core.WordPart.Lit { text: "4", quote: core.QuoteKind.Unquoted }] }],
             redirs: [],
+            line: 0,
         })] }
         let r = exec.run_script_state(mut env, exit_cmd)
         assert r.exit_shell

@@ -292,7 +292,16 @@ fn ar_logical_len(s: str) -> u64 {
     while i < s.len() {
         match ar_sentinel_at(s, i) {
             .Some(p) => { n += 1; i = p.1 }
-            .None => { n += 1; i += 1 }
+            .None => {
+                let b = s.byte(i)
+                let cl: u64 = if b < 128 { 1 }
+                    else if b >= 0xC2 && b <= 0xDF { 2 }
+                    else if b >= 0xE0 && b <= 0xEF { 3 }
+                    else if b >= 0xF0 && b <= 0xF4 { 4 }
+                    else { 1 }
+                n += 1
+                i = if i + cl > s.len() { s.len() } else { i + cl }
+            }
         }
     }
     n
@@ -302,7 +311,20 @@ fn ar_first_char_code(s: str) -> i64 {
     if s.len() == 0 { return 0 }
     match ar_sentinel_at(s, 0) {
         .Some(p) => p.0.to_i64(),
-        .None => s.byte(0).to_i64(),
+        .None => {
+            let b = s.byte(0)
+            if b < 128 { return b.to_i64() }
+            if b >= 0xC2 && b <= 0xDF && s.len() >= 2 {
+                return (((b & 31).to_i64()) << 6) | (s.byte(1) & 63).to_i64()
+            }
+            if b >= 0xE0 && b <= 0xEF && s.len() >= 3 {
+                return (((b & 15).to_i64()) << 12) | (((s.byte(1) & 63).to_i64()) << 6) | (s.byte(2) & 63).to_i64()
+            }
+            if b >= 0xF0 && b <= 0xF4 && s.len() >= 4 {
+                return (((b & 7).to_i64()) << 18) | (((s.byte(1) & 63).to_i64()) << 12) | (((s.byte(2) & 63).to_i64()) << 6) | (s.byte(3) & 63).to_i64()
+            }
+            b.to_i64()
+        },
     }
 }
 
@@ -651,6 +673,18 @@ fn char_code_escape(src: str, pos: u64) -> (u64, i64) fails { core.ParseError } 
         if e == 92 { return (pos + 2, 92) }
         return (pos + 2, e.to_i64())
     }
+    if c >= 0xC2 && c <= 0xDF && pos + 1 < src.len() {
+        let cp = (((c & 31).to_i64()) << 6) | (src.byte(pos + 1) & 63).to_i64()
+        return (pos + 2, cp)
+    }
+    if c >= 0xE0 && c <= 0xEF && pos + 2 < src.len() {
+        let cp = (((c & 15).to_i64()) << 12) | (((src.byte(pos + 1) & 63).to_i64()) << 6) | (src.byte(pos + 2) & 63).to_i64()
+        return (pos + 3, cp)
+    }
+    if c >= 0xF0 && c <= 0xF4 && pos + 3 < src.len() {
+        let cp = (((c & 7).to_i64()) << 18) | (((src.byte(pos + 1) & 63).to_i64()) << 12) | (((src.byte(pos + 2) & 63).to_i64()) << 6) | (src.byte(pos + 3) & 63).to_i64()
+        return (pos + 4, cp)
+    }
     (pos + 1, c.to_i64())
 }
 
@@ -795,10 +829,66 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
             return (q, parse_value_string(mut env, raw)?, no_lv())
         }
         if is_alpha(n) {
-            let (q, name) = parse_name(src, p2)?
+            let (q0, name) = parse_name(src, p2)?
+            let q = skip_ws(src, q0)
+            if q < src.len() && src.byte(q) == 91 {
+                let close = q + 1
+                while close < src.len() && src.byte(close) != 93 { close += 1 }
+                if close >= src.len() { fail arith_err("expected ']' in arithmetic subscript") }
+                let sub = src[q + 1..close].clone()
+                let comma: i64 = -1
+                let ci0: u64 = 0
+                while ci0 < sub.len() {
+                    if sub.byte(ci0) == 44 && comma < 0 { comma = ci0.to_i64() }
+                    ci0 += 1
+                }
+                let mut_val: Num = num_i(0)
+                let arr_vals: Vec<str> = match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Array { values, .. }) => values.clone(),
+                    _ => Vec.new<str>(),
+                }
+                if arr_vals.len() > 0 {
+                    let (_, idx_num, _lvx) = parse_expr(mut env, sub.clone(), 0, dry)?
+                    let idx_n = num_to_i(idx_num)
+                    let len_i = arr_vals.len().to_i64()
+                    let z = if idx_n > 0 { idx_n - 1 } else { len_i + idx_n }
+                    let picked = if z >= 0 && z < len_i { arr_vals.get_cloned(z.to_u64()) ?? "" } else { "".clone() }
+                    mut_val = parse_value_string(mut env, picked)?
+                } else {
+                    let raw = env_scalar_opt(env, name.clone()) ?? ""
+                    if raw.len() == 0 {
+                        mut_val = num_i(0)
+                    } else if comma >= 0 {
+                        let ci = comma.to_u64()
+                        let lo_t = sub[0..ci].clone()
+                        let hi_t = sub[ci + 1..sub.len()].clone()
+                        let (_, lon, _lv1) = parse_expr(mut env, lo_t, 0, dry)?
+                        let (_, hin, _lv2) = parse_expr(mut env, hi_t, 0, dry)?
+                        let lo = num_to_i(lon)
+                        let hi = num_to_i(hin)
+                        let n = raw.len().to_i64()
+                        let a = if lo > 0 { lo - 1 } else { n + lo }
+                        let b = if hi > 0 { hi - 1 } else { n + hi }
+                        let aa = if a < 0 { 0 } else if a >= n { n - 1 } else { a }
+                        let bb = if b < 0 { 0 } else if b >= n { n - 1 } else { b }
+                        let piece = if aa <= bb && n > 0 {
+                            raw[aa.to_u64()..(bb + 1).to_u64()].clone()
+                        } else { "".clone() }
+                        mut_val = parse_value_string(mut env, piece)?
+                    } else {
+                        let (_, idxn, _lv3) = parse_expr(mut env, sub.clone(), 0, dry)?
+                        let idx_n = num_to_i(idxn)
+                        let n = raw.len().to_i64()
+                        let z = if idx_n > 0 { idx_n - 1 } else { n + idx_n }
+                        let piece = if z >= 0 && z < n { raw[z.to_u64()..(z + 1).to_u64()].clone() } else { "".clone() }
+                        mut_val = parse_value_string(mut env, piece)?
+                    }
+                }
+                return (close + 1, mut_val, no_lv())
+            }
             let raw = env_scalar_opt(env, name.clone()) ?? ""
-            if raw.len() == 0 { return (q, num_i(0), no_lv()) }
-            return (q, parse_value_string(mut env, raw)?, no_lv())
+            if raw.len() == 0 { return (q0, num_i(0), no_lv()) }
+            return (q0, parse_value_string(mut env, raw)?, no_lv())
         }
         fail arith_err("unsupported $ form in arithmetic")
     }

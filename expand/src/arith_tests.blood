@@ -66,3 +66,16 @@ test "arith unary minus and not" {
     let got2 = eval_arith(env, "!0")?
     assert got2 == 1
 }
+
+
+test "arith unicode character codes and char subscripts" {
+    let env = core.Env.new()
+    let got = eval_arith(env, "##α")?
+    assert got == 945
+    env.set_scalar("greek", "α")
+    let got2 = eval_arith(env, "#greek")?
+    assert got2 == 945
+    env.set_scalar("word", "123456")
+    let got3 = eval_arith(env, "$$word[2,3]")?
+    assert got3 == 23
+}

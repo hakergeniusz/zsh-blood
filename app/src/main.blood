@@ -258,7 +258,7 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                         force_interactive = true
                     } else if ch == 'f' {
                         no_rcs = true
-                    } else if ch == 'l' {
+                    } else if ch == 'l' || ch == 'g' {
                     } else if ch == 'd' {
                     } else if ch == 'x' {
                         opts.push(("XTRACE".clone(), true))
@@ -415,8 +415,12 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
             if mut_base == "sh" || mut_base == "ksh" || mut_base == "zsh" || mut_base == "csh" {
                 exec.zshb_install_emulation(mut env, emode, true)
             }
+            if mut_base == "sh" || mut_base == "ksh" {
+                env.options.insert("SH_OPTION_LETTERS".clone(), true)
+            }
             mut_argv0 = argv0_env.clone()
         }
+        let _ = env.vars.remove("ARGV0".clone())
     }
     match env.vars.lookup("__ZSHB_ARGV0".clone()) {
         .Some(core.Variable.Scalar { value, .. }) => {
@@ -763,6 +767,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
 
     let pending = ""
     let last_status: i32 = 0
+    let hist_state = HistState.new()
     loop {
         let continuation = pending.len() > 0
         let prompt = current_prompt(env, host_fallback.clone(), continuation)
@@ -785,6 +790,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                 continue
             },
             lineedit.LineResult.Line(line) => {
+                let line = history_expand_line(mut hist_state, line.clone())
                 if !raw_input {
                     // The raw editor records submitted lines itself; the cooked
                     // fallback does not, so keep history consistent for -i pipes.

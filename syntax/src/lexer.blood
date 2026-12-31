@@ -79,7 +79,7 @@ fn is_digit(b: u8) -> bool {
 }
 
 fn is_name_start(b: u8) -> bool {
-    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b >= 128
 }
 
 fn is_name_cont(b: u8) -> bool {
@@ -94,6 +94,33 @@ fn is_word_break(b: u8) -> bool {
     is_space(b) || is_newline(b) || is_op_start(b)
 }
 
+fn is_hash_extglob(src: str, hash_i: u64) -> bool {
+    let n = src.len()
+    let j = hash_i + 1
+    if j >= n { return false }
+    let first = src.byte(j)
+    if first == 99 {
+        j += 1
+        let digits = j
+        while j < n && src.byte(j) >= 48 && src.byte(j) <= 57 { j += 1 }
+        return j > digits && j < n && src.byte(j) == 41
+    }
+    let ok_first = first == 98 || first == 66 || first == 109 || first == 77 ||
+        first == 105 || first == 73 || first == 108 || first == 115 || first == 83
+    if !ok_first { return false }
+    j += 1
+    while j < n {
+        let b = src.byte(j)
+        if b == 41 { return true }
+        if b == 98 || b == 66 || b == 109 || b == 77 || b == 105 || b == 73 || b == 108 || b == 115 || b == 83 {
+            j += 1
+            continue
+        }
+        return false
+    }
+    false
+}
+
 fn Lexer.skip_space_and_comments(mut l: Lexer) -> bool {
     let saw_nl = false
     loop {
@@ -101,8 +128,16 @@ fn Lexer.skip_space_and_comments(mut l: Lexer) -> bool {
             let _ = l.bump()
         }
         if !l.at_end() && l.peek() == 35 {
-            while !l.at_end() && !is_newline(l.peek()) {
-                let _ = l.bump()
+            let comment = true
+            if l.i > 0 && l.src.byte(l.i - 1) == 40 && is_hash_extglob(l.src.clone(), l.i) {
+                comment = false
+            }
+            if comment {
+                while !l.at_end() && !is_newline(l.peek()) {
+                    let _ = l.bump()
+                }
+            } else {
+                break
             }
         } else {
             break
@@ -756,6 +791,13 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
         let _ = l.bump()
         return out
     }
+    if n == 0xEE && l.i + 2 < l.len {
+        let b1 = l.src.byte(l.i + 1)
+        let b2 = l.src.byte(l.i + 2)
+        if (b1 == 0x80 || b1 == 0x81) && b2 >= 0x80 && b2 <= 0xBF {
+            return out
+        }
+    }
     if is_name_start(n) {
         while !l.at_end() && is_name_cont(l.peek()) {
             let chunk = l.char_chunk()
@@ -1268,12 +1310,16 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
                 continue
             }
             if !l.at_end() && l.peek() == 35 {
-                // comment: only if at start or after whitespace/operator context.
-                // Lexer is called here after spaces; treat # as comment.
-                while !l.at_end() && !is_newline(l.peek()) {
-                    let _ = l.bump()
+                let mut_comment = true
+                if l.i > 0 && l.src.byte(l.i - 1) == 40 && is_hash_extglob(l.src.clone(), l.i) {
+                    mut_comment = false
                 }
-                continue
+                if mut_comment {
+                    while !l.at_end() && !is_newline(l.peek()) {
+                        let _ = l.bump()
+                    }
+                    continue
+                }
             }
             break
         }
