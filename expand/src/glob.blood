@@ -759,3 +759,143 @@ pub fn expand_glob(pattern: str) -> Vec<str>
 {
     expand_glob_opts(pattern, GlobOptions.new())?
 }
+
+// --- extendedglob support (`#`, `##`, `~`, `^`) -------------------------
+
+fn glx_atom_end(pat: str, pi: u64) -> u64 {
+    if pi >= pat.len() { return pi }
+    let pc = pat.byte(pi)
+    if pc == 92 { return if pi + 1 < pat.len() { pi + 2 } else { pi + 1 } }
+    if pc == 91 {
+        match gl_parse_class(pat.clone(), pi) {
+            .Some(c) => return c.close + 1,
+            .None => return pi + 1,
+        }
+    }
+    pi + 1
+}
+
+fn glx_atom_ok(pat: str, pi: u64, ae: u64, nc: u8) -> bool {
+    if pi >= pat.len() { return false }
+    let pc = pat.byte(pi)
+    if pc == 63 { return true }
+    if pc == 92 {
+        if pi + 1 >= pat.len() { return nc == 92 }
+        return pat.byte(pi + 1) == nc
+    }
+    if pc == 91 {
+        match gl_parse_class(pat.clone(), pi) {
+            .Some(c) => {
+                let inside = gl_class_contains(pat, c, nc)
+                return if c.neg { !inside } else { inside }
+            }
+            .None => return nc == 91,
+        }
+    }
+    let _ = ae
+    pc == nc
+}
+
+fn glx_match_at(pat: str, pi: u64, name: str, ni: u64) -> bool {
+    let pl = pat.len()
+    let nl = name.len()
+    if pi >= pl { return ni >= nl }
+    let pc = pat.byte(pi)
+    if pc == 42 {
+        let k = pi + 1
+        loop {
+            if k >= pl || pat.byte(k) != 42 { break }
+            k += 1
+        }
+        if k >= pl { return true }
+        let j = ni
+        loop {
+            if glx_match_at(pat, k, name, j) { return true }
+            if j >= nl { break }
+            j += 1
+        }
+        return false
+    }
+    if ni >= nl { return false }
+    let nc = name.byte(ni)
+    let ae = glx_atom_end(pat, pi)
+    if ae < pl && pat.byte(ae) == 35 {
+        let double = ae + 1 < pl && pat.byte(ae + 1) == 35
+        let rest = if double { ae + 2 } else { ae + 1 }
+        let min: u64 = if double { 1 } else { 0 }
+        let maxc: u64 = 0
+        let pos = ni
+        while pos < nl && glx_atom_ok(pat, pi, ae, name.byte(pos)) {
+            maxc += 1
+            pos += 1
+        }
+        let k = maxc
+        loop {
+            if k >= min && glx_match_at(pat, rest, name, ni + k) { return true }
+            if k == 0 { break }
+            k -= 1
+        }
+        return false
+    }
+    if !glx_atom_ok(pat, pi, ae, nc) { return false }
+    glx_match_at(pat, ae, name, ni + 1)
+}
+
+fn gl_split_excl(pat: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let n = pat.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    let in_br = false
+    let depth: i64 = 0
+    while i < n {
+        let c = pat.byte(i)
+        if c == 92 && i + 1 < n { i += 2; continue }
+        if in_br {
+            if c == 93 { in_br = false }
+            i += 1
+            continue
+        }
+        if c == 91 { in_br = true; i += 1; continue }
+        if c == 40 { depth += 1; i += 1; continue }
+        if c == 41 { if depth > 0 { depth -= 1 }; i += 1; continue }
+        if c == 126 && depth == 0 {
+            out.push(pat[start..i].clone())
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(pat[start..n].clone())
+    out
+}
+
+/// Pattern match with zsh extendedglob semantics when `extended` is true.
+pub fn glob_match_ext(pattern: str, name: str, extended: bool) -> bool {
+    if !extended {
+        return glob_match(pattern, name)
+    }
+    let segs = gl_split_excl(pattern)
+    if segs.len() > 1 {
+        if !glob_match_ext(segs.get_cloned(0) ?? "", name.clone(), true) { return false }
+        let k: u64 = 1
+        while k < segs.len() {
+            if glob_match_ext(segs.get_cloned(k) ?? "", name.clone(), true) { return false }
+            k += 1
+        }
+        return true
+    }
+    if pattern.len() > 0 && pattern.byte(0) == 94 {
+        let rest = pattern[1..pattern.len()].clone()
+        return !glob_match_ext(rest, name, true)
+    }
+    let has_ext_meta = pattern.contains("#") || pattern.contains("~") || pattern.contains("^")
+    if !has_ext_meta && (gl_has_nonascii(pattern.clone()) || gl_has_nonascii(name.clone())) {
+        return glob_match(pattern, name)
+    }
+    let expanded = gl_expand_posix(pattern)
+    let alts = gl_expand_alts(expanded)
+    for a in alts {
+        if glx_match_at(a, 0, name.clone(), 0) { return true }
+    }
+    false
+}

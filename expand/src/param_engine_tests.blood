@@ -182,3 +182,64 @@ test "integer base and padding attribute formatting" {
     })
     assert format_attributed_value(env, "n", "42") == "16#02A"
 }
+
+test "debug substitution longest vs shortest" {
+    let env = core.Env.new()
+    env.set_scalar("x", "abc")
+    let a = expand_word(env, pe_param_word("x/b*/Q", .Double))?
+    assert pe_field(a, 0) == "aQ"
+    let b = expand_word(env, pe_param_word("(S)x/b*/Q", .Double))?
+    assert pe_field(b, 0) == "aQc"
+    assert pe_find_match("b*", "abc", 0, false, true, false).2 == true
+}
+
+test "substitution longest shortest anchors and zero length" {
+    let env = core.Env.new()
+    env.set_scalar("x", "abc")
+    assert pe_field(expand_word(env, pe_param_word("x/b*/Q", .Double))?, 0) == "aQ"
+    assert pe_field(expand_word(env, pe_param_word("(S)x/b*/Q", .Double))?, 0) == "aQc"
+    env.set_scalar("f", "abcdef")
+    assert pe_field(expand_word(env, pe_param_word("f/#abc/R", .Unquoted))?, 0) == "Rdef"
+    assert pe_field(expand_word(env, pe_param_word("f/%def/R", .Unquoted))?, 0) == "abcR"
+    assert pe_field(expand_word(env, pe_param_word("f/#bc/R", .Unquoted))?, 0) == "abcdef"
+    env.set_scalar("s", "abc")
+    assert pe_field(expand_word(env, pe_param_word("s//*/x", .Unquoted))?, 0) == "x"
+}
+
+test "numeric sorting compares embedded digit runs" {
+    let env = core.Env.new()
+    env.vars.insert("a", core.Variable.Array {
+        values: ["a117", "a17", "a6"],
+        exported: false,
+        readonly: false,
+    })
+    let out = expand_word(env, pe_param_word("(n)a", .Unquoted))?
+    assert pe_field(out, 0) == "a6"
+    assert pe_field(out, 1) == "a17"
+    assert pe_field(out, 2) == "a117"
+}
+
+test "extended glob repetition exclusion and negation" {
+    assert glob_match_ext("a#", "aa", true) == true
+    assert glob_match_ext("a#", "b", true) == false
+    assert glob_match_ext("?~b", "a", true) == true
+    assert glob_match_ext("?~b", "b", true) == false
+    assert glob_match_ext("^aa", "a", true) == true
+    assert glob_match_ext("^aa", "aa", true) == false
+    assert glob_match_ext("a#", "a#", false) == true
+}
+
+test "quoted characters in parameter patterns are literal" {
+    let env = core.Env.new()
+    env.set_scalar("h", "bcdef")
+    assert pe_field(expand_word(env, pe_param_word("h#['a-z']", .Unquoted))?, 0) == "bcdef"
+    env.set_scalar("h2", "-cdef")
+    assert pe_field(expand_word(env, pe_param_word("h2#['a-z']", .Unquoted))?, 0) == "cdef"
+}
+
+test "minimal quoting uses backslash for isolated single quote" {
+    let env = core.Env.new()
+    env.set_scalar("s", "no-it's-not")
+    let out = expand_word(env, pe_param_word("(q-)s", .Unquoted))?
+    assert pe_field(out, 0) == "no-it\\'s-not"
+}

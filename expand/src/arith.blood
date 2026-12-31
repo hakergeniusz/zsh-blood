@@ -327,7 +327,7 @@ fn parse_value_string(mut env: core.Env, raw: str) -> Num fails { core.ParseErro
 
 fn env_var_num(mut env: core.Env, name: str) -> Num fails { core.ParseError } {
     let low0 = lower_ascii(name.clone())
-    if low0 == "inf" { return num_f(std.f64.INFINITY) }
+    if low0 == "inf" && !posix_identifiers_enabled(env) { return num_f(std.f64.INFINITY) }
     if name == "EUID" || name == "UID" {
         match std.os.current_euid() {
             .Some(v) => return num_i(v.to_i64()),
@@ -358,8 +358,10 @@ fn env_var_num(mut env: core.Env, name: str) -> Num fails { core.ParseError } {
         _ => {}
     }
     let low = lower_ascii(name.clone())
-    if low == "infinity" { return num_f(std.f64.INFINITY) }
-    if low == "nan" { return num_f(std.f64.NAN) }
+    if !posix_identifiers_enabled(env) {
+        if low == "infinity" { return num_f(std.f64.INFINITY) }
+        if low == "nan" { return num_f(std.f64.NAN) }
+    }
     num_i(0)
 }
 
@@ -831,13 +833,16 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
             return (close + 1, val, lv)
         }
         // Reserved constants: Inf (case-insensitive, even if a variable with
-        // that name exists), Infinity (only when unset) and NaN.
+        // that name exists), Infinity (only when unset) and NaN.  In POSIX
+        // identifier mode all identifiers are variable references.
         let low = lower_ascii(name.clone())
-        if low == "inf" {
-            return (name_end, num_f(std.f64.INFINITY), no_lv())
-        }
-        if low == "nan" {
-            return (name_end, num_f(std.f64.NAN), no_lv())
+        if !posix_identifiers_enabled(env) {
+            if low == "inf" {
+                return (name_end, num_f(std.f64.INFINITY), no_lv())
+            }
+            if low == "nan" {
+                return (name_end, num_f(std.f64.NAN), no_lv())
+            }
         }
         let val = env_var_num(mut env, name.clone())?
         let lv = Lv { valid: true, name: name, has_idx: false, idx: 0 }

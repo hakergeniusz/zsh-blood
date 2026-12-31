@@ -360,22 +360,6 @@ fn pm_modifier_suffix_end(text: str, start: u64, n: u64) -> u64 {
     if any { pos } else { start }
 }
 
-fn is_unbraced_mod_letter(c: u8) -> bool {
-    c == 104 || c == 108 || c == 114 || c == 116 || c == 117 || c == 101
-}
-
-/// Scan unbraced parameter modifiers such as `:t` in `$1:t` and `$@:t`.
-fn scan_unbraced_mods(text: str, start: u64, n: u64) -> u64 {
-    let p = start
-    loop {
-        if p + 1 >= n || text.byte(p) != 58 { break }
-        let c = text.byte(p + 1)
-        if !is_unbraced_mod_letter(c) { break }
-        p += 2
-    }
-    p
-}
-
 fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind) -> PartResult fails { core.ParseError } {
     // i points at '$'
     if i + 1 >= n {
@@ -444,6 +428,55 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
                 }
                 let name = text[i + 2..j].clone()
                 return PartResult { part: core.WordPart.Param { body: "^${name}", quote: quote }, next: j }
+            }
+        }
+        return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
+    }
+    if b1 == 126 {
+        // `$~name`: force GLOB_SUBST activation on the expanded value.
+        let j = i + 2
+        if j < n {
+            let b = text.byte(j)
+            if is_special_param_byte(b) {
+                let name = text[j..j + 1].clone()
+                let me = pm_modifier_suffix_end(text, j + 1, n)
+                let body = if me > j + 1 { "~${name}${text[j + 1..me].clone()}" } else { "~${name}" }
+                return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: if me > j + 1 { me } else { j + 1 } }
+            }
+            if is_name_start_byte(b) {
+                j += 1
+                loop {
+                    if j >= n { break }
+                    if !is_name_cont_byte(text.byte(j)) { break }
+                    j += 1
+                }
+                let mut_body = text[i + 1..j].clone()
+                let mut_next = j
+                if j < n && text.byte(j) == 91 {
+                    let k = j + 1
+                    let depth: u64 = 1
+                    loop {
+                        if k >= n { break }
+                        let bk = text.byte(k)
+                        if bk == 92 && k + 1 < n { k += 2; continue }
+                        if bk == 91 { depth += 1 }
+                        else if bk == 93 {
+                            depth -= 1
+                            if depth == 0 { k += 1; break }
+                        }
+                        k += 1
+                    }
+                    if depth == 0 {
+                        mut_body = "${mut_body}${text[j..k].clone()}"
+                        mut_next = k
+                    }
+                }
+                let me = pm_modifier_suffix_end(text, mut_next, n)
+                if me > mut_next {
+                    mut_body = "${mut_body}${text[mut_next..me].clone()}"
+                    mut_next = me
+                }
+                return PartResult { part: core.WordPart.Param { body: mut_body, quote: quote }, next: mut_next }
             }
         }
         return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
@@ -649,6 +682,17 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
                 }
                 continue
             }
+            if bj == 34 {
+                j = j + 1
+                loop {
+                    if j >= n { break }
+                    let qj = text.byte(j)
+                    if qj == 92 && j + 1 < n { j = j + 2; continue }
+                    if qj == 34 { j = j + 1; break }
+                    j = j + 1
+                }
+                continue
+            }
             j = j + 1
         }
         let body = text[i + 2..j - 1].clone()
@@ -656,10 +700,9 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
     }
     if is_special_param_byte(b1) {
         let name = text[i + 1..i + 2].clone()
-        let mod_end = scan_unbraced_mods(text, i + 2, n)
-        if mod_end > i + 2 {
-            let body = "${name}${text[i + 2..mod_end].clone()}"
-            return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: mod_end }
+        let me = pm_modifier_suffix_end(text, i + 2, n)
+        if me > i + 2 {
+            return PartResult { part: core.WordPart.Param { body: "${name}${text[i + 2..me].clone()}", quote: quote }, next: me }
         }
         return PartResult { part: core.WordPart.Param { body: name, quote: quote }, next: i + 2 }
     }

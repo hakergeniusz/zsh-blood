@@ -1726,10 +1726,7 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
 }
 
 fn option_is_true(env: core.Env, key: str) -> bool {
-    match env.options.lookup(key.clone()) {
-        .Some(v) => v,
-        .None => false,
-    }
+    env.option_enabled(key)
 }
 
 fn sh_word_split_enabled(env: core.Env) -> bool {
@@ -1755,26 +1752,41 @@ fn split_ifs_basic(env: core.Env, value: str) -> Vec<str> {
         .Some(v) => v,
         .None => " \t\n",
     }
+    if ifs.len() == 0 { return [value.clone()] }
     let out: Vec<str> = []
     let buf = std.bytes.Bytes.new()
     let i: u64 = 0
     let in_word = false
+    let pending_nonws = false
     loop {
         if i >= value.len() { break }
         let b = value.byte(i)
-        if ifs_contains(ifs, b) {
-            if in_word {
+        if ifs_contains(ifs.clone(), b) {
+            let ws = b == 32 || b == 9 || b == 10
+            if ws {
+                if in_word {
+                    out.push(bytes_to_str(buf))
+                    buf.clear()
+                    in_word = false
+                }
+            } else {
                 out.push(bytes_to_str(buf))
                 buf.clear()
                 in_word = false
+                pending_nonws = true
             }
         } else {
             in_word = true
             buf.push_byte(b)
+            pending_nonws = false
         }
         i += 1
     }
-    if in_word { out.push(bytes_to_str(buf)) }
+    if in_word {
+        out.push(bytes_to_str(buf))
+    } else if pending_nonws {
+        out.push("".clone())
+    }
     out
 }
 
@@ -1834,7 +1846,11 @@ fn apply_separated(done: Vec<str>, open: Vec<str>, oact: Vec<bool>, values: Vec<
 /// RC_EXPAND_PARAM / `${^arr}`: every open field crosses with every array
 /// element, keeping all combinations open for following text.
 fn apply_rc_array(open: Vec<str>, oact: Vec<bool>, values: Vec<str>) -> (Vec<str>, Vec<bool>) {
-    if values.len() == 0 { return (open.clone(), oact.clone()); }
+    if values.len() == 0 {
+        let eo: Vec<str> = Vec.new<str>()
+        let ea: Vec<bool> = Vec.new<bool>()
+        return (eo, ea)
+    }
     let new_open: Vec<str> = Vec.new<str>()
     let new_act: Vec<bool> = Vec.new<bool>()
     let i: u64 = 0
@@ -2016,9 +2032,11 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                             open = r.0
                             oact = r.1
                         } else {
+                            let keep_split_empty = !pr.quoted && sh_word_split_enabled(env) &&
+                                !body.starts_with("(") && !body.starts_with("=") && !body.starts_with("^")
                             let pv: Vec<str> = Vec.new<str>()
                             for item in pr.values {
-                                if pr.quoted || item.len() > 0 { pv.push(item.clone()) }
+                                if pr.quoted || item.len() > 0 || keep_split_empty { pv.push(item.clone()) }
                             }
                             let r = apply_separated(done, open, oact, pv)
                             done = r.0

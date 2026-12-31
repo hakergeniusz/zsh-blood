@@ -1436,6 +1436,9 @@ pub fn builtin_unalias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
 // ===========================================================================
 
 fn bm_render_one(env: core.Env, name: str) -> str {
+    let posix = env.option_enabled("POSIX_BUILTINS")
+    let unset_key = "__zshb_meta_${name}_unset"
+    let is_unset = env.vars.contains(unset_key)
     match env.vars.lookup(name.clone()) {
         .None => "",
         .Some(v) => match v {
@@ -1443,7 +1446,10 @@ fn bm_render_one(env: core.Env, name: str) -> str {
                 if !readonly {
                     return ""
                 }
-                let prefix = if exported { "export -r " } else { "typeset -r " }
+                let prefix = if posix { "readonly ".clone() } else if exported { "export -r ".clone() } else { "typeset -r ".clone() }
+                if is_unset {
+                    return "${prefix}${name}\n"
+                }
                 let qv = bm_quote_always(value)
                 // zsh prints simple scalar values unquoted in `readonly -p`.
                 let shown = if bm_is_safe_word(value) { value.clone() } else { qv }
@@ -1576,6 +1582,7 @@ pub fn builtin_readonly(mut env: core.Env, args: Vec<str>) -> MoreResult {
                     prefix: "", fatal: true,
                 }
             }
+            let _ = env.vars.remove("__zshb_meta_${name}_unset")
             let newval = if is_plus {
                 let old = match env.get_scalar(name.clone()) {
                     .Some(s) => s,
@@ -1596,6 +1603,18 @@ pub fn builtin_readonly(mut env: core.Env, args: Vec<str>) -> MoreResult {
             let nm2 = name.clone()
             env.mark_readonly(name)
             zshb_attr_add(mut env, nm2, "r")
+            let depth_s = match env.get_scalar("__zshb_depth") { .Some(v) => v, .None => "0" }
+            let depth = std.num.parse_u64(depth_s.clone()) catch { _ => 0 }
+            if depth > 0 && !env.option_enabled("POSIX_BUILTINS") {
+                zshb_attr_add(mut env, nm2.clone(), "l")
+                zshb_meta_set(mut env, nm2.clone(), "ldepth", depth_s)
+            }
+            if env.option_enabled("POSIX_BUILTINS") || env.option_enabled("TYPESET_TO_UNSET") {
+                env.vars.insert(
+                    "__zshb_meta_${nm2}_unset".clone(),
+                    core.Variable.Scalar { value: "1".clone(), exported: false, readonly: false },
+                )
+            }
         }
         k += 1
     }

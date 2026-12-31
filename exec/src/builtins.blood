@@ -24,7 +24,49 @@ pub fn is_builtin(name: str) -> bool {
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    if name == ":" || name == "true" || name == "times" || name == "disable" || name == "enable" { return er(0) }
+    if name == ":" || name == "true" || name == "times" { return er(0) }
+    if name == "disable" || name == "enable" {
+        let enabling = name == "enable"
+        let reserved_mode = false
+        let patterns: Vec<str> = Vec.new<str>()
+        let ui: u64 = 0
+        while ui < args.len() {
+            let a = args[ui].clone()
+            if a == "--" { break }
+            if a.len() >= 2 && a.byte(0) == 45 {
+                let jj: u64 = 1
+                while jj < a.len() {
+                    if a.byte(jj) == 114 { reserved_mode = true }
+                    jj += 1
+                }
+                ui += 1
+                continue
+            }
+            patterns.push(a)
+            ui += 1
+        }
+        if reserved_mode {
+            let cur = zshb_scalar(env, "__zshb_disabled_reserved".clone())
+            let out_names: Vec<str> = Vec.new<str>()
+            for old in cur.split(" ") {
+                if old.len() == 0 { continue }
+                let removed = false
+                if enabling {
+                    for pat in patterns.clone() { if old == pat { removed = true; break } }
+                }
+                if !removed { out_names.push(old.clone()) }
+            }
+            if !enabling {
+                for pat in patterns.clone() {
+                    let have = false
+                    for old in out_names.clone() { if old == pat { have = true; break } }
+                    if !have { out_names.push(pat.clone()) }
+                }
+            }
+            env_set_scalar(mut env, "__zshb_disabled_reserved".clone(), std.text.join(out_names, " "), false)
+        }
+        return er(0)
+    }
     if name == "coproc" {
         if args.len() == 0 { return er(0) }
         let cfn = args[0].clone()
@@ -541,11 +583,24 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         )
         let eval_snap = zshb_ctx_snapshot(env)
         let eval_cur = env_get_scalar(env, "__zshb_cur_line")
+        let eval_base_line = parse_decimal_string(zshb_scalar(env, "__zshb_cur_line".clone()))
+        let had_eval_base = env.vars.contains("__zshb_eval_base_line".clone())
+        let prev_eval_base = zshb_scalar(env, "__zshb_eval_base_line".clone())
+        if !env.option_enabled("EVAL_LINENO") && eval_base_line > 0 {
+            env.vars.insert("__zshb_eval_base_line".clone(), core.Variable.Scalar { value: "${eval_base_line}", exported: false, readonly: false })
+        } else {
+            let _ = env.vars.remove("__zshb_eval_base_line".clone())
+        }
         zshb_ctx_set(mut env, "(eval)".clone(), "(eval)".clone(), 0, -1)
         env_set_scalar(mut env, "__zshb_cur_line".clone(), "0".clone(), false)
         let res = run_script_state(mut env, script)
         zshb_ctx_restore(mut env, eval_snap)
         restore_scalar(mut env, "__zshb_cur_line", eval_cur)
+        if had_eval_base {
+            env.vars.insert("__zshb_eval_base_line".clone(), core.Variable.Scalar { value: prev_eval_base, exported: false, readonly: false })
+        } else {
+            let _ = env.vars.remove("__zshb_eval_base_line".clone())
+        }
         if had_eval_src {
             env.vars.insert(
                 "__zshb_eval_src".clone(),
@@ -955,7 +1010,10 @@ fn zshb_builtin_type(mut env: core.Env, args: Vec<str>, mut out: str, mut err: s
             else { out.push("${nm} is a shell function\n") }
             continue
         }
-        let ext = zshb_resolve_external_path(env, nm.clone())
+        let ext0 = zshb_resolve_external_path(env, nm.clone())
+        let ext = if nm.contains("/") && ext0.len() > 0 && !(std.sys.Fs.exists(ext0.clone()) catch { _ => false }) {
+            "".clone()
+        } else { ext0 }
         if ext.len() > 0 {
             if word_only { out.push("${nm}: command\n") }
             else { out.push("${nm} is ${ext}\n") }
@@ -1354,11 +1412,11 @@ fn zshb_notfound_message(env: core.Env, name: str) -> str needs { std.sys.Fs } {
     let eval_src = zshb_scalar(env, "__zshb_eval_src".clone())
     if eval_src.len() > 0 || ctx_src == "(eval)" {
         if curline > 0 {
-            return "(eval):${curline}: command not found: ${name}"
+            return "(eval):${curline}: ${body}"
         }
     } else if ctx_src.contains("/") {
         if curline > 0 {
-            return "${ctx_src}:${curline}: command not found: ${name}"
+            return "${ctx_src}:${curline}: ${body}"
         }
     }
     if eval_src.len() > 0 {
@@ -1605,7 +1663,7 @@ fn zshb_decl_has_g(args: Vec<str>) -> bool {
         if a == "--" {
             return false
         }
-        if a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+        if a.len() >= 2 && a.byte(0) == 45 {
             let j: u64 = 1
             while j < a.len() {
                 if a.byte(j) == 103 {

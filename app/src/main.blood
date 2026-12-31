@@ -259,8 +259,17 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                     } else if ch == 'f' {
                         no_rcs = true
                     } else if ch == 'l' {
+                    } else if ch == 'd' {
                     } else if ch == 'x' {
                         opts.push(("XTRACE".clone(), true))
+                    } else if ch == 'v' {
+                        opts.push(("VERBOSE".clone(), true))
+                    } else if ch == 'e' {
+                        opts.push(("ERREXIT".clone(), true))
+                    } else if ch == 'u' {
+                        opts.push(("NOUNSET".clone(), true))
+                    } else if ch == 'n' {
+                        opts.push(("NOEXEC".clone(), true))
                     } else {
                         return cli_usage("no such option: $tok", 1)
                     }
@@ -395,6 +404,20 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
         }
     }
     let mut_argv0 = invocation.name.clone()
+    if invocation.emulate_mode.len() == 0 {
+        let argv0_env = env.get_scalar("ARGV0".clone()) ?? ""
+        if argv0_env.len() > 0 {
+            let mut_base = argv0_env.clone()
+            let slash = argv0_env.rfind("/") catch { _ => argv0_env.len() }
+            if slash < argv0_env.len() - 1 { mut_base = argv0_env[slash + 1..argv0_env.len()].clone() }
+            else if slash == argv0_env.len() - 1 { mut_base = "".clone() }
+            let emode = exec.zshb_norm_emulation_mode(mut_base.clone())
+            if mut_base == "sh" || mut_base == "ksh" || mut_base == "zsh" || mut_base == "csh" {
+                exec.zshb_install_emulation(mut env, emode, true)
+            }
+            mut_argv0 = argv0_env.clone()
+        }
+    }
     match env.vars.lookup("__ZSHB_ARGV0".clone()) {
         .Some(core.Variable.Scalar { value, .. }) => {
             mut_argv0 = value.clone()
