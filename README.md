@@ -12,7 +12,7 @@ A Blood-language shell aiming for behavioural parity with **zsh 5.9.3**.
 
 ## Status
 
-Measured on `feat/merge-compsys` from `main` `1ebf798` (2026-12-31). `main`
+Measured on `feat/merge-compsys2` from `main` `c9489ed` (2026-12-31). `main`
 includes the stage-4 prompt/multibyte/history follow-up (`be5ba17`), the
 stage-6 `V`-module corpus (`a6b3fc9`), the standalone
 [`completion`](completion/README.md) package (`0423dab`),
@@ -23,20 +23,22 @@ branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), the
 stage-7 interactive and completion corpus (`b5183fb`), completion integration
 into the REPL Tab completion with quadratic candidate dedupe/sorting removed,
 interactive job-control polish (`4e5d004`), and the launch soundtrack
-replacement (`1a51237`). This branch adds the compsys-style completion builtin
-layer (`88bda81`: `compinit`/`compdef`/`compadd`/`compset`, scripted Tab
+replacement (`1a51237`), stage-3 typeset/parameter/option parity fixes
+(`9e5fb23`), and the stage-3 glob/procsubst/POSIX cluster (`c9489ed`). This
+branch adds the compsys-style completion builtin
+layer (`a019e57`/`88bda81`: `compinit`/`compdef`/`compadd`/`compset`, scripted Tab
 completion driver, and `_files`/`_directories`/`_commands`/`_arguments`
 fallbacks) wired to Tab.
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Type/ownership check | `blood check` | ok |
-| Blood unit/integration tests | `blood test` | **498 passed**, 0 failed/refused (476 baseline + 20 compsys builtin/driver tests + 2 lineedit scripted-completion tests) |
+| Blood unit/integration tests | `blood test` | **511 passed**, 0 failed/refused (489 baseline + 20 compsys builtin/driver tests + 2 lineedit scripted-completion tests) |
 | Differential corpus | `tools/oracle.py` | **137/137** pass (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
 | Mandatory extracted ztst (`A03/A04/A06/A07`) | `tools/ztst_candidate_report.py` | **209/209** pass |
 | Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_next` | **300/300** pass |
 | `A01/A02/A05` grammar/alias/execution extracted ztst | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_a01_a05` | **163/163** pass (timeout 5) |
-| Stage 3 extracted ztst (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`) | `tools/ztst_matrix_stage3.py validate` | **510/667** pass (timeout 5) |
+| Stage 3 extracted ztst (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`) | `tools/ztst_matrix_stage3.py validate` | **622/667** pass (timeout 5) |
 | Stage 4 extracted ztst (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`) | `tools/ztst_matrix_stage4.py validate` | **166/166** pass (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `tools/ztst_matrix_stage5.py validate` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded) |
 | Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate --timeout 5` | **92/278** candidate pass at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9` (14 exclusions) |
@@ -248,7 +250,7 @@ The ztst cases are standalone scripts extracted from the upstream zsh 5.9.3
 | `tests/ztst_cases/` | `A03` 11, `A04` 78, `A06` 103, `A07` 17 | 209 | 209/209 | **209/209** | mandatory v0.1 slice |
 | `tests/ztst_cases_next/` | `B03` 66, `C01` 73, `C02` 55, `C04` 52, `D08` 26, `D09` 28 | 300 | 300/300 | **300/300** | 4 excluded (`zsh/stat`, `zsh/regex`) |
 | `tests/ztst_cases_a01_a05/` | `A01` 108, `A02` 16, `A05` 39 | 163 | 163/163 | **163/163** | 3 excluded (TIMEFMT timing, interactive `fc`) |
-| `tests/ztst_cases_stage3/` | `B01`, `B02`, `B04`-`B13`, `D02`-`D06`, `E01`, `E03` | 667 | 667/667 | **510/667** | 9 excluded; in progress (timeout 5; 501/667 at `c41a544`) |
+| `tests/ztst_cases_stage3/` | `B01`, `B02`, `B04`-`B13`, `D02`-`D06`, `E01`, `E03` | 667 | 667/667 | **622/667** | 9 excluded; in progress (timeout 5; 501/667 at `c41a544`) |
 | `tests/ztst_cases_stage4/` | `C03` 74, `C05` 8, `D01` 13, `D07` 50, `E02` 14, `W01` 7 | 166 | 166/166 | **166/166** | 6 excluded; timeout 5 (111/166 at `c41a544`) |
 | `tests/ztst_cases_stage5/` | `A09` 2, `Z01` 3, `Z02` 6, `Z03` 12 | 23 | 23/23 | **23/23** | 14 `W02`/`W03` job-control blocks excluded |
 | `tests/ztst_cases_stage6/` | `V01`-`V14` modules, `P01` exclusions | 278 | 278/278 | **92/278** at timeout 5 | 14 exclusions; oracle validation and determinism 278/278 at `a6b3fc9` |
@@ -328,7 +330,7 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
 
 ## Limitations
 
-- **Parity is partial and measured per corpus.** Stage 3 (510/667) is still in
+- **Parity is partial and measured per corpus.** Stage 3 (622/667) is still in
   progress, stage 6 extracted 278 oracle-validated `V`-module cases (92/278
   candidate pass at timeout 5) with candidate parity still active, stage 7
   extracted 314 interactive/PTY cases (oracle-validated, candidate parity not

@@ -34,7 +34,7 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `feat/merge-compsys` from `main` `1ebf798`, 2026-12-31)
+## Current state (measured on `feat/merge-compsys2` from `main` `c9489ed`, 2026-12-31)
 
 `main` at `1a51237` includes the stage-4 follow-up (`be5ba17`), the stage-6
 `V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
@@ -45,20 +45,22 @@ branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), the
 stage-7 interactive/completion corpus (`b5183fb`), completion integration into
 `lineedit` and the app REPL with quadratic candidate dedupe/sorting removed in
 `completion/src/matcher.blood`, interactive job-control polish (`4e5d004`),
-and the launch soundtrack replacement (`1a51237`). On top of that,
-`feat/merge-compsys` merges the compsys builtins (`88bda81`: `compinit`,
+the launch soundtrack replacement (`1a51237`), stage-3 typeset/parameter/option
+parity fixes (`9e5fb23`), and the stage-3 glob/procsubst/POSIX cluster
+(`c9489ed`). On top of that, `feat/merge-compsys2` cherry-picks the compsys
+builtins (`a019e57`/`88bda81`: `compinit`,
 `compdef`, `compadd`, `compset`, scripted Tab completion driver, and the
 `_files`/`_directories`/`_commands`/`_arguments` builtin fallbacks).
 
 | Gate | Result | Status |
 | --- | --- | --- |
 | `blood check` | ok | green |
-| `blood test` | 498 passed, 0 failed/refused | green |
+| `blood test` | 511 passed, 0 failed/refused | green |
 | Differential corpus (`tests/corpus/`) | 137/137 | green |
 | Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
 | Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
 | `A01/A02/A05` extracted ztst | 163/163 | green |
-| Stage 3 extracted ztst (19 files) | 510/667 | active, 157 remaining (timeout 5) |
+| Stage 3 extracted ztst (19 files) | 622/667 | active, 45 remaining (timeout 5) |
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
 | Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
@@ -113,8 +115,8 @@ historical record and reproducible commands.
   prompt (`D01`), multibyte (`D07`), and history (`W01`) follow-up landed on
   `main` (`be5ba17`); measured 166/166 at timeout 5.
 - **Stage 3 clusters landed.** Builtins/options, parameter/subscript/typeset,
-  and expansion/glob clusters are on `main`; measured 510/667 at timeout 5
-  (501/667 at `c41a544`).
+  and expansion/glob clusters plus the glob/procsubst/POSIX cluster are on
+  `main`; measured 622/667 at timeout 5 (501/667 at `c41a544`).
 - **Stage 6 corpus extracted.** `tools/ztst_matrix_stage6.py` extracted 278
   standalone cases with zsh-captured sidecars (14 documented exclusions);
   oracle and repeat-run determinism validation are 278/278 (`a6b3fc9`).
@@ -183,7 +185,7 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 1: Finish stage 3 (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`)
 
-- **Gap:** 510/667 pass at timeout 5 (501/667 at `c41a544`); 157 failures
+- **Gap:** 622/667 pass at timeout 5 (501/667 at `c41a544`); 45 failures
   remain across stage 3 clusters. Cluster work is in flight on other branches.
 - **Stop condition:** `python3 tools/ztst_matrix_stage3.py validate --shell
   "$PWD/out/zsh-blood" --timeout 10` reports 667/667 on `main`, with the 9

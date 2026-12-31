@@ -4,27 +4,28 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
-## Compsys merge snapshot: `feat/merge-compsys` (2026-12-31)
+## Compsys merge snapshot: `feat/merge-compsys2` (2026-12-31)
 
-Measured after merging `88bda81` (compsys builtins: `compinit`, `compdef`,
+Measured after cherry-picking `a019e57` (`88bda81`: compsys builtins: `compinit`, `compdef`,
 `compadd`, `compset`, scripted Tab completion driver in `exec`/`app`/`lineedit`,
 `_files`/`_directories`/`_commands`/`_arguments` builtin fallbacks,
 `completion/src/shellpos.blood`, and the hash-based matcher dedupe) onto `main`
-`1ebf798`. Every gate below is from this worktree with a fresh release binary;
-all numbers match or extend the `main` `1a51237` snapshot.
+`c9489ed` (which includes the stage-3 parity fixes from `9e5fb23`/`c9489ed`).
+Every gate below is from this worktree with a fresh release binary; all
+numbers match or extend the `main` `1a51237` snapshot.
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Type/ownership check | `blood check` | ok |
-| Blood tests | `blood test` | **498 passed**, 0 failed/refused (476 baseline + 22 compsys/lineedit) |
+| Blood tests | `blood test` | **511 passed**, 0 failed/refused (489 baseline + 22 compsys/lineedit) |
 | Differential corpus | `python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh --timeout 2` | **137/137** pass |
 | Mandatory extracted ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2` | **209/209** pass |
 | Next-stage extracted ztst | `--cases-dir tests/ztst_cases_next --timeout 2` | **300/300** pass |
 | `A01/A02/A05` extracted ztst | `--cases-dir tests/ztst_cases_a01_a05 --timeout 5` | **163/163** pass |
-| Stage 3 | `python3 tools/ztst_matrix_stage3.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **510/667** pass |
+| Stage 3 | `python3 tools/ztst_matrix_stage3.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **622/667** pass |
 | Stage 4 | `python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **166/166** pass |
 | Stage 5 | `python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **23/23** pass |
-| Stage 6 | `python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **92/278** pass (repeat-run determinism 277/278) |
+| Stage 6 | `python3 tools/ztst_matrix_stage6.py validate --shell "$PWD/out/zsh-blood" --timeout 5` | **92/278** pass (repeat-run determinism 275/278) |
 | PTY smoke / completion / compsys | `app/tests/pty_smoke.py`, `pty_completion.py`, `pty_compsys.py` | `PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK` |
 | PTY job control / polish | `app/tests/pty_job_control.py`, `pty_job_control_polish.py` | `pty_job_control: OK`, `PTY JOB CONTROL POLISH OK` |
 | `lineedit` standalone workspace (`lineedit` + `completion`) | `blood check --all-errors`, `blood test --all-errors` | ok; **62/62** passed |
