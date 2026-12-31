@@ -12,29 +12,26 @@ A Blood-language shell aiming for behavioural parity with **zsh 5.9.3**.
 
 ## Status
 
-The last full measured snapshot is on `main` at commit `c41a544` (2026-12-31).
-Since then `main` (`dda4410`) merged stage-4 prompt/multibyte/history work
-(`be5ba17`), added the stage-6 `V`-module corpus (`a6b3fc9`), added the
-standalone [`completion`](completion/README.md) package (`0423dab`), updated
-[`lineedit`](lineedit/README.md) (`dda4410`), and moved the build cache to
-`/mnt/remote-cache/blood-cache` (`e466c34`). Recorded on `main` `dda4410`
-merge results: stage 4 is **166/166** and stage 3 is **508/667** (same
-exclusions); those were not re-run during the docs-only refresh. Table rows
-marked `c41a544` are the last full measurement; other rows are noted
-separately. See [`docs/parity.md`](docs/parity.md).
+The latest full measured snapshot is on branch `feat/emulate-startup` based on
+`main` `9eeb668` (2026-12-31). It includes native zsh startup files, sh/ksh
+emulation startup and option letters, stage-4 prompt/multibyte/history work,
+the stage-6 `V`-module corpus, the standalone
+[`completion`](completion/README.md) package, `lineedit` v2, and the build cache
+at `/mnt/remote-cache/blood-cache`. See [`docs/parity.md`](docs/parity.md) for
+the historical record.
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Type/ownership check | `blood check` | ok at `c41a544` |
-| Blood unit/integration tests | `blood test` | **384 passed**, 0 failed/refused at `c41a544` (not re-measured on `dda4410`) |
-| Differential corpus | `tools/oracle.py` | **137/137** pass at `c41a544` (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
-| Mandatory extracted ztst (`A03/A04/A06/A07`) | `tools/ztst_candidate_report.py` | **209/209** pass at `c41a544` |
-| Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_next` | **300/300** pass at `c41a544` |
-| `A01/A02/A05` grammar/alias/execution extracted ztst | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_a01_a05` | **163/163** pass at `c41a544` |
-| Stage 3 extracted ztst (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`) | `tools/ztst_matrix_stage3.py validate` | **508/667** recorded on `dda4410` merge results (in progress; 501/667 at `c41a544`) |
-| Stage 4 extracted ztst (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`) | `tools/ztst_matrix_stage4.py validate` | **166/166** recorded on `dda4410` merge results (111/166 at `c41a544`) |
-| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `tools/ztst_matrix_stage5.py validate` | **23/23** pass at `c41a544` (14 `W02`/`W03` job-control blocks excluded) |
-| Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate` | **278** extracted cases, 278/278 oracle-validated at `a6b3fc9` (14 exclusions); candidate parity not recorded yet |
+| Type/ownership check | `blood check` | ok |
+| Blood unit/integration tests | `blood test` | **424 passed**, 0 failed/refused |
+| Differential corpus | `tools/oracle.py` | **137/137** pass (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
+| Mandatory extracted ztst (`A03/A04/A06/A07`) | `tools/ztst_candidate_report.py` | **209/209** pass |
+| Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_next` | **300/300** pass |
+| `A01/A02/A05` grammar/alias/execution extracted ztst | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_a01_a05` | **163/163** pass (timeout 5) |
+| Stage 3 extracted ztst (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`) | `tools/ztst_matrix_stage3.py validate` | **510/667** pass (timeout 5) |
+| Stage 4 extracted ztst (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`) | `tools/ztst_matrix_stage4.py validate` | **166/166** pass (timeout 5) |
+| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | `tools/ztst_matrix_stage5.py validate` | **23/23** pass (14 `W02`/`W03` job-control blocks excluded) |
+| Stage 6 `V` modules / `P01` | `tools/ztst_matrix_stage6.py validate` | **2/278** candidate pass at timeout 3, determinism 278/278 (14 exclusions) |
 
 Every extracted case set is also oracle-validated against `/usr/bin/zsh`
 5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, 23/23, and 278/278 for
@@ -128,6 +125,27 @@ while `-f`/`--no-rcs` clears RCS and skips every rc file except global
 disable later ones. `-n`/`--noexec` parses but does not execute commands or
 startup files. Missing files are ignored. Calls to `.zlogout` run before the
 `EXIT` trap for login interactive shells.
+
+When the shell is invoked in sh or ksh emulation (`argv[0]` such as `sh`,
+`-sh`, `ksh`, `/bin/sh`, or a leading `--emulate sh|ksh`), zsh 5.9.3's Bourne
+startup branch applies instead:
+
+1. Login shells source `/etc/profile`, then `$HOME/.profile` (`ZDOTDIR` is
+   ignored in this mode). Interactive shells source `$ENV` after parameter,
+   arithmetic, and command substitution expansion; `$ENV` is not tilde-expanded
+   or globbed. A privileged shell uses `/etc/suid_profile` instead of the user
+   profile/`$ENV`.
+2. Interactive login shells source `$HOME/.zlogout` on exit (then the global
+   zlogout when RCS/GLOBAL_RCS permit).
+3. Bourne option letters apply: `-f` means noglob (`GLOB` off), not `-RCS`;
+   `-d` and `-g` are rejected as `bad option`; `-l`, `-i`, `-n`, `-u`, `-e`,
+   `-x`, `-v`, and the other ksh letters keep their Bourne meanings. `$-`
+   reports the Bourne flag letters. The sh/ksh startup branch itself is not
+   gated by RCS/GLOBAL_RCS, matching zsh, and native zsh startup is unchanged.
+
+`$0` keeps the invocation name for `sh`/`-sh`/`ksh`/`--emulate`, and `ZSH_NAME`
+reports the shell basename (`sh`, `ksh`, `bash`, etc.). `--emulate sh` leaves
+the default `$0` as `zsh` just like `/usr/bin/zsh` invoked as `zsh`.
 
 ### Interactive REPL
 
@@ -281,12 +299,15 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
   `Z01`-`Z03` helpers are covered by stage 5.
 - **Startup files and emulation are partial.** Native zsh global/user
   `zshenv`/`zprofile`/`zshrc`/`zlogin`/`zlogout` ordering, `ZDOTDIR`, `-f`,
-  `-d`, `-l`, `-n`, and interactive login logout are implemented, but the
-  sh/ksh `/etc/profile` + `.profile` + `$ENV` startup branch, zwc precompiled
-  startup files, and the `zsh/newuser` module are not. Global config uses
-  `/etc/zsh` when present, else `/etc`. Full sh/ksh/POSIX emulation,
-  locale/multibyte edge cases, and complete signal/job semantics remain
-  roadmap work.
+  `-d`, `-l`, `-n`, interactive login logout, and the sh/ksh `/etc/profile` +
+  `.profile` + `$ENV` startup/logout branch with Bourne option letters and
+  `$-` are implemented. Still missing: zwc precompiled startup files and the
+  `zsh/newuser` module, plus full sh/ksh/POSIX emulation edge cases, locale/
+  multibyte edge cases, and complete signal/job semantics. Global config uses
+  `/etc/zsh` when present, else `/etc`; sh/ksh uses `/etc/profile` and
+  `/etc/suid_profile`. Tests inject temporary etc directories for the global
+  profile paths and do not modify host `/etc`; PTY login cases also exercise
+  the host `/etc/profile` alongside temporary `HOME` fixtures.
 - **Drop-in caveats.** Treat this as an actively developed parity project, not
   a certified drop-in replacement for `/usr/bin/zsh`. Command failures outside
   the tested corpora may differ in wording, status, or unsupported features.

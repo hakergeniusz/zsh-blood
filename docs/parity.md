@@ -598,3 +598,53 @@ REPL, and deterministic PTY smoke helpers alongside the startup/CLI changes:
   zwc precompiled startup files, and verbose (`-v`) input echo are not
   implemented; `-v`/`-x`/`-g` set their option bits and `$-` letters while
   xtrace behavior comes from stage 4.
+
+## sh/ksh emulation startup 2026-12-31
+
+Implemented on branch `feat/emulate-startup` from `main` `9eeb668`, with a fresh
+Blood 0.0.26 release binary and `/usr/bin/zsh` 5.9.3 as oracle:
+
+- Invocation selects emulation before option parsing: `argv[0]` basenames
+  `sh`/`ksh`/`bash`/`rsh` (including `/bin/sh` and leading login dash
+  `-sh`/`-ksh`) and `--emulate sh|ksh` both enter sh/ksh emulation. `$0` keeps
+  the invocation name, `ZSH_NAME` follows the shell basename, and `--emulate
+  sh` keeps the default `zsh` name when invoked as zsh.
+- Bourne option letters apply in sh/ksh mode: `-f` sets noglob (`GLOB` off)
+  rather than `-RCS`; `-d`/`-g` are rejected as `<argv0>: bad option: -d/-g`;
+  `-l`, `-i`, `-n`, `-u`, `-e`, `-x`, `-v`, `-C`, `-a`, `-b`, `-m`, `-p`,
+  `-r`, `-s`, `-t`, `-T`, `-X` map to their ksh-letter options. `$-` uses the
+  Bourne flag table when `SH_OPTION_LETTERS` is active, leaving native zsh
+  output unchanged.
+- sh/ksh startup matches zsh's `EMULATE_SH|EMULATE_KSH` branch: login sources
+  `/etc/profile` then `$HOME/.profile` (ignoring `ZDOTDIR`); interactive shells
+  source `$ENV` after parameter/arithmetic/command substitution expansion
+  without tilde expansion, globbing, or field splitting; PRIVILEGED uses
+  `/etc/suid_profile`; the branch is not gated by RCS/GLOBAL_RCS; `noexec`
+  skips it. Interactive login logout sources `$HOME/.zlogout` (HOME, not
+  ZDOTDIR) before the global zlogout when RCS/GLOBAL_RCS permit. Native zsh
+  startup is unchanged and dispatched separately.
+- Files changed: `app/src/main.blood`, `app/src/main_tests.blood`,
+  `app/tests/pty_smoke.py`, `exec/src/exec.blood` (`zshb_expand_env_value`
+  helper for `$ENV`), `expand/src/param_engine.blood` (`$-` Bourne letters),
+  `README.md`, `PLAN.md`, `docs/parity.md`.
+- Blood tests: `blood check` ok; `blood test` **424 passed, 0 failed/refused**
+  (417 baseline + 7 new sh/ksh CLI/emulation/startup tests using temporary
+  directories and injectable etc/global dirs).
+- Gates on the fresh release binary: oracle **137/137**, mandatory extracted
+  ztst **209/209**, next-stage **300/300**, `A01/A02/A05` **163/163** (timeout
+  5), stage 5 **23/23**, stage 4 **166/166** (timeout 5), stage 3 **510/667**
+  (timeout 5), stage 6 **2/278** at timeout 3 (determinism 278/278).
+- PTY/app smoke: `python3 app/tests/pty_smoke.py out/zsh-blood` passes all
+  3 gates, including the extended startup gate comparing isolated sh/ksh
+  invocations against `/usr/bin/zsh`: argv0 `sh`/`ksh`/`-sh`, `--emulate
+  sh|ksh`, `.profile` order, `$ENV` expansion (`$HOME`, `${HOME}`,
+  `$(...)`, literal `~`/glob), interactive `$ENV`, login interactive
+  profile+ENV+logout, Bourne `-f`/`-d` behavior and `$-`.
+- Limitations: global `/etc/profile` cannot be replaced without root, so Blood
+  unit tests inject a temporary etc dir and PTY login cases run the host
+  `/etc/profile` alongside temporary HOME fixtures. On this host
+  `/etc/profile.d/flatpak.sh` line 5 hits a pre-existing parser warning
+  (`unterminated command substitution`) in candidate stderr; PTY login cases
+  compare exit status, stdout and file order rather than that host-dependent
+  stderr line. zwc precompiled startup files and the `zsh/newuser` module
+  remain unimplemented, as do edge cases of full sh/ksh/POSIX emulation.

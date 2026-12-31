@@ -97,6 +97,12 @@ reproducible commands.
 - **Background jobs foundation.** Background shell constructs run as child
   shells with serialized state; `$!`, `kill`, `wait`, and signal traps work in
   the non-interactive model.
+- **Startup and sh/ksh emulation startup.** Native zsh global/user startup,
+  logout, CLI flags, `argv0` login, and `$-` landed on `main` `9eeb668`;
+  `feat/emulate-startup` adds the zsh 5.9.3 Bourne branch (`sh`/`ksh` via
+  argv0/`-sh`/`--emulate`, `/etc/profile`, `.profile`, expanded `$ENV`,
+  Bourne option letters, `ZSH_NAME`, `$ENV` logout behavior) with Blood and
+  PTY differential coverage.
 
 ## Active milestones and stop conditions
 
@@ -170,10 +176,14 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 6: Startup, emulation, locales, and drop-in hardening
 
-- **Gap:** only `$ZDOTDIR/.zshenv` and `$ZDOTDIR/.zshrc` are sourced in the
-  REPL; login/logout/global rc semantics, full sh/ksh/POSIX emulation,
-  multibyte/UTF-8 locale edge cases, and broader signal/control behaviour are
-  incomplete.
+- **Status:** native zsh startup/logout ordering, CLI option flow, and the
+  sh/ksh (`/etc/profile`, `$HOME/.profile`, expanded `$ENV`, Bourne option
+  letters and `$-`) startup branch are implemented on `feat/emulate-startup`
+  based on `main` `9eeb668`; `blood test` is 424 passed and the PTY startup
+  gate compares sh/ksh invocation paths against `/usr/bin/zsh`.
+- **Gap:** zwc precompiled startup files and the `zsh/newuser` module are not
+  implemented; full sh/ksh/POSIX emulation edge cases, multibyte/UTF-8 locale
+  edge cases, and broader signal/control behaviour remain incomplete.
 - **Scope:** startup file matrix, emulation mode differences, locale-aware
   string/cell-width and pattern handling, diagnostics/drop-in compatibility,
   and hardening security/edge findings from

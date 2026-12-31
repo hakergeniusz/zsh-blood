@@ -679,3 +679,280 @@ test "startup file can unset rcs to stop later files" {
         assert after == got
     }
 }
+
+// --- sh/ksh emulation startup and option letters (zsh 5.9.3 semantics) ----
+
+test "argv0 helpers derive zsh name and sh/ksh emulation" {
+    assert basename_component("/bin/sh") == "sh"
+    assert basename_component("./sh") == "sh"
+    assert basename_component("sh") == "sh"
+    assert zsh_name_from_argv0("/bin/sh") == "sh"
+    assert zsh_name_from_argv0("-sh") == "sh"
+    assert zsh_name_from_argv0("-ksh") == "ksh"
+    assert zsh_name_from_argv0("-zsh") == "zsh"
+    assert zsh_name_from_argv0("out/zsh-blood") == "zsh-blood"
+    assert emulate_mode_from_argv0("sh") == "sh"
+    assert emulate_mode_from_argv0("-sh") == "sh"
+    assert emulate_mode_from_argv0("/bin/ksh") == "ksh"
+    assert emulate_mode_from_argv0("bash") == "sh"
+    assert emulate_mode_from_argv0("rsh") == "sh"
+    assert emulate_mode_from_argv0("csh") == "csh"
+    assert emulate_mode_from_argv0("zsh") == "zsh"
+    assert emulate_mode_from_argv0("out/zsh-blood") == "zsh"
+}
+
+test "sh/ksh CLI option letters differ from zsh" {
+    let sh = parse_cli_in(["-f", "-l", "-c", "echo hi"], "sh".clone())
+    assert sh.mode == CliMode.Command
+    assert sh.command == "echo hi"
+    assert sh.login
+    assert !sh.no_rcs
+    assert !sh.no_global_rcs
+    assert opts_has(sh.options, "GLOB", false)
+    assert !opts_has(sh.options, "RCS", false)
+
+    let ksh = parse_cli_in(["-flc", "echo $-"], "ksh".clone())
+    assert ksh.mode == CliMode.Command
+    assert ksh.command == "echo $-"
+    assert ksh.login
+    assert !ksh.no_rcs
+    assert opts_has(ksh.options, "GLOB", false)
+
+    let d = parse_cli_in(["-d", "-c", "echo hi"], "sh".clone())
+    assert d.mode == CliMode.UsageError
+    assert d.exit_code == 1
+    assert d.message == "bad option: -d"
+    let kd = parse_cli_in(["-d"], "ksh".clone())
+    assert kd.mode == CliMode.UsageError && kd.message == "bad option: -d"
+    let g = parse_cli_in(["-g"], "sh".clone())
+    assert g.mode == CliMode.UsageError && g.message == "bad option: -g"
+
+    let n = parse_cli_in(["-n"], "sh".clone())
+    assert opts_has(n.options, "EXEC", false)
+    let u = parse_cli_in(["-u"], "sh".clone())
+    assert opts_has(u.options, "UNSET", false)
+    let c = parse_cli_in(["-C"], "sh".clone())
+    assert opts_has(c.options, "CLOBBER", false)
+    let i = parse_cli_in(["-i"], "sh".clone())
+    assert i.force_interactive
+    assert opts_has(i.options, "INTERACTIVE", true)
+
+    // Native zsh keeps its existing option-letter behavior.
+    let native_f = parse_cli(["-f"])
+    assert native_f.no_rcs && opts_has(native_f.options, "RCS", false)
+    let native_d = parse_cli(["-d"])
+    assert native_d.mode == CliMode.Stdin && native_d.no_global_rcs
+}
+
+test "prepare_env derives emulation argv0 and ZSH_NAME from invocation" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess } {
+        let inv_sh = parse_cli_in(["-c", "echo hi"], "sh".clone())
+        inv_sh.name = "sh"
+        inv_sh.process_argv0 = "sh"
+        let e = prepare_env(inv_sh)
+        assert e.argv0 == "sh"
+        assert (e.get_scalar("ZSH_NAME") ?? "") == "sh"
+        assert exec.zshb_emulation_mode(e) == "sh"
+        assert e.option_enabled("SH_OPTION_LETTERS")
+        assert e.option_enabled("RCS")
+        assert e.option_enabled("GLOB")
+
+        let inv_ksh = parse_cli(["-c", "echo hi"])
+        inv_ksh.name = "-ksh"
+        inv_ksh.login = true
+        inv_ksh.process_argv0 = "-ksh"
+        let e2 = prepare_env(inv_ksh)
+        assert e2.argv0 == "-ksh"
+        assert (e2.get_scalar("ZSH_NAME") ?? "") == "ksh"
+        assert exec.zshb_emulation_mode(e2) == "ksh"
+        assert e2.option_enabled("LOGIN")
+        assert e2.option_enabled("SH_OPTION_LETTERS")
+
+        let inv_em = parse_cli_in(["-f", "-c", "echo hi"], "sh".clone())
+        inv_em.emulate_mode = "sh"
+        inv_em.process_argv0 = "out/zsh-blood"
+        let e3 = prepare_env(inv_em)
+        assert e3.argv0 == "zsh"
+        assert (e3.get_scalar("ZSH_NAME") ?? "") == "zsh"
+        assert exec.zshb_emulation_mode(e3) == "sh"
+        assert e3.option_enabled("RCS")
+        assert !e3.option_enabled("GLOB")
+    }
+}
+
+fn write_sh_startup_fixture(home: str, zdot: str, etc_dir: str, global: str, log: str) -> ()
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    std.sys.Fs.make_dir_all(home.clone())?
+    std.sys.Fs.make_dir_all(zdot.clone())?
+    std.sys.Fs.make_dir_all(etc_dir.clone())?
+    std.sys.Fs.make_dir_all(global.clone())?
+    write_startup_marker("${etc_dir}/profile", "etc-profile", log.clone())?
+    write_startup_marker("${etc_dir}/suid_profile", "etc-suid", log.clone())?
+    write_startup_marker("${home}/.profile", "home-profile", log.clone())?
+    write_startup_marker("${home}/.zlogout", "home-zlogout", log.clone())?
+    write_startup_marker("${home}/envfile", "envfile", log.clone())?
+    write_startup_marker("${home}/.zshenv", "home-decoy-zshenv", log.clone())?
+    write_startup_marker("${home}/.zprofile", "home-decoy-zprofile", log.clone())?
+    write_startup_marker("${home}/.zshrc", "home-decoy-zshrc", log.clone())?
+    write_startup_marker("${home}/.zlogin", "home-decoy-zlogin", log.clone())?
+    write_startup_marker("${zdot}/.profile", "zdot-decoy-profile", log.clone())?
+    write_startup_marker("${zdot}/.zlogout", "zdot-decoy-zlogout", log.clone())?
+    write_startup_marker("${zdot}/.zshenv", "zdot-decoy-zshenv", log.clone())?
+    write_startup_marker("${global}/zshenv", "global-decoy-zshenv", log.clone())?
+    write_startup_marker("${global}/zprofile", "global-decoy-zprofile", log.clone())?
+    write_startup_marker("${global}/zshrc", "global-decoy-zshrc", log.clone())?
+    write_startup_marker("${global}/zlogin", "global-decoy-zlogin", log.clone())?
+    write_startup_marker("${global}/zlogout", "global-zlogout", log.clone())?
+}
+
+fn sh_startup_env(home: str, zdot: str, enval: str, login: bool, interactive: bool) -> core.Env {
+    let env = core.Env.new()
+    env.set_scalar("HOME", home.clone())
+    env.set_scalar("ZDOTDIR", zdot.clone())
+    if enval.len() > 0 {
+        env.set_scalar("ENV", enval.clone())
+    }
+    exec.zshb_install_emulation(mut env, "sh".clone(), true)
+    if login { env.options.insert("LOGIN".clone(), true) }
+    if interactive { env.options.insert("INTERACTIVE".clone(), true) }
+    env
+}
+
+test "sh/ksh startup dispatch reads profile branch and ignores zdotdir/global zsh files" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-sh-startup")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let etc_dir = "${root}/etc"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_sh_startup_fixture(home.clone(), zdot.clone(), etc_dir.clone(), global.clone(), log.clone())?
+        let env = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/envfile", true, false)
+        run_startup_files_in_dirs(mut env, global.clone(), etc_dir.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "etc-profile\nhome-profile\n"
+
+        std.sys.write_text(log.clone(), "")?
+        let kenv = core.Env.new()
+        kenv.set_scalar("HOME", home.clone())
+        kenv.set_scalar("ZDOTDIR", zdot.clone())
+        exec.zshb_install_emulation(mut kenv, "ksh".clone(), true)
+        kenv.options.insert("LOGIN".clone(), true)
+        run_startup_files_in_dirs(mut kenv, global.clone(), etc_dir.clone())
+        let kgot = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert kgot == "etc-profile\nhome-profile\n"
+
+        // Native zsh dispatch still reads the zsh tree, not /etc/profile.
+        std.sys.write_text(log.clone(), "")?
+        let zenv = core.Env.new()
+        zenv.set_scalar("HOME", home.clone())
+        zenv.set_scalar("ZDOTDIR", zdot.clone())
+        zenv.options.insert("LOGIN".clone(), true)
+        run_startup_files_in_dirs(mut zenv, global.clone(), etc_dir.clone())
+        let zgot = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert zgot == "global-decoy-zshenv\nzdot-decoy-zshenv\nglobal-decoy-zprofile\nglobal-decoy-zlogin\n"
+    }
+}
+
+test "sh interactive startup expands ENV without tilde or glob" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-sh-env")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let etc_dir = "${root}/etc"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_sh_startup_fixture(home.clone(), zdot.clone(), etc_dir.clone(), global.clone(), log.clone())?
+
+        let env = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/envfile", false, true)
+        run_sh_startup_files_in(mut env, etc_dir.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "envfile\n"
+
+        std.sys.write_text(log.clone(), "")?
+        let env2 = sh_startup_env(home.clone(), zdot.clone(), r"${HOME}/envfile", false, true)
+        run_sh_startup_files_in(mut env2, etc_dir.clone())
+        let got2 = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got2 == "envfile\n"
+
+        std.sys.write_text(log.clone(), "")?
+        let env3 = sh_startup_env(home.clone(), zdot.clone(), r"$(echo $HOME/envfile)", false, true)
+        run_sh_startup_files_in(mut env3, etc_dir.clone())
+        let got3 = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got3 == "envfile\n"
+
+        std.sys.write_text(log.clone(), "")?
+        let env4 = sh_startup_env(home.clone(), zdot.clone(), "~/envfile".clone(), false, true)
+        run_sh_startup_files_in(mut env4, etc_dir.clone())
+        let got4 = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got4 == ""
+
+        std.sys.write_text(log.clone(), "")?
+        let env5 = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/env*", false, true)
+        run_sh_startup_files_in(mut env5, etc_dir.clone())
+        let got5 = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got5 == ""
+    }
+}
+
+test "sh login interactive sources profile ENV then logout from HOME" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-sh-logout")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let etc_dir = "${root}/etc"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_sh_startup_fixture(home.clone(), zdot.clone(), etc_dir.clone(), global.clone(), log.clone())?
+        let env = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/envfile", true, true)
+        run_sh_startup_files_in(mut env, etc_dir.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "etc-profile\nhome-profile\nenvfile\n"
+        run_logout_files(mut env, global.clone())
+        let after = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert after == "${got}home-zlogout\nglobal-zlogout\n"
+    }
+}
+
+test "sh startup ignores RCS skips under noexec and uses suid_profile when privileged" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-sh-options")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.r#test.TempDir.path(dir)
+        let home = "${root}/home"
+        let zdot = "${root}/zdot"
+        let etc_dir = "${root}/etc"
+        let global = "${root}/etc/zsh"
+        let log = "${root}/log"
+        write_sh_startup_fixture(home.clone(), zdot.clone(), etc_dir.clone(), global.clone(), log.clone())?
+
+        let env = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/envfile", true, true)
+        env.options.insert("RCS".clone(), false)
+        env.options.insert("GLOBAL_RCS".clone(), false)
+        run_sh_startup_files_in(mut env, etc_dir.clone())
+        let got = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got == "etc-profile\nhome-profile\nenvfile\n"
+
+        std.sys.write_text(log.clone(), "")?
+        let env2 = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/envfile", true, true)
+        env2.options.insert("EXEC".clone(), false)
+        run_sh_startup_files_in(mut env2, etc_dir.clone())
+        run_logout_files(mut env2, global.clone())
+        let got2 = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got2 == ""
+
+        std.sys.write_text(log.clone(), "")?
+        let env3 = sh_startup_env(home.clone(), zdot.clone(), r"$HOME/envfile", true, false)
+        env3.options.insert("PRIVILEGED".clone(), true)
+        run_sh_startup_files_in(mut env3, etc_dir.clone())
+        let got3 = std.sys.Fs.read_text(log.clone()) catch { _ => "" }
+        assert got3 == "etc-profile\netc-suid\n"
+    }
+}

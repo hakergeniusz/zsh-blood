@@ -3359,7 +3359,31 @@ fn pe_resolve_base(env: core.Env, name: str, flags: PeFlags) -> (Vec<str>, bool,
     if name == "$" { return (["${env.pid}"], false, false, true) }
     if name == "!" { return (["${env.last_bg_pid}"], false, false, true) }
     if name == "-" {
-        let letters = "569X"
+        let letters = ""
+        if env.option_enabled("SH_OPTION_LETTERS") {
+            // Bourne option-letter table (zsh options.c kshletters) in
+            // character order; sh/ksh emulation has no 569X defaults.
+            if !env.option_enabled("CLOBBER") { letters.push("C") }
+            if env.option_enabled("TRAPS_ASYNC") { letters.push("T") }
+            if env.option_enabled("MARK_DIRS") { letters.push("X") }
+            if env.option_enabled("ALLEXPORT") { letters.push("a") }
+            if env.option_enabled("NOTIFY") { letters.push("b") }
+            if env.option_enabled("ERREXIT") { letters.push("e") }
+            if !env.option_enabled("GLOB") { letters.push("f") }
+            if env.option_enabled("INTERACTIVE") { letters.push("i") }
+            if env.option_enabled("LOGIN") { letters.push("l") }
+            if env.option_enabled("MONITOR") { letters.push("m") }
+            if !env.option_enabled("EXEC") { letters.push("n") }
+            if env.option_enabled("PRIVILEGED") { letters.push("p") }
+            if env.option_enabled("RESTRICTED") { letters.push("r") }
+            if env.option_enabled("SHIN_STDIN") { letters.push("s") }
+            if env.option_enabled("SINGLE_COMMAND") { letters.push("t") }
+            if !env.option_enabled("UNSET") { letters.push("u") }
+            if env.option_enabled("VERBOSE") { letters.push("v") }
+            if env.option_enabled("XTRACE") { letters.push("x") }
+            return ([letters], false, false, true)
+        }
+        letters.push("569X")
         if !env.option_enabled("GLOBAL_RCS") { letters.push("d") }
         if env.option_enabled("ERREXIT") { letters.push("e") }
         if !env.option_enabled("RCS") { letters.push("f") }

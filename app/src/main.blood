@@ -46,6 +46,7 @@ pub struct CliInvocation {
     pub no_global_rcs: bool
     pub login: bool
     pub emulate_mode: str
+    pub process_argv0: str
 }
 
 fn with_options(move inv: CliInvocation, move opts: Vec<(str, bool)>) -> CliInvocation {
@@ -85,6 +86,7 @@ pub fn cli_version() -> CliInvocation {
         no_global_rcs: false,
         login: false,
         emulate_mode: "",
+        process_argv0: "",
     }
 }
 
@@ -104,6 +106,7 @@ pub fn cli_help() -> CliInvocation {
         no_global_rcs: false,
         login: false,
         emulate_mode: "",
+        process_argv0: "",
     }
 }
 
@@ -124,6 +127,7 @@ pub fn cli_usage(message: str, code: u8) -> CliInvocation {
         no_global_rcs: false,
         login: false,
         emulate_mode: "",
+        process_argv0: "",
     }
 }
 
@@ -143,6 +147,7 @@ pub fn cli_command(command: str, name: str, positional: Vec<str>) -> CliInvocati
         no_global_rcs: false,
         login: false,
         emulate_mode: "",
+        process_argv0: "",
     }
 }
 
@@ -163,6 +168,7 @@ pub fn cli_script(script: str, positional: Vec<str>) -> CliInvocation {
         no_global_rcs: false,
         login: false,
         emulate_mode: "",
+        process_argv0: "",
     }
 }
 
@@ -183,6 +189,7 @@ pub fn cli_stdin(positional: Vec<str>) -> CliInvocation {
         no_global_rcs: false,
         login: false,
         emulate_mode: "",
+        process_argv0: "",
     }
 }
 
@@ -207,6 +214,14 @@ pub fn collect_from(args: Vec<str>, start: u64) -> Vec<str> {
 /// `-c CMD` is seen, the next token is `$0` and every remaining token is a
 /// positional parameter, with no further option parsing.
 pub fn parse_cli(args: Vec<str>) -> CliInvocation {
+    parse_cli_in(args, "zsh".clone())
+}
+
+/// Parse the command line under a preselected emulation mode. zsh installs
+/// the emulation before option parsing, so sh/ksh consume the Bourne option
+/// letters (`-f` is noglob, `-d`/`-g` are invalid) rather than zsh letters.
+pub fn parse_cli_in(args: Vec<str>, emulation: str) -> CliInvocation {
+    let sh_letters = emulation == "sh" || emulation == "ksh"
     let i = 0
     let force_stdin = false
     let options_done = false
@@ -283,35 +298,84 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
             let c_seen = false
             for ch in tok.chars() {
                 if ch != '-' {
-                    if ch == 's' {
-                        force_stdin = true
-                    } else if ch == 'c' {
-                        c_seen = true
-                    } else if ch == 'i' {
-                        force_interactive = true
-                    } else if ch == 'f' {
-                        no_rcs = true
-                        opts.push(("RCS".clone(), false))
-                    } else if ch == 'l' {
-                        login = true
-                        opts.push(("LOGIN".clone(), true))
-                    } else if ch == 'd' {
-                        no_global_rcs = true
-                        opts.push(("GLOBAL_RCS".clone(), false))
-                    } else if ch == 'g' {
-                        opts.push(("HIST_IGNORE_SPACE".clone(), true))
-                    } else if ch == 'x' {
-                        opts.push(("XTRACE".clone(), true))
-                    } else if ch == 'v' {
-                        opts.push(("VERBOSE".clone(), true))
-                    } else if ch == 'e' {
-                        opts.push(("ERREXIT".clone(), true))
-                    } else if ch == 'u' {
-                        opts.push(("NOUNSET".clone(), true))
-                    } else if ch == 'n' {
-                        opts.push(("NOEXEC".clone(), true))
+                    if sh_letters {
+                        if ch == 's' {
+                            force_stdin = true
+                            opts.push(("SHIN_STDIN".clone(), true))
+                        } else if ch == 'c' {
+                            c_seen = true
+                        } else if ch == 'i' {
+                            force_interactive = true
+                            opts.push(("INTERACTIVE".clone(), true))
+                        } else if ch == 'l' {
+                            login = true
+                            opts.push(("LOGIN".clone(), true))
+                        } else if ch == 'f' {
+                            // Bourne option letters: -f is noglob, not -RCS.
+                            opts.push(("GLOB".clone(), false))
+                        } else if ch == 'n' {
+                            opts.push(("EXEC".clone(), false))
+                        } else if ch == 'u' {
+                            opts.push(("UNSET".clone(), false))
+                        } else if ch == 'x' {
+                            opts.push(("XTRACE".clone(), true))
+                        } else if ch == 'v' {
+                            opts.push(("VERBOSE".clone(), true))
+                        } else if ch == 'e' {
+                            opts.push(("ERREXIT".clone(), true))
+                        } else if ch == 'C' {
+                            opts.push(("CLOBBER".clone(), false))
+                        } else if ch == 'a' {
+                            opts.push(("ALLEXPORT".clone(), true))
+                        } else if ch == 'b' {
+                            opts.push(("NOTIFY".clone(), true))
+                        } else if ch == 'm' {
+                            opts.push(("MONITOR".clone(), true))
+                        } else if ch == 'p' {
+                            opts.push(("PRIVILEGED".clone(), true))
+                        } else if ch == 'r' {
+                            opts.push(("RESTRICTED".clone(), true))
+                        } else if ch == 't' {
+                            opts.push(("SINGLE_COMMAND".clone(), true))
+                        } else if ch == 'T' {
+                            opts.push(("TRAPS_ASYNC".clone(), true))
+                        } else if ch == 'X' {
+                            opts.push(("MARK_DIRS".clone(), true))
+                        } else {
+                            let bad_letter = std.text.from_scalar(ch)
+                            return cli_usage("bad option: -${bad_letter}", 1)
+                        }
                     } else {
-                        return cli_usage("no such option: $tok", 1)
+                        if ch == 's' {
+                            force_stdin = true
+                        } else if ch == 'c' {
+                            c_seen = true
+                        } else if ch == 'i' {
+                            force_interactive = true
+                        } else if ch == 'f' {
+                            no_rcs = true
+                            opts.push(("RCS".clone(), false))
+                        } else if ch == 'l' {
+                            login = true
+                            opts.push(("LOGIN".clone(), true))
+                        } else if ch == 'd' {
+                            no_global_rcs = true
+                            opts.push(("GLOBAL_RCS".clone(), false))
+                        } else if ch == 'g' {
+                            opts.push(("HIST_IGNORE_SPACE".clone(), true))
+                        } else if ch == 'x' {
+                            opts.push(("XTRACE".clone(), true))
+                        } else if ch == 'v' {
+                            opts.push(("VERBOSE".clone(), true))
+                        } else if ch == 'e' {
+                            opts.push(("ERREXIT".clone(), true))
+                        } else if ch == 'u' {
+                            opts.push(("NOUNSET".clone(), true))
+                        } else if ch == 'n' {
+                            opts.push(("NOEXEC".clone(), true))
+                        } else {
+                            return cli_usage("no such option: $tok", 1)
+                        }
                     }
                 }
             }
@@ -414,6 +478,52 @@ pub fn argv0_is_login(argv0: str) -> bool {
     argv0.starts_with("-")
 }
 
+/// Last path component of a process `argv[0]`.
+pub fn basename_component(path: str) -> str {
+    let slash = path.rfind("/") catch { _ => path.len() }
+    if slash < path.len() {
+        path[slash + 1..path.len()].clone()
+    } else {
+        path.clone()
+    }
+}
+
+/// The shell name zsh derives from `argv[0]`: the basename with one leading
+/// login dash removed (`-sh` -> `sh`, `/bin/ksh` -> `ksh`).
+pub fn zsh_name_from_argv0(argv0: str) -> str {
+    let base = basename_component(argv0)
+    if base.starts_with("-") && base.len() > 0 {
+        base[1..base.len()].clone()
+    } else {
+        base
+    }
+}
+
+/// Emulation installed from a process `argv[0]` name.
+pub fn emulate_mode_from_argv0(argv0: str) -> str {
+    exec.zshb_norm_emulation_mode(zsh_name_from_argv0(argv0))
+}
+
+/// zsh reports the argv[0] basename in `ZSH_NAME`; zsh-blood keeps its
+/// measured `zsh` default for the ordinary binary name and maps recognized
+/// shell names verbatim.
+fn zsh_name_for_env(base: str) -> str {
+    if base == "sh" || base == "ksh" || base == "zsh" || base == "bash" ||
+        base == "csh" || base == "tcsh" || base == "dash" || base == "ash" ||
+        base == "rsh" || base == "rbash" {
+        base
+    } else {
+        "zsh".clone()
+    }
+}
+
+/// True when the environment is in sh or ksh emulation, which selects the
+/// Bourne startup/logout file path instead of zsh's zshenv/zprofile chain.
+pub fn emulation_uses_sh_startup(env: core.Env) -> bool {
+    let mode = exec.zshb_emulation_mode(env)
+    mode == "sh" || mode == "ksh"
+}
+
 /// Build a fresh shell environment from the process environment plus CLI
 /// option switches. Used by non-interactive execution and the interactive REPL.
 pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, std.sys.Process } {
@@ -422,10 +532,52 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
     let inherited = std.sys.Env.vars()
     env.import_environment(inherited)
     let _ = env.vars.remove("__zshb_bg_status_file".clone())
+    let mut_argv0 = invocation.name.clone()
+    let mut_zsh_name = "zsh".clone()
     if invocation.emulate_mode.len() > 0 {
         let emode = exec.zshb_norm_emulation_mode(invocation.emulate_mode.clone())
-        exec.zshb_install_emulation(mut env, emode, true)
+        exec.zshb_install_emulation(mut env, emode.clone(), true)
+        if invocation.process_argv0.len() > 0 {
+            let base = zsh_name_from_argv0(invocation.process_argv0)
+            mut_zsh_name = zsh_name_for_env(base)
+        }
+    } else {
+        let argv0_env = env.get_scalar("ARGV0".clone()) ?? ""
+        if argv0_env.len() > 0 {
+            let base = zsh_name_from_argv0(argv0_env.clone())
+            let emode = exec.zshb_norm_emulation_mode(base.clone())
+            if emode != "zsh" || base == "zsh" || base == "csh" {
+                exec.zshb_install_emulation(mut env, emode.clone(), true)
+            }
+            if emode == "sh" || emode == "ksh" {
+                env.options.insert("SH_OPTION_LETTERS".clone(), true)
+            }
+            mut_zsh_name = zsh_name_for_env(base)
+            mut_argv0 = argv0_env.clone()
+            let _ = env.vars.remove("ARGV0".clone())
+        } else if invocation.process_argv0.len() > 0 {
+            let base = zsh_name_from_argv0(invocation.process_argv0)
+            let emode = exec.zshb_norm_emulation_mode(base.clone())
+            if emode != "zsh" || base == "zsh" {
+                exec.zshb_install_emulation(mut env, emode.clone(), true)
+            }
+            if emode == "sh" || emode == "ksh" {
+                env.options.insert("SH_OPTION_LETTERS".clone(), true)
+            }
+            mut_zsh_name = zsh_name_for_env(base)
+        }
     }
+    match env.vars.lookup("__ZSHB_ARGV0".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => {
+            mut_argv0 = value.clone()
+            let _ = env.vars.remove("__ZSHB_ARGV0".clone())
+        },
+        _ => {}
+    }
+    env.argv0 = mut_argv0
+    env.vars.insert("ZSH_NAME".clone(), core.Variable.Scalar {
+        value: mut_zsh_name, exported: false, readonly: false,
+    })
     for opt in invocation.options.clone() {
         let raw = opt.0.clone()
         let on = opt.1
@@ -449,33 +601,6 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
             let _ = env.unset_option(raw.clone())
         }
     }
-    let mut_argv0 = invocation.name.clone()
-    if invocation.emulate_mode.len() == 0 {
-        let argv0_env = env.get_scalar("ARGV0".clone()) ?? ""
-        if argv0_env.len() > 0 {
-            let mut_base = argv0_env.clone()
-            let slash = argv0_env.rfind("/") catch { _ => argv0_env.len() }
-            if slash < argv0_env.len() - 1 { mut_base = argv0_env[slash + 1..argv0_env.len()].clone() }
-            else if slash == argv0_env.len() - 1 { mut_base = "".clone() }
-            let emode = exec.zshb_norm_emulation_mode(mut_base.clone())
-            if mut_base == "sh" || mut_base == "ksh" || mut_base == "zsh" || mut_base == "csh" {
-                exec.zshb_install_emulation(mut env, emode, true)
-            }
-            if mut_base == "sh" || mut_base == "ksh" {
-                env.options.insert("SH_OPTION_LETTERS".clone(), true)
-            }
-            mut_argv0 = argv0_env.clone()
-        }
-        let _ = env.vars.remove("ARGV0".clone())
-    }
-    match env.vars.lookup("__ZSHB_ARGV0".clone()) {
-        .Some(core.Variable.Scalar { value, .. }) => {
-            mut_argv0 = value.clone()
-            let _ = env.vars.remove("__ZSHB_ARGV0".clone())
-        },
-        _ => {}
-    }
-    env.argv0 = mut_argv0
     if invocation.login {
         env.options.insert("LOGIN".clone(), true)
     }
@@ -775,12 +900,18 @@ fn join_startup_path(dir: str, filename: str) -> str {
 fn startup_user_dir(env: core.Env) -> Option<str> needs { std.sys.Env } {
     match env.get_scalar("ZDOTDIR".clone()) {
         .Some(v) => .Some(v),
-        .None => match env.get_scalar("HOME".clone()) {
+        .None => startup_home_dir(env),
+    }
+}
+
+/// `$HOME` alone; sh/ksh emulation ignores ZDOTDIR and sources `~/.profile`
+/// and `~/.zlogout`.
+fn startup_home_dir(env: core.Env) -> Option<str> needs { std.sys.Env } {
+    match env.get_scalar("HOME".clone()) {
+        .Some(v) => .Some(v),
+        .None => match std.sys.Env.var("HOME".clone()) {
             .Some(v) => .Some(v),
-            .None => match std.sys.Env.var("HOME".clone()) {
-                .Some(v) => .Some(v),
-                .None => .None,
-            },
+            .None => .None,
         },
     }
 }
@@ -816,6 +947,18 @@ fn source_user_startup(mut env: core.Env, filename: str)
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
     match startup_user_dir(env) {
+        .Some(dir) => {
+            let path = join_startup_path(dir, filename)
+            source_startup_path(mut env, path)
+        },
+        .None => {}
+    }
+}
+
+fn source_home_startup(mut env: core.Env, filename: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    match startup_home_dir(env) {
         .Some(dir) => {
             let path = join_startup_path(dir, filename)
             source_startup_path(mut env, path)
@@ -866,11 +1009,62 @@ pub fn run_startup_files_in(mut env: core.Env, global_dir: str)
     }
 }
 
+/// Source sh/ksh startup files exactly like zsh's EMULATE_SH/EMULATE_KSH
+/// branch: login reads `<etc>/profile` then `~/.profile` (HOME, not
+/// ZDOTDIR); interactive reads `$ENV` after shell expansion; PRIVILEGED
+/// substitutes `<etc>/suid_profile`. RCS/GLOBAL_RCS do not gate this branch.
+pub fn run_sh_startup_files_in(mut env: core.Env, etc_dir: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if !env.option_enabled("EXEC") {
+        return
+    }
+    if env.option_enabled("LOGIN") {
+        source_startup_path(mut env, join_startup_path(etc_dir.clone(), "profile".clone()))
+    }
+    if !env.option_enabled("PRIVILEGED") {
+        if env.option_enabled("LOGIN") {
+            source_home_startup(mut env, ".profile".clone())
+        }
+        if env.option_enabled("INTERACTIVE") {
+            match env.get_scalar("ENV".clone()) {
+                .Some(raw) => {
+                    if raw.len() > 0 {
+                        match exec.zshb_expand_env_value(mut env, raw) {
+                            .Some(path) => {
+                                if path.len() > 0 {
+                                    source_startup_path(mut env, path)
+                                }
+                            },
+                            .None => {}
+                        }
+                    }
+                },
+                .None => {}
+            }
+        }
+    } else {
+        source_startup_path(mut env, join_startup_path(etc_dir.clone(), "suid_profile".clone()))
+    }
+}
+
+/// Dispatch startup files by the active emulation, with injectable global
+/// directories for unit tests. Production passes `/etc` for the sh/ksh branch.
+pub fn run_startup_files_in_dirs(mut env: core.Env, global_dir: str, sh_etc_dir: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if emulation_uses_sh_startup(env) {
+        run_sh_startup_files_in(mut env, sh_etc_dir)
+    } else {
+        run_startup_files_in(mut env, global_dir)
+    }
+}
+
 pub fn run_startup_files(mut env: core.Env)
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
     let gd = startup_global_dir()
-    run_startup_files_in(mut env, gd)
+    run_startup_files_in_dirs(mut env, gd, "/etc".clone())
 }
 
 /// Login shells source user `.zlogout` first, then `/etc/zsh/zlogout`
@@ -890,7 +1084,11 @@ pub fn run_logout_files(mut env: core.Env, global_dir: str)
     if !env.option_enabled("LOGIN") {
         return
     }
-    source_user_startup(mut env, ".zlogout".clone())
+    if emulation_uses_sh_startup(env) {
+        source_home_startup(mut env, ".zlogout".clone())
+    } else {
+        source_user_startup(mut env, ".zlogout".clone())
+    }
     if env.option_enabled("RCS") && env.option_enabled("GLOBAL_RCS") {
         source_startup_path(mut env, join_startup_path(global_dir.clone(), "zlogout".clone()))
     }
@@ -934,7 +1132,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
     env.options.insert("INTERACTIVE".clone(), true)
     exec.init_interactive_env(mut env)
     let global_dir = startup_global_dir()
-    run_startup_files_in(mut env, global_dir.clone())
+    run_startup_files_in_dirs(mut env, global_dir.clone(), "/etc".clone())
 
     let host_fallback = std.sys.Env.hostname() catch { _ => "" }
     let hist_path = lineedit.default_history_path()
@@ -1056,15 +1254,29 @@ pub fn main() -> u8
         rest_args.push(tok)
         ai += 1
     }
-    let invocation = parse_cli(rest_args)
+    let proc_argv0 = zshb_argv0_path()
+    let env_argv0 = std.sys.Env.var("ARGV0".clone()) ?? ""
+    let effective_argv0 = if env_argv0.len() > 0 { env_argv0.clone() } else { proc_argv0.clone() }
+    let cli_emulation = if emulate_mode.len() > 0 {
+        exec.zshb_norm_emulation_mode(emulate_mode.clone())
+    } else {
+        emulate_mode_from_argv0(effective_argv0.clone())
+    }
+    let invocation = parse_cli_in(rest_args, cli_emulation.clone())
     if emulate_mode.len() > 0 {
         invocation.emulate_mode = emulate_mode
     }
-    let proc_argv0 = zshb_argv0_path()
-    if argv0_is_login(proc_argv0.clone()) {
+    invocation.process_argv0 = proc_argv0.clone()
+    let proc_login = argv0_is_login(proc_argv0.clone())
+    if proc_login {
         invocation.login = true
-        if invocation.name == "zsh" && (invocation.mode == CliMode.Command || invocation.mode == CliMode.Stdin) {
+    }
+    let argv0_emulation = emulate_mode_from_argv0(proc_argv0.clone())
+    if invocation.name == "zsh" && (invocation.mode == CliMode.Command || invocation.mode == CliMode.Stdin) {
+        if proc_login || argv0_emulation == "sh" || argv0_emulation == "ksh" || argv0_emulation == "csh" {
             invocation.name = proc_argv0.clone()
+        } else if env_argv0.len() > 0 {
+            invocation.name = env_argv0.clone()
         }
     }
 
@@ -1075,7 +1287,11 @@ pub fn main() -> u8
         return write_stdout(USAGE)
     }
     if invocation.mode == CliMode.UsageError {
-        std.sys.Stdio.eprintln("zsh-blood: ${invocation.message}")
+        if cli_emulation == "sh" || cli_emulation == "ksh" {
+            std.sys.Stdio.eprintln("${effective_argv0}: ${invocation.message}")
+        } else {
+            std.sys.Stdio.eprintln("zsh-blood: ${invocation.message}")
+        }
         return invocation.exit_code
     }
 

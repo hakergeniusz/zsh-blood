@@ -4957,6 +4957,48 @@ fn exec_expand_str(mut env: core.Env, w: core.Word) -> str
     result
 }
 
+/// Expand the sh/ksh interactive `$ENV` filename the way zsh's `singsub`
+/// does: parameter, arithmetic and command substitution apply, while tilde
+/// expansion, field splitting and filename generation do not.
+pub fn zshb_expand_env_value(mut env: core.Env, raw: str) -> Option<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let parsed = syntax.parse_word(raw.clone()) catch { _ => return .None }
+    let parts: Vec<core.WordPart> = Vec.new<core.WordPart>()
+    for p in parsed.parts {
+        match p {
+            .Tilde { name } => {
+                let txt = "~${name}"
+                parts.push(core.WordPart.Lit { text: txt, quote: core.QuoteKind.Single })
+            },
+            .Lit { text, quote } => parts.push(core.WordPart.Lit { text: text.clone(), quote }),
+            .Var { name } => parts.push(core.WordPart.Var { name: name.clone() }),
+            .Param { body, quote } => parts.push(core.WordPart.Param { body: body.clone(), quote }),
+            .Arith { body } => parts.push(core.WordPart.Arith { body: body.clone() }),
+            .CmdSub { body, backtick } => parts.push(core.WordPart.CmdSub { body: body.clone(), backtick }),
+        }
+    }
+    let w = core.Word { parts: parts }
+    let saved_split = env.options.lookup("SH_WORD_SPLIT".clone())
+    env.options.insert("SH_WORD_SPLIT".clone(), false)
+    let prepared = prep_word(mut env, w, false)
+    let temps = prepared.1
+    let vals = expand.expand_word_mut(mut env, prepared.0) catch { _ => {
+        for t in temps { let _ = env.vars.remove(t) }
+        match saved_split {
+            .Some(v) => { env.options.insert("SH_WORD_SPLIT".clone(), v) },
+            .None => { let _ = env.options.remove("SH_WORD_SPLIT".clone()) },
+        }
+        return .None
+    } }
+    for t in temps { let _ = env.vars.remove(t) }
+    match saved_split {
+        .Some(v) => { env.options.insert("SH_WORD_SPLIT".clone(), v) },
+        .None => { let _ = env.options.remove("SH_WORD_SPLIT".clone()) },
+    }
+    .Some(std.text.join(vals, " "))
+}
+
 fn next_cap_n(mut env: core.Env) -> u64 needs { std.sys.Env, std.sys.Process } {
     let cur = env_get_scalar(env, "__zshb_cap_n")
     let n = std.num.parse_u64(cur) catch { _ => 0 }

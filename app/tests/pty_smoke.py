@@ -292,6 +292,155 @@ def run_startup_case(shell, argv, env, cwd, log_path, stdin_bytes=b""):
     return r.returncode, r.stdout, r.stderr, read_log(log_path)
 
 
+def run_sh_case(shell, argv0, argv, env, cwd, log_path, stdin_bytes=b""):
+    clear_log(log_path)
+    r = subprocess.run(
+        [argv0, *argv],
+        executable=shell,
+        cwd=cwd,
+        env=env,
+        input=stdin_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=10,
+    )
+    return r.returncode, r.stdout, r.stderr, read_log(log_path)
+
+
+def sh_startup_gate(binary):
+    """Isolated sh/ksh emulation startup checks (user HOME + $ENV fixtures).
+
+    Global /etc/profile is host-owned and cannot be replaced without root; its
+    candidate/reference comparison is covered by the login cases, while stderr
+    there is not compared (the host profile may contain syntax the candidate
+    parser warns about). All user-file and ENV branches use temp fixtures only.
+    """
+    reference = "/usr/bin/zsh"
+    with tempfile.TemporaryDirectory(prefix="zshblood-sh-startup-") as tmp:
+        home = os.path.join(tmp, "home")
+        zdot = os.path.join(tmp, "zdot")
+        work = os.path.join(tmp, "work")
+        os.mkdir(home)
+        os.mkdir(zdot)
+        os.mkdir(work)
+        log = os.path.join(tmp, "sh-startup.log")
+
+        def write(path, text):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+
+        def marker(path, name):
+            write(path, f"print -r -- {name} >> '{log}'\n")
+
+        marker(os.path.join(home, ".profile"), "home-profile")
+        marker(os.path.join(home, ".zlogout"), "home-zlogout")
+        marker(os.path.join(home, ".zshenv"), "home-decoy-zshenv")
+        marker(os.path.join(home, ".zshrc"), "home-decoy-zshrc")
+        write(
+            os.path.join(home, "envfile"),
+            f"print -r -- envfile >> '{log}'\nENVVAR=1\n",
+        )
+        marker(os.path.join(zdot, ".profile"), "zdot-decoy-profile")
+        marker(os.path.join(zdot, ".zlogout"), "zdot-decoy-zlogout")
+        marker(os.path.join(zdot, ".zshenv"), "zdot-decoy-zshenv")
+
+        base = startup_env(home, zdot)
+        probe = (
+            'echo "0=$0 zname=$ZSH_NAME flags=$- profile=${PROFILE:-none} '
+            'envvar=${ENVVAR:-none}"'
+        )
+
+        def with_env(**extra):
+            env = dict(base)
+            env.update(extra)
+            return env
+
+        login_probe = (
+            'echo "0=$0 zname=$ZSH_NAME flags=$-"; '
+            "[[ -o glob ]] && echo glob-on || echo glob-off; "
+            "[[ -o rcs ]] && echo rcs-on || echo rcs-off"
+        )
+
+        cases = [
+            # (name, argv0, argv, env, expected_rc, expected_stdout, expected_log, compare_stderr)
+            ("argv0 sh -c", "sh", ["-c", probe], with_env(), 0,
+             b"0=sh zname=sh flags= profile=none envvar=none\n", "", True),
+            ("argv0 ksh -c", "ksh", ["-c", probe], with_env(), 0,
+             b"0=ksh zname=ksh flags= profile=none envvar=none\n", "", True),
+            ("argv0 -sh login", "-sh", ["-c", probe], with_env(), 0,
+             b"0=-sh zname=sh flags=l profile=none envvar=none\n",
+             "home-profile\n", False),
+            ("argv0 ksh login", "ksh", ["-l", "-c", probe], with_env(), 0,
+             b"0=ksh zname=ksh flags=l profile=none envvar=none\n",
+             "home-profile\n", False),
+            ("--emulate sh login", "zsh", ["--emulate", "sh", "-l", "-c", probe], with_env(), 0,
+             b"0=zsh zname=zsh flags=l profile=none envvar=none\n",
+             "home-profile\n", False),
+            ("--emulate ksh login", "zsh", ["--emulate", "ksh", "-l", "-c", probe], with_env(), 0,
+             b"0=zsh zname=zsh flags=l profile=none envvar=none\n",
+             "home-profile\n", False),
+            ("sh -l -f uses Bourne letters", "sh", ["-l", "-f", "-c", login_probe], with_env(), 0,
+             b"0=sh zname=sh flags=fl\nglob-off\nrcs-on\n",
+             "home-profile\n", False),
+            ("sh login noninteractive ignores ENV", "sh", ["-l", "-c", probe],
+             with_env(ENV="$HOME/envfile"), 0,
+             b"0=sh zname=sh flags=l profile=none envvar=none\n",
+             "home-profile\n", False),
+            ("sh -d rejected", "sh", ["-d", "-c", "echo hi"], with_env(), 1,
+             b"", "", True),
+            ("-sh -d rejected", "-sh", ["-d", "-c", "echo hi"], with_env(), 1,
+             b"", "", True),
+            ("--emulate sh -d rejected", "zsh", ["--emulate", "sh", "-d", "-c", "echo hi"],
+             with_env(), 1, b"", "", True),
+            ("sh interactive ENV dollar", "sh", ["-i", "-c", probe],
+             with_env(ENV="$HOME/envfile"), 0,
+             b"0=sh zname=sh flags=i profile=none envvar=1\n", "envfile\n", True),
+            ("sh interactive ENV braced", "sh", ["-i", "-c", probe],
+             with_env(ENV="${HOME}/envfile"), 0,
+             b"0=sh zname=sh flags=i profile=none envvar=1\n", "envfile\n", True),
+            ("sh interactive ENV cmdsub", "sh", ["-i", "-c", probe],
+             with_env(ENV="$(echo $HOME/envfile)"), 0,
+             b"0=sh zname=sh flags=i profile=none envvar=1\n", "envfile\n", True),
+            ("sh interactive ENV tilde literal", "sh", ["-i", "-c", probe],
+             with_env(ENV="~/envfile"), 0,
+             b"0=sh zname=sh flags=i profile=none envvar=none\n", "", True),
+            ("sh interactive ENV glob literal", "sh", ["-i", "-c", probe],
+             with_env(ENV="$HOME/env*"), 0,
+             b"0=sh zname=sh flags=i profile=none envvar=none\n", "", True),
+            ("-sh login interactive profile+ENV+logout", "-sh",
+             ["-l", "-i", "-c", probe], with_env(ENV="$HOME/envfile"), 0,
+             b"0=-sh zname=sh flags=il profile=none envvar=1\n",
+             "home-profile\nenvfile\nhome-zlogout\n", False),
+            ("--emulate sh login interactive", "zsh",
+             ["--emulate", "sh", "-l", "-i", "-c", probe],
+             with_env(ENV="$HOME/envfile"), 0,
+             b"0=zsh zname=zsh flags=il profile=none envvar=1\n",
+             "home-profile\nenvfile\nhome-zlogout\n", False),
+        ]
+
+        err_cases = {
+            "sh -d rejected": b"sh: bad option: -d\n",
+            "-sh -d rejected": b"-sh: bad option: -d\n",
+            "--emulate sh -d rejected": b"zsh: bad option: -d\n",
+        }
+
+        for name, argv0, argv, env, expected_rc, expected_out, expected_log, compare_stderr in cases:
+            cand = run_sh_case(binary, argv0, argv, env, work, log)
+            assert cand[0] == expected_rc, (name, cand)
+            assert cand[1] == expected_out, (name, cand)
+            assert cand[3] == expected_log, (name, cand)
+            if name in err_cases:
+                assert cand[2] == err_cases[name], (name, cand)
+            if os.path.exists(reference):
+                ref = run_sh_case(reference, argv0, argv, env, work, log)
+                assert ref[0] == expected_rc, ("zsh", name, ref)
+                assert ref[1] == expected_out, ("zsh", name, ref)
+                assert ref[3] == expected_log, ("zsh", name, ref)
+                if compare_stderr:
+                    assert ref[2] == cand[2], ("zsh", name, ref, cand)
+        print("PASS sh/ksh emulation startup matches /usr/bin/zsh (argv0/-sh/--emulate, .profile, $ENV, -f/-d)")
+
+
 def startup_gate(binary):
     reference = "/usr/bin/zsh"
     with tempfile.TemporaryDirectory(prefix="zshblood-startup-") as tmp:
@@ -394,6 +543,8 @@ def startup_gate(binary):
         finally:
             s.close()
         print("PASS login PTY startup + .zlogout on exit")
+
+    sh_startup_gate(binary)
 
 
 def non_tty_gate(binary):
