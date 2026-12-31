@@ -76,15 +76,85 @@ fn get_array_values(env: core.Env, name: str) -> Vec<str> {
     }
 }
 
+/// Decode one logical byte of a string that may carry an ANSI-C high byte as
+/// the U+E000..U+E07F sentinel produced by [`ansi_push`]. Returns the byte and
+/// the next raw byte offset.
+fn sentinel_at(s: str, pos: u64) -> Option<(u8, u64)> {
+    if pos + 2 >= s.len() { return .None }
+    if s.byte(pos) != 0xEE { return .None }
+    let b1 = s.byte(pos + 1)
+    if b1 != 0x80 && b1 != 0x81 { return .None }
+    let b2 = s.byte(pos + 2)
+    if b2 < 0x80 || b2 > 0xBF { return .None }
+    let cp: u64 = 0xE000 | ((b1 & 0x3F).to_u64() << 6) | (b2 & 0x3F).to_u64()
+    if cp < 0xE000 || cp > 0xE07F { return .None }
+    .Some(((0x80 + (cp - 0xE000)).to_u8(), pos + 3))
+}
+
+fn logical_len(s: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        match sentinel_at(s, i) {
+            .Some(p) => { n += 1; i = p.1 }
+            .None => { n += 1; i += 1 }
+        }
+    }
+    n
+}
+
+fn logical_byte_at(s: str, idx: u64) -> str {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        match sentinel_at(s, i) {
+            .Some(p) => {
+                if n == idx { return s[i..p.1].clone() }
+                n += 1
+                i = p.1
+            }
+            .None => {
+                if n == idx { return slice_str(s, i, i + 1) }
+                n += 1
+                i += 1
+            }
+        }
+    }
+    "".clone()
+}
+
+fn logical_slice(s: str, lo: u64, hi: u64) -> str {
+    if lo >= hi { return "" }
+    let out = std.bytes.Bytes.new()
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        match sentinel_at(s, i) {
+            .Some(p) => {
+                if n >= lo && n < hi { out.push_str(s[i..p.1].clone()) }
+                n += 1
+                i = p.1
+            }
+            .None => {
+                if n >= lo && n < hi { out.push_byte(s.byte(i)) }
+                n += 1
+                i += 1
+            }
+        }
+        if n >= hi { break }
+    }
+    bytes_to_str(out)
+}
+
 fn get_value_len(env: core.Env, name: str) -> u64 {
     if str_eq(name, "@") || str_eq(name, "*") { return env.positional.len() }
-    if str_eq(name, "#") { return "${env.positional.len()}".len() }
+    if str_eq(name, "#") { return logical_len("${env.positional.len()}") }
     if name.len() > 0 && is_digit(name.byte(0)) {
-        return get_scalar(env, name.clone()).len()
+        return logical_len(get_scalar(env, name.clone()))
     }
     let .Some(v) = env.vars.lookup(name.clone()) else { return 0 }
     match v {
-        .Scalar { value, .. } => value.len(),
+        .Scalar { value, .. } => logical_len(value),
         .Array { values, .. } => values.len(),
         .Assoc { entries, .. } => entries.len(),
     }
@@ -164,35 +234,90 @@ fn ansi_push(mut out: std.bytes.Bytes, b: u8) {
     out.push_byte((0x80 | (cp & 0x3F)).to_u8())
 }
 
-fn decode_ansi_c(s: str) -> str {
+/// Parse one ANSI-C escape unit or literal byte starting at `pos` and return
+/// `(next_pos, byte)`. Supports `\M-` (OR 0x80) and `\C-` (control) nesting.
+fn ansi_unit(s: str, pos: u64) -> (u64, u8) {
+    if pos >= s.len() { return (pos, 0) }
+    let b = s.byte(pos)
+    if b != 92 { return (pos + 1, b) }
+    if pos + 1 >= s.len() { return (pos + 1, 92) }
+    let e = s.byte(pos + 1)
+    if e == 77 && pos + 2 < s.len() && s.byte(pos + 2) == 45 { // \M-
+        let r = ansi_unit(s, pos + 3)
+        let v = if r.1 < 128 { r.1 + 128 } else { r.1 }
+        return (r.0, v)
+    }
+    if e == 67 && pos + 2 < s.len() && s.byte(pos + 2) == 45 { // \C-
+        let r = ansi_unit(s, pos + 3)
+        let ch = r.1
+        let v = if ch == 63 { 127 } else if ch >= 64 && ch <= 95 {
+            ch - 64
+        } else if ch >= 97 && ch <= 122 {
+            ch - 96
+        } else {
+            ch & 31
+        }
+        return (r.0, v)
+    }
+    if e == 110 { return (pos + 2, 10) }
+    if e == 116 { return (pos + 2, 9) }
+    if e == 114 { return (pos + 2, 13) }
+    if e == 97 { return (pos + 2, 7) }
+    if e == 98 { return (pos + 2, 8) }
+    if e == 102 { return (pos + 2, 12) }
+    if e == 118 { return (pos + 2, 11) }
+    if e == 92 { return (pos + 2, 92) }
+    if e == 39 { return (pos + 2, 39) }
+    if e == 34 { return (pos + 2, 34) }
+    if e == 63 { return (pos + 2, 63) }
+    if e == 101 { return (pos + 2, 27) }
+    if e == 120 {
+        let j = pos + 2
+        let val: i64 = 0
+        let count: u64 = 0
+        loop {
+            if j >= s.len() || count >= 2 { break }
+            let hv = hex_val(s.byte(j))
+            if hv < 0 { break }
+            val = val * 16 + hv
+            j += 1
+            count += 1
+        }
+        return (j, val.to_u8())
+    }
+    if e >= 48 && e <= 55 {
+        let val: i64 = (e - 48).to_i64()
+        let j = pos + 2
+        let count: u64 = 0
+        loop {
+            if j >= s.len() || count >= 2 { break }
+            let ov = oct_val(s.byte(j))
+            if ov < 0 { break }
+            val = val * 8 + ov
+            j += 1
+            count += 1
+        }
+        return (j, val.to_u8())
+    }
+    (pos + 2, e)
+}
+
+fn decode_ansi_c(s: str, posix_strings: bool) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
     loop {
         if i >= s.len() { break }
         let b = s.byte(i)
         if b != 92 {
+            if posix_strings && b == 0 { break }
             out.push_byte(b)
             i += 1
             continue
         }
-        i += 1
-        if i >= s.len() { out.push_byte(92); break }
-        let e = s.byte(i)
-        if e == 110 { out.push_byte(10); i += 1; continue }
-        if e == 116 { out.push_byte(9); i += 1; continue }
-        if e == 114 { out.push_byte(13); i += 1; continue }
-        if e == 97 { out.push_byte(7); i += 1; continue }
-        if e == 98 { out.push_byte(8); i += 1; continue }
-        if e == 102 { out.push_byte(12); i += 1; continue }
-        if e == 118 { out.push_byte(11); i += 1; continue }
-        if e == 92 { out.push_byte(92); i += 1; continue }
-        if e == 39 { out.push_byte(39); i += 1; continue }
-        if e == 34 { out.push_byte(34); i += 1; continue }
-        if e == 63 { out.push_byte(63); i += 1; continue }
-        if e == 101 { out.push_byte(27); i += 1; continue }
-        if e == 117 || e == 85 {
+        if i + 1 < s.len() && (s.byte(i + 1) == 117 || s.byte(i + 1) == 85) {
+            let e = s.byte(i + 1)
             let want: u64 = if e == 117 { 4 } else { 8 }
-            i += 1
+            i += 2
             let cp: i64 = 0
             let count: u64 = 0
             loop {
@@ -203,41 +328,14 @@ fn decode_ansi_c(s: str) -> str {
                 i += 1
                 count += 1
             }
+            if posix_strings && cp == 0 { break }
             push_utf8_cp(mut out, cp)
             continue
         }
-        if e == 120 {
-            i += 1
-            let val: i64 = 0
-            let count: u64 = 0
-            loop {
-                if i >= s.len() || count >= 2 { break }
-                let hv = hex_val(s.byte(i))
-                if hv < 0 { break }
-                val = val * 16 + hv
-                i += 1
-                count += 1
-            }
-            ansi_push(mut out, val.to_u8())
-            continue
-        }
-        if e >= 48 && e <= 55 {
-            let val: i64 = (e - 48).to_i64()
-            i += 1
-            let count: u64 = 0
-            loop {
-                if i >= s.len() || count >= 2 { break }
-                let ov = oct_val(s.byte(i))
-                if ov < 0 { break }
-                val = val * 8 + ov
-                i += 1
-                count += 1
-            }
-            ansi_push(mut out, val.to_u8())
-            continue
-        }
-        ansi_push(mut out, e)
-        i += 1
+        let r = ansi_unit(s, i)
+        if posix_strings && r.1 == 0 { break }
+        ansi_push(mut out, r.1)
+        i = r.0
     }
     bytes_to_str(out)
 }
@@ -505,6 +603,91 @@ fn quote_zsh_element(v: str) -> str {
     bytes_to_str(out)
 }
 
+/// Extended minimal quoting `${(q+)...}`: chooses unquoted, single-quoted or
+/// `$'...'` depending on whether the value contains control characters.
+fn quote_q_plus(v: str) -> str {
+    if v.len() == 0 { return "''" }
+    let need_ansi = false
+    let i: u64 = 0
+    while i < v.len() {
+        let b = v.byte(i)
+        if b < 32 || b == 127 { need_ansi = true }
+        if b == 0xEE {
+            match sentinel_at(v, i) {
+                .Some(p) => { need_ansi = true; i = p.1; continue }
+                .None => {}
+            }
+        }
+        i += 1
+    }
+    if need_ansi {
+        let out = std.bytes.Bytes.with_capacity(v.len() + 8)
+        out.push_str("$'")
+        let k: u64 = 0
+        while k < v.len() {
+            let mut_b: u8 = 0
+            let advanced = false
+            if v.byte(k) == 0xEE {
+                match sentinel_at(v, k) {
+                    .Some(p) => { mut_b = p.0; k = p.1; advanced = true }
+                    .None => {}
+                }
+            }
+            if !advanced {
+                mut_b = v.byte(k)
+                k += 1
+            }
+            if mut_b == 0 { out.push_str("\\0") }
+            else if mut_b == 10 { out.push_str("\\n") }
+            else if mut_b == 9 { out.push_str("\\t") }
+            else if mut_b == 13 { out.push_str("\\r") }
+            else if mut_b == 7 { out.push_str("\\a") }
+            else if mut_b == 8 { out.push_str("\\b") }
+            else if mut_b == 12 { out.push_str("\\f") }
+            else if mut_b == 11 { out.push_str("\\v") }
+            else if mut_b == 27 { out.push_str("\\e") }
+            else if mut_b == 39 { out.push_str("\\'") }
+            else if mut_b == 92 { out.push_str("\\\\") }
+            else if mut_b < 32 || mut_b == 127 {
+                out.push_str("\\C-")
+                if mut_b >= 1 && mut_b <= 26 {
+                    out.push_byte(64 + mut_b)
+                } else if mut_b == 127 {
+                    out.push_byte(63)
+                } else {
+                    out.push_byte(63)
+                }
+            } else if mut_b >= 128 {
+                let low = mut_b - 128
+                out.push_str("\\M-")
+                if low < 32 {
+                    out.push_str("\\C-")
+                    if low >= 1 && low <= 26 { out.push_byte(64 + low) } else { out.push_byte(63) }
+                } else if low == 127 {
+                    out.push_byte(63)
+                } else {
+                    out.push_byte(low)
+                }
+            } else {
+                out.push_byte(mut_b)
+            }
+        }
+        out.push_byte(39)
+        return bytes_to_str(out)
+    }
+    let safe = true
+    let j: u64 = 0
+    while j < v.len() {
+        let c = v.byte(j)
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || c == 95 || c == 45 || c == 46 || c == 47 || c == 58
+        if !ok { safe = false; break }
+        j += 1
+    }
+    if safe { return v.clone() }
+    quote_zsh_element(v)
+}
+
 fn var_type_name(env: core.Env, name: str) -> str {
     let attrs = attr_raw(env, name.clone())
     let local_suffix = if attr_contains(attrs.clone(), "l") { "-local" } else { "" }
@@ -642,10 +825,10 @@ fn scalar_subscript(env: core.Env, value: str, idx_text: str) -> str fails { cor
         return lines.get_cloned(z.to_u64()) ?? ""
     }
     let idx = eval_arith(env, idx_text)?
-    let n = value.len().to_i64()
+    let n = logical_len(value).to_i64()
     let z = if idx > 0 { idx - 1 } else { n + idx }
     if z < 0 || z >= n { return "" }
-    byte_to_str(value.byte(z.to_u64()))
+    logical_byte_at(value, z.to_u64())
 }
 
 /// Character range for a scalar subscript (`${s[2,4]}` -> bytes 2..=4).
@@ -654,12 +837,12 @@ fn scalar_range(env: core.Env, value: str, lo_text: str, hi_text: str) -> str
 {
     let lo = eval_arith(env, lo_text)?
     let hi = eval_arith(env, hi_text)?
-    let n = value.len().to_i64()
+    let n = logical_len(value).to_i64()
     if n <= 0 { return "" }
     let a = range_endpoint(lo, n)
     let b = range_endpoint(hi, n)
     if a > b { return "" }
-    slice_str(value, a.to_u64(), (b + 1).to_u64())
+    logical_slice(value, a.to_u64(), (b + 1).to_u64())
 }
 
 /// zsh single-letter parameter modifiers `:l :u :h :t :r :e`. Returns `None`
@@ -920,6 +1103,10 @@ fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamRes
                 let target = slice_str(body, rp + 1, body.len())
                 if str_eq(flags, "t") || (flags.len() > 1 && flags.ends_with("t")) {
                     return one_param(var_type_name(env, target), quoted)
+                }
+                if str_eq(flags, "q+") {
+                    let qv = get_scalar(env, target)
+                    return one_param(quote_q_plus(qv), true)
                 }
                 if str_eq(flags, "kv") || (flags.contains("k") && flags.contains("v")) {
                     let out: Vec<str> = Vec.new<str>()
@@ -1252,7 +1439,8 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                         oact = r.1
                     },
                     .AnsiC => {
-                        let decoded = decode_ansi_c(text)
+                        let posix_strings = option_is_true(env, "POSIX_STRINGS") || option_is_true(env, "posixstrings")
+                        let decoded = decode_ansi_c(text, posix_strings)
                         let r = append_all(open, oact, decoded, true)
                         open = r.0
                         oact = r.1

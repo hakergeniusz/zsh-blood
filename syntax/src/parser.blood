@@ -1876,8 +1876,8 @@ fn Parser.parse_script(mut p: Parser) -> core.Script fails { core.ParseError } {
     core.Script { commands: commands }
 }
 
-pub fn parse(src: str) -> core.Script fails { core.ParseError } {
-    let raw_tokens = lex(src)?
+fn parse_opts(src: str, rc_quotes: bool) -> core.Script fails { core.ParseError } {
+    let raw_tokens = lex_opts(src, rc_quotes)?
     let tokens = normalize_brace_tokens(raw_tokens)
     let p = Parser.new(tokens)
     let script = p.parse_script()?
@@ -1889,4 +1889,13 @@ pub fn parse(src: str) -> core.Script fails { core.ParseError } {
         }
     }
     script
+}
+
+pub fn parse(src: str) -> core.Script fails { core.ParseError } {
+    parse_opts(src, false)?
+}
+
+/// Runtime parse with the current option state (parse-time RC_QUOTES).
+pub fn parse_with_rcquotes(src: str, rc_quotes: bool) -> core.Script fails { core.ParseError } {
+    parse_opts(src, rc_quotes)?
 }

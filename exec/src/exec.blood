@@ -33,6 +33,48 @@ fn er_continue(count: u64) -> ExecResult {
     ExecResult { status: 0, exit_shell: false, return_func: false, break_flow: false, continue_flow: true, break_count: 0, continue_count: count }
 }
 
+fn zshb_loop_depth(env: core.Env) -> u64 {
+    match env.vars.lookup("__zshb_loop_depth") {
+        .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+        _ => 0,
+    }
+}
+
+fn zshb_run_loop_body(mut env: core.Env, body: core.Command) -> ExecResult
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let d = zshb_loop_depth(env)
+    env.vars.insert("__zshb_loop_depth".clone(), core.Variable.Scalar {
+        value: "${d + 1}", exported: false, readonly: false,
+    })
+    let r = run_command(mut env, body)
+    env.vars.insert("__zshb_loop_depth".clone(), core.Variable.Scalar {
+        value: "${d}", exported: false, readonly: false,
+    })
+    r
+}
+
+fn zshb_loop_error_line(env: core.Env, name: str, args: Vec<str>) -> u64 {
+    let src = zshb_eval_src_get(env)
+    if src.len() == 0 { return 1 }
+    let needle = if args.len() > 0 { "${name} ${args[0]}" } else { name.clone() }
+    let ln = zshb_find_line(src, needle)
+    if ln > 0 { ln } else { 1 }
+}
+
+fn zshb_loop_error_prefix(env: core.Env, name: str, args: Vec<str>) -> str {
+    let fnname = zshb_scalar(env, "__zshb_fnname".clone())
+    if fnname.len() > 0 {
+        return "${fnname}:${name}:1: "
+    }
+    if zshb_eval_src_get(env).len() > 0 {
+        let ln = zshb_loop_error_line(env, name.clone(), args)
+        return "(eval):${name}:${ln}: "
+    }
+    let ln = zshb_loop_error_line(env, name.clone(), args)
+    return "${env.argv0}:${name}:${ln}: "
+}
+
 /// True for flow signals that must propagate through lists/conditions.
 fn is_flow(r: ExecResult) -> bool {
     r.exit_shell || r.return_func || r.break_flow || r.continue_flow
@@ -200,7 +242,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 if cr.break_flow || cr.continue_flow { return cr }
                 let take = if until { cr.status != 0 } else { cr.status == 0 }
                 if !take { break }
-                let br = run_command(mut env, std.Box.view(body))
+                let br = zshb_run_loop_body(mut env, clone_command(std.Box.view(body)))
                 last = br.status
                 env.status = last
                 if br.exit_shell || br.return_func { return br }
@@ -234,7 +276,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 loop {
                     let cv = expand.eval_arith_mut(mut env, cond_e.clone()) catch { _ => 0 }
                     if cv == 0 { break }
-                    let br = run_command(mut env, std.Box.view(body))
+                    let br = zshb_run_loop_body(mut env, clone_command(std.Box.view(body)))
                     last = br.status
                     env.status = last
                     if br.exit_shell || br.return_func { return br }
@@ -258,7 +300,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             let last: i32 = 0
             for item in items {
                 env_set_scalar(mut env, name.clone(), item.clone(), false)
-                let br = run_command(mut env, std.Box.view(body))
+                let br = zshb_run_loop_body(mut env, clone_command(std.Box.view(body)))
                 last = br.status
                 env.status = last
                 if br.exit_shell || br.return_func { return br }
@@ -377,7 +419,7 @@ fn run_repeat(mut env: core.Env, words: Option<Vec<core.Word>>, body: core.Comma
     let last: i32 = 0
     loop {
         if remaining <= 0 { break }
-        let br = run_command(mut env, body)
+        let br = zshb_run_loop_body(mut env, clone_command(body))
         last = br.status
         env.status = last
         if br.exit_shell || br.return_func { return br }
@@ -457,7 +499,7 @@ fn run_select(mut env: core.Env, var_name: str, words: Option<Vec<core.Word>>, b
         } else {
             env_set_scalar(mut env, var_name.clone(), "".clone(), false)
         }
-        let br = run_command(mut env, body)
+        let br = zshb_run_loop_body(mut env, clone_command(body))
         last = br.status
         env.status = last
         if br.exit_shell || br.return_func { return br }
@@ -2095,7 +2137,7 @@ fn run_cmdsub_capture(mut env: core.Env, body: str, backtick: bool) -> str
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
     let src = if backtick { unbacktick_body(body) } else { body }
-    let script = syntax.parse(src) catch { _ => {
+    let script = syntax.parse_with_rcquotes(src, env.option_enabled("RC_QUOTES")) catch { _ => {
         record_subst_status(mut env, 1)
         return ""
     } }
@@ -2909,7 +2951,7 @@ fn run_eval_command(mut env: core.Env, args: Vec<str>) -> ExecResult
 {
     let raw = std.text.join(args, " ")
     let src = alias_expand_source(env, raw)
-    let parsed = syntax.parse(src.clone()) catch { e => {
+    let parsed = syntax.parse_with_rcquotes(src.clone(), env.option_enabled("RC_QUOTES")) catch { e => {
         std.sys.Stdio.eprintln("zsh-blood: ${e.message}")
         return er(1)
     } }
@@ -3242,7 +3284,13 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
             1
         }
         if count <= 0 {
-            std.sys.Stdio.eprintln("${name}: argument is not positive: ${count}")
+            let pref = zshb_loop_error_prefix(env, name.clone(), args.clone())
+            std.sys.Stdio.eprintln("${pref}argument is not positive: ${count}")
+            return er_exit(1)
+        }
+        if zshb_loop_depth(env) == 0 {
+            let pref = zshb_loop_error_prefix(env, name.clone(), args.clone())
+            std.sys.Stdio.eprintln("${pref}not in while, until, select, or repeat loop")
             return er_exit(1)
         }
         if is_break { return er_break(count.to_u64()) } else { return er_continue(count.to_u64()) }
@@ -3286,11 +3334,16 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
 
     // function?
     if env.functions.contains(name.clone()) {
-        // apply prefix assignments for the function call (flat-env approximation)
+        // Prefix assignments are visible during the call (and to the function's
+        // own initial expansions) but the previous binding is restored after.
+        let saved_env = clone_env(env)
+        let prefix_names = zshb_prefix_names(sc.assigns.clone())
         for a in sc.assigns {
             let _ = apply_assignment(mut env, a.0, a.1)
         }
-        return zshb_call_function(mut env, name.clone(), args.clone(), clone_redirs(sc.redirs))
+        let r = zshb_call_function(mut env, name.clone(), args.clone(), clone_redirs(sc.redirs))
+        zshb_restore_names(mut env, prefix_names, saved_env)
+        return r
     }
 
     // eval needs a source context for (eval):N diagnostics.
@@ -4452,6 +4505,29 @@ fn zshb_rewrite_incdec(expr: str) -> str {
     expr.clone()
 }
 
+fn zshb_logical_len(s: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 0xEE && i + 2 < s.len() {
+            let b1 = s.byte(i + 1)
+            let b2 = s.byte(i + 2)
+            if (b1 == 0x80 || b1 == 0x81) && b2 >= 0x80 && b2 <= 0xBF {
+                let cp: u64 = 0xE000 | ((b1 & 0x3F).to_u64() << 6) | (b2 & 0x3F).to_u64()
+                if cp >= 0xE000 && cp <= 0xE07F {
+                    n += 1
+                    i += 3
+                    continue
+                }
+            }
+        }
+        n += 1
+        i += 1
+    }
+    n
+}
+
 fn zshb_preprocess_arith_for(mut env: core.Env, expr: str) -> str needs { std.sys.Env, std.sys.Process } {
     let b = std.bytes.of_str(expr)
     let n = b.len()
@@ -4466,7 +4542,7 @@ fn zshb_preprocess_arith_for(mut env: core.Env, expr: str) -> str needs { std.sy
             if j < n {
                 let name = expr[i + 3..j].clone()
                 let val = env_get_scalar(env, name)
-                out.push_str(std.text.show(val.len()))
+                out.push_str(std.text.show(zshb_logical_len(val)))
                 i = j + 1
                 continue
             }
@@ -5580,20 +5656,41 @@ fn exec_glob_one(env: core.Env, pat: str, nullglob: bool) -> Vec<str> needs { st
     out
 }
 
+fn exec_glob_qualifiers(f: str) -> (str, bool) {
+    let n = f.len()
+    if n < 3 || f.byte(n - 1) != 41 { return (f.clone(), false) }
+    let lp = f.rfind("(") catch { _ => return (f.clone(), false) }
+    if lp == 0 || lp + 1 >= n - 1 { return (f.clone(), false) }
+    let inner = f[lp + 1..n - 1].clone()
+    if inner.contains("|") { return (f.clone(), false) }
+    let ok = true
+    let i: u64 = 0
+    while i < inner.len() {
+        let c = inner.byte(i)
+        if !((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { ok = false; break }
+        i += 1
+    }
+    if !ok { return (f.clone(), false) }
+    (f[0..lp].clone(), inner.contains("N"))
+}
+
 fn exec_glob_expand(env: core.Env, f: str, nullglob: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if f.contains("(") && f.contains("|") && f.contains(")") {
-        let alts = exec_glob_alt_list(f)
+    let stripped = exec_glob_qualifiers(f.clone())
+    let pattern = stripped.0
+    let null_eff = nullglob || stripped.1
+    if pattern.contains("(") && pattern.contains("|") && pattern.contains(")") {
+        let alts = exec_glob_alt_list(pattern.clone())
         let out: Vec<str> = Vec.new<str>()
         for a in alts {
             let got = exec_glob_one(env, a.clone(), true)
             for g in got { out.push(g.clone()) }
         }
-        if out.len() > 0 || nullglob {
+        if out.len() > 0 || null_eff {
             return out
         }
-        return [f.clone()]
+        return [pattern.clone()]
     }
-    exec_glob_one(env, f, nullglob)
+    exec_glob_one(env, pattern, null_eff)
 }
 
 fn maybe_process_substitution(mut env: core.Env, field: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {

@@ -1082,6 +1082,42 @@ fn parse_fval(s: str) -> FVal {
     FVal { kind: 0, value: val, neg: neg }
 }
 
+fn fval_literal_like(s: str) -> bool {
+    let t = s.trim()
+    if t.len() == 0 { return false }
+    let low = std.text.ascii_lower_str(t.clone())
+    if low == "inf" || low == "infinity" || low == "nan" { return true }
+    let i: u64 = 0
+    if t.byte(i) == 45 || t.byte(i) == 43 { i += 1 }
+    if i >= t.len() { return false }
+    let low_unsigned = std.text.ascii_lower_str(t[i..t.len()].clone())
+    if low_unsigned == "inf" || low_unsigned == "infinity" || low_unsigned == "nan" {
+        return true
+    }
+    let digits: u64 = 0
+    let dot = false
+    let exp = false
+    while i < t.len() {
+        let c = t.byte(i)
+        if c >= 48 && c <= 57 { digits += 1; i += 1; continue }
+        if c == 46 && !dot && !exp { dot = true; i += 1; continue }
+        if (c == 101 || c == 69) && !exp && digits > 0 {
+            exp = true
+            i += 1
+            if i < t.len() && (t.byte(i) == 45 || t.byte(i) == 43) { i += 1 }
+            continue
+        }
+        return false
+    }
+    digits > 0
+}
+
+fn parse_fval_env(env: core.Env, s: str) -> FVal {
+    if fval_literal_like(s.clone()) { return parse_fval(s) }
+    let scaled = zshb_float_eval(env, s.clone())
+    FVal { kind: 0, value: scaled.to_f64() / 1000000000.0, neg: scaled < 0 }
+}
+
 priv struct MathOut {
     value: i64
     ok: bool
@@ -1970,7 +2006,7 @@ fn render_format_env(mut env: core.Env, conf: PConf, args_in: Vec<str>) -> Print
                     if cb.len() > 0 && (cb[0] == 39 || cb[0] == 34) {
                         FVal { kind: 0, value: char_quote_value(curarg.clone()).to_f64(), neg: false }
                     } else {
-                        parse_fval(curarg.clone())
+                        parse_fval_env(env, curarg.clone())
                     }
                 } else {
                     FVal { kind: 0, value: 0.0, neg: false }
@@ -4701,6 +4737,10 @@ pub fn builtin_typeset_p(env: core.Env, args: Vec<str>) -> str {
                             out.push_str("-g ")
                         }
                     }
+                    let attrs_raw = zshb_attr_raw(env, name.clone())
+                    if faux_attr_has(attrs_raw.clone(), "i") { out.push_str("-i ") }
+                    if faux_attr_has(attrs_raw.clone(), "E") { out.push_str("-E ") }
+                    if faux_attr_has(attrs_raw.clone(), "F") { out.push_str("-F ") }
                     out.push_str(name.clone())
                     out.push_byte(61)
                     out.push_str(quote_typeset_value(value))

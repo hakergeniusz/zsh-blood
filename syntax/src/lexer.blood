@@ -13,11 +13,16 @@ struct Lexer {
     i: u64
     line: u64
     heredocs: Vec<HeredocPending>
+    rc_quotes: bool
 }
 
 fn Lexer.new(move src: str) -> Lexer {
+    Lexer.new_opts(move src, false)
+}
+
+fn Lexer.new_opts(move src: str, rc_quotes: bool) -> Lexer {
     let len = src.len()
-    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [] }
+    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes }
 }
 
 fn Lexer.at_end(l: Lexer) -> bool {
@@ -240,6 +245,38 @@ fn Lexer.lex_operator(mut l: Lexer) -> Option<core.Token> {
 
 fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
     let start_line = l.line
+    if l.rc_quotes {
+        // RC_QUOTES: a doubled `''` inside single quotes is a literal quote.
+        // Normalise the token to the canonical $'...' form the parser already
+        // understands, escaping backslashes and quotes in the body.
+        let body = ""
+        let _ = l.bump() // opening '
+        loop {
+            if l.at_end() { fail err("unterminated single quote", l.line) }
+            let b = l.peek()
+            if b == 39 {
+                if l.peek_at(1) == 39 {
+                    body.push("'")
+                    let _ = l.bump()
+                    let _ = l.bump()
+                    continue
+                }
+                let _ = l.bump()
+                out.push("$'")
+                let j: u64 = 0
+                while j < body.len() {
+                    let c = body.byte(j)
+                    if c == 92 || c == 39 { out.push("\\") }
+                    out.push(body[j..j + 1].clone())
+                    j += 1
+                }
+                out.push("'")
+                return out
+            }
+            body.push(l.src[l.i..l.i + 1].clone())
+            let _ = l.bump()
+        }
+    }
     out.push("'")
     let _ = l.bump() // '
     loop {
@@ -1076,7 +1113,12 @@ fn is_assignment_word(s: str) -> bool {
 
 /// Lex `src` into tokens.
 pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
-    let l = Lexer.new(src.clone())
+    lex_opts(src, false)?
+}
+
+/// Lex `src` with a parse-time option snapshot (currently RC_QUOTES).
+pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.ParseError } {
+    let l = Lexer.new_opts(src.clone(), rc_quotes)
     let out: Vec<core.Token> = []
     let arith_depth: u64 = 0
     let prev_lparen = false
@@ -1108,6 +1150,7 @@ pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
         if is_newline(b) {
             let line = l.line
             let _ = l.bump()
+            prev_lparen = false
             out.push(make_token(.Newline, "\n", line))
             let hi: u64 = 0
             while hi < l.heredocs.len() {
@@ -1120,12 +1163,30 @@ pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
             continue
         }
 
+        // Arithmetic comparisons (`<=`, `>=`, `<<`, `>>`) are not shell
+        // redirection operators inside (( ... )) / for (( ... )).
+        if arith_depth > 0 && (b == 60 || b == 62) {
+            let line = l.line
+            let c2 = l.peek_at(1)
+            let text = if b == 60 {
+                if c2 == 61 { "<=" } else if c2 == 60 { "<<" } else { "<" }
+            } else {
+                if c2 == 61 { ">=" } else if c2 == 62 { ">>" } else { ">" }
+            }
+            let _ = l.bump()
+            if c2 == 61 || c2 == b { let _ = l.bump() }
+            out.push(make_token(.Word, text, line))
+            prev_lparen = false
+            continue
+        }
+
         // operator / word
         let op = l.lex_operator()
         let .Some(tok) = op else {
             // word (or process subst starting with <( >()
             let w = l.lex_word()?
             out.push(w)
+            prev_lparen = false
             continue
         }
         let op_kind = tok.kind

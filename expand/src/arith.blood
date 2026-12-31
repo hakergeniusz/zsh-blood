@@ -277,6 +277,38 @@ fn env_scalar_opt(env: core.Env, name: str) -> Option<str> {
     }
 }
 
+fn ar_sentinel_at(s: str, pos: u64) -> Option<(u8, u64)> {
+    if pos + 2 >= s.len() { return .None }
+    if s.byte(pos) != 0xEE { return .None }
+    let b1 = s.byte(pos + 1)
+    if b1 != 0x80 && b1 != 0x81 { return .None }
+    let b2 = s.byte(pos + 2)
+    if b2 < 0x80 || b2 > 0xBF { return .None }
+    let cp: u64 = 0xE000 | ((b1 & 0x3F).to_u64() << 6) | (b2 & 0x3F).to_u64()
+    if cp < 0xE000 || cp > 0xE07F { return .None }
+    .Some(((0x80 + (cp - 0xE000)).to_u8(), pos + 3))
+}
+
+fn ar_logical_len(s: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        match ar_sentinel_at(s, i) {
+            .Some(p) => { n += 1; i = p.1 }
+            .None => { n += 1; i += 1 }
+        }
+    }
+    n
+}
+
+fn ar_first_char_code(s: str) -> i64 {
+    if s.len() == 0 { return 0 }
+    match ar_sentinel_at(s, 0) {
+        .Some(p) => p.0.to_i64(),
+        .None => s.byte(0).to_i64(),
+    }
+}
+
 fn parse_value_string(mut env: core.Env, raw: str) -> Num fails { core.ParseError } {
     let s = raw.trim()
     if s.len() == 0 { return num_i(0) }
@@ -442,11 +474,30 @@ fn array_elem_num(mut env: core.Env, name: str, idx_raw: i64) -> Num fails { cor
             // Fall back to scalar-character indexing for plain scalars.
             match env_scalar_opt(env, name.clone()) {
                 .Some(s) => {
-                    let n = s.len().to_i64()
+                    let n = ar_logical_len(s.clone()).to_i64()
                     if idx_raw == 0 || n == 0 { return num_i(0) }
                     let z = if idx_raw > 0 { idx_raw - 1 } else { n + idx_raw }
                     if z < 0 || z >= n { return num_i(0) }
-                    let ch = byte_str(s.byte(z.to_u64()))
+                    // Find the logical byte (preserving sentinel bytes).
+                    let mut_raw_off: u64 = 0
+                    let mut_raw_end: u64 = 0
+                    let mut_k: i64 = 0
+                    let mut_off: u64 = 0
+                    while mut_off < s.len() && mut_k <= z {
+                        match ar_sentinel_at(s, mut_off) {
+                            .Some(p) => {
+                                if mut_k == z { mut_raw_off = mut_off; mut_raw_end = p.1 }
+                                mut_k += 1
+                                mut_off = p.1
+                            }
+                            .None => {
+                                if mut_k == z { mut_raw_off = mut_off; mut_raw_end = mut_off + 1 }
+                                mut_k += 1
+                                mut_off += 1
+                            }
+                        }
+                    }
+                    let ch = s[mut_raw_off..mut_raw_end].clone()
                     return parse_value_string(mut env, ch)?
                 }
                 .None => return num_i(0),
@@ -669,7 +720,7 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         if !starts_with(src, close, "}") { fail arith_err("expected '}' in arithmetic") }
         let name = src[np..after].clone()
         let val = env_scalar_opt(env, name.clone()) ?? ""
-        return (close + 1, num_i(val.len().to_i64()), no_lv())
+        return (close + 1, num_i(ar_logical_len(val).to_i64()), no_lv())
     }
     if b == 36 {
         // `$name`, `$1`, `$#name`
@@ -689,7 +740,7 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
             }
             let (q, name) = parse_name(src, after)?
             let val = env_scalar_opt(env, name.clone()) ?? ""
-            return (q, num_i(val.len().to_i64()), no_lv())
+            return (q, num_i(ar_logical_len(val).to_i64()), no_lv())
         }
         if is_digit(n) {
             let q = p2
@@ -730,8 +781,7 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         }
         let (q, name) = parse_name(src, p + 1)?
         let raw = env_scalar_opt(env, name.clone()) ?? ""
-        if raw.len() == 0 { return (q, num_i(0), no_lv()) }
-        return (q, num_i(raw.byte(0).to_i64()), no_lv())
+        return (q, num_i(ar_first_char_code(raw)), no_lv())
     }
     if is_alpha(b) || b == 95 {
         let (name_end, name) = parse_name(src, p)?

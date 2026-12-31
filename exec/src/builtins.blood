@@ -31,12 +31,13 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         } else {
             plan_print_env(mut env, args.clone())
         }
+        let plan_text = std.text.from_utf8(plan.bytes.clone()) catch { _ => plan.text.clone() }
         if plan.fd == -1 {
             // Invalid or unset `-u` fd: discard (zsh writes to an allocated fd).
         } else if plan.fd == 2 {
-            err.push(plan.text)
+            err.push(plan_text)
         } else {
-            out.push(plan.text)
+            out.push(plan_text)
         }
         if plan.err.len() > 0 {
             err.push(zshb_builtin_err_prefix(env, name.clone(), args.clone(), plan.err_kind))
@@ -308,7 +309,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     }
     if name == "eval" {
         let src = std.text.join(args, " ")
-        let script = syntax.parse(src) catch { e => {
+        let script = syntax.parse_with_rcquotes(src, env.option_enabled("RC_QUOTES")) catch { e => {
             err.push("zsh-blood: ")
             err.push(e.message)
             err.push("\n")
