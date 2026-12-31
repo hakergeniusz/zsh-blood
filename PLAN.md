@@ -34,27 +34,34 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `main` `c41a544`, 2026-12-31)
+## Current state (last full measurement `c41a544`, updates recorded on `dda4410`)
+
+`main` at `dda4410` includes the stage-4 follow-up (`be5ba17`), the stage-6
+`V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
+(`0423dab`), `lineedit` v2 (`dda4410`), and the cache move to
+`/mnt/remote-cache/blood-cache` (`e466c34`). Recorded on `main` `dda4410` merge
+results: stage 4 is 166/166 and stage 3 is 508/667 (same exclusions); those
+were not re-run during the docs-only refresh. Other rows are the last full
+measurement at `c41a544`.
 
 | Gate | Result | Status |
 | --- | --- | --- |
-| `blood check` | ok | green |
-| `blood test` | 384 passed, 0 failed/refused | green |
-| Differential corpus (`tests/corpus/`) | 137/137 | green |
-| Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
-| Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
-| `A01/A02/A05` extracted ztst | 163/163 | green |
-| Stage 3 extracted ztst (19 files) | 501/667 | active, 166 remaining |
-| Stage 4 extracted ztst (6 files) | 111/166 | active, 55 remaining |
-| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded |
-| Stage 6 `V` modules | not extracted on `main` | extraction in progress off `main` |
-| Interactive REPL / `lineedit` | basic TTY REPL, history, Tab completion | active |
+| `blood check` | ok at `c41a544` | green there |
+| `blood test` | 384 passed, 0 failed/refused at `c41a544` | not re-measured on `dda4410` |
+| Differential corpus (`tests/corpus/`) | 137/137 at `c41a544` | green there |
+| Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 at `c41a544` | green there |
+| Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 at `c41a544` | green there |
+| `A01/A02/A05` extracted ztst | 163/163 at `c41a544` | green there |
+| Stage 3 extracted ztst (19 files) | 508/667 recorded on `dda4410` merge results | active, remaining failures |
+| Stage 4 extracted ztst (6 files) | 166/166 recorded on `dda4410` merge results (111/166 at `c41a544`) | follow-up landed; confirm by re-running |
+| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 at `c41a544` | green; 14 `W02`/`W03` blocks excluded |
+| Stage 6 `V` modules / `P01` | 278 extracted cases; oracle 278/278 at `a6b3fc9`; 14 exclusions | candidate parity not recorded yet |
+| Interactive REPL / `lineedit` | `lineedit` v2 in REPL; raw editing, history, Tab completion; `completion` package standalone | active |
 
 Every extracted case set above is also oracle-validated against `/usr/bin/zsh`
-(209/209, 300/300, 163/163, 667/667, 166/166, 23/23). Stage 3/4 follow-up and
-stage 6 work exists on other branches and is not part of the `c41a544` numbers
-until merged. See [`docs/parity.md`](docs/parity.md) for the full historical
-record and reproducible commands.
+(209/209, 300/300, 163/163, 667/667, 166/166, 23/23, and 278/278 for stage 6).
+See [`docs/parity.md`](docs/parity.md) for the full historical record and
+reproducible commands.
 
 ## Completed milestones
 
@@ -73,11 +80,20 @@ record and reproducible commands.
   tests.
 - **Stage 5 helper subset.** `A09` zwc support, `Z01` is-at-least, `Z02`
   zmathfunc, and `Z03` run-help extracted cases: 23/23.
-- **Stage 4 core semantics landed.** The trap/debug/xtrace implementation is
-  on `main`; stage 4 follow-up work for prompt, multibyte, and history is in
-  flight off `main`. Stage 4 is at 111/166.
+- **Stage 4 core and follow-up semantics landed.** Trap/debug/xtrace and the
+  prompt (`D01`), multibyte (`D07`), and history (`W01`) follow-up landed on
+  `main` (`be5ba17`); recorded on `dda4410` merge results at 166/166.
 - **Stage 3 clusters landed.** Builtins/options, parameter/subscript/typeset,
-  and expansion/glob clusters are on `main`; stage 3 is at 501/667.
+  and expansion/glob clusters are on `main`; recorded 508/667 on `dda4410`
+  merge results (501/667 at `c41a544`).
+- **Stage 6 corpus extracted.** `tools/ztst_matrix_stage6.py` extracted 278
+  standalone cases with zsh-captured sidecars (14 documented exclusions);
+  oracle and repeat-run determinism validation are 278/278 (`a6b3fc9`).
+- **Interactive editor v2 and completion core.** `lineedit` gained Alt/Meta
+  word keys, kill ring, reverse search, bracketed paste, overwrite mode,
+  Unicode display width and horizontal scrolling (`dda4410`); the standalone
+  `completion/` package provides a compsys-style matching/quoting/engine/
+  `_arguments` core (`0423dab`) but is not wired into the REPL yet.
 - **Background jobs foundation.** Background shell constructs run as child
   shells with serialized state; `$!`, `kill`, `wait`, and signal traps work in
   the non-interactive model.
@@ -90,8 +106,9 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 1: Finish stage 3 (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`)
 
-- **Gap:** 501/667 pass; 166 failures remain across stage 3 clusters. Cluster
-  work is in flight on other branches.
+- **Gap:** 508/667 recorded on `dda4410` merge results (501/667 at `c41a544`);
+  remaining failures are across stage 3 clusters. Re-run the validator on
+  current `main` to get the exact remaining count.
 - **Stop condition:** `python3 tools/ztst_matrix_stage3.py validate --shell
   "$PWD/out/zsh-blood" --timeout 10` reports 667/667 on `main`, with the 9
   documented exclusions unchanged and zero regressions in the 137/209/300/163
@@ -99,12 +116,12 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 2: Finish stage 4 (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`)
 
-- **Gap:** 111/166 pass; 55 failures remain. Follow-up work for prompt (`D01`),
-  multibyte (`D07`), and history (`W01`) is in flight on another branch and is
-  not yet on `main`.
+- **Status:** follow-up work for prompt (`D01`), multibyte (`D07`), and history
+  (`W01`) landed on `main` (`be5ba17`); 166/166 was recorded on `dda4410`
+  merge results (111/166 at `c41a544`).
 - **Stop condition:** `python3 tools/ztst_matrix_stage4.py validate --shell
-  "$PWD/out/zsh-blood" --timeout 10` reports 166/166 on `main`, with the 6
-  documented exclusions unchanged and no regressions in earlier gates.
+  "$PWD/out/zsh-blood" --timeout 10` reports 166/166 on current `main`, with
+  the 6 documented exclusions unchanged and no regressions in earlier gates.
 
 ### Milestone 3: Stage 5 job control and `W` jobs/job parameters
 
@@ -121,27 +138,32 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 4: Stage 6 `V` modules
 
-- **Gap:** no `V` module cases are extracted on `main`; extraction is in
-  progress on another branch. The shell has no general `zmodload` module
-  namespace yet.
+- **Gap:** the stage-6 corpus is extracted and oracle-validated (278 cases, 14
+  documented exclusions), but candidate parity against zsh-blood is not
+  recorded yet. The shell still has no general `zmodload` module namespace or
+  loadable module implementations.
 - **Scope:** `V01`-`V14` (`zmodload`, `zregexparse`, mathfunc, pcre, zpty,
   datetime, db/gdbm, zparseopts, zformat, system, and related modules), plus
   module-backed blocks currently excluded from earlier stages (`zsh/stat`,
   `zsh/regex` in `C02`, and `zsh/parameter` introspection).
-- **Stop condition:** stage 6 cases are extracted with oracle-captured
-  sidecars, all unattended blocks pass on `main` (or exact module/GPL/platform
-  exclusions are recorded in a generated matrix), and earlier gates do not
-  regress.
+- **Stop condition:** `python3 tools/ztst_matrix_stage6.py validate --shell
+  "$PWD/out/zsh-blood" --timeout 10` reports all unattended stage-6 blocks
+  passing on `main` (or exact module/GPL/platform exclusions are recorded in a
+  generated matrix), and earlier gates do not regress.
 
 ### Milestone 5: Interactive ZLE and completion (`X`, `Y`)
 
-- **Gap:** `lineedit` provides basic raw-mode editing, history, and completion,
-  but not a full ZLE or compsys implementation.
-- **Scope:** `X` editing (keymaps/bindkeys, word movement, quote-aware
-  boundaries, escaping, multiline editing, incremental parsing, highlighting,
-  bracketed paste where feasible), `Y` completion (`compinit`, `compadd`,
-  `_arguments`, quote-aware escaping, completion in tracked `PWD` after `cd`),
-  and `fc`/history expansion integration.
+- **Gap:** `lineedit` v2 provides raw-mode editing, history, Unicode width,
+  bracketed paste, kill ring, reverse search and simple path completion, but
+  not a full ZLE. The standalone `completion/` package has a compsys-style
+  matching/quoting/engine/`_arguments` core but is not in the workspace or
+  wired into the editor; there is no `compinit`/`compdef`/`compadd` shell
+  integration yet.
+- **Scope:** `X` editing (keymaps/bindkeys, quote-aware boundaries, escaping,
+  multiline editing, incremental parsing, highlighting, menu completion),
+  `Y` completion (wire `completion/` into `lineedit`/shell, `compinit`,
+  `compadd`, `_arguments`, quote-aware escaping, completion in tracked `PWD`
+  after `cd`), and `fc`/full history expansion integration.
 - **Stop condition:** extracted `X`/`Y` suites and PTY smoke tests pass on
   `main`, or each remaining interactive limitation has a versioned exclusion
   with rationale. Manual TTY smoke must not regress terminal restoration.
@@ -172,9 +194,9 @@ the measured numbers are recorded in `docs/parity.md`.
   host.
 - **Pin tools.** Blood 0.0.26 and CI must stay in sync. Toolchain bumps are
   separate deliberate commits.
-- **Budgets.** Keep caches/stores under `/var/cache/zstd5/`, scratch under
-  `/tmp/ai-agent/<task>/`, and clean up per task. Never let CI/targets fill
-  disk or exhaust RAM.
+- **Budgets.** Keep persistent stores under `/var/cache/zstd5/`, Blood caches
+  under `/mnt/remote-cache/blood-cache`, scratch under `/tmp/ai-agent/<task>/`,
+  and clean up per task. Never let CI/targets fill disk or exhaust RAM.
 - **Git evidence.** Check `git status`, `git log`, and CI yourself; agents push
   only their own topic branch and never merge their own PR.
 - **Licence boundary.** Keep zsh notices, avoid GPL-only completion code, and

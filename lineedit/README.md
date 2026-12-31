@@ -1,16 +1,18 @@
 # lineedit
 
-A small, standalone interactive line editor for the zsh-blood REPL, written in Blood
-0.0.26. It uses the existing `std.sys.Tty` service for raw mode and `std.sys.Tty.restore`
-for guaranteed terminal restoration, `std.sys.Stdio` for byte input and stderr output,
-and `std.sys.Fs` for Tab completion and history files. No extra FFI declarations or
-terminal packages are required.
+A small interactive line editor library for the zsh-blood REPL, written in Blood
+0.0.26. It is a member of the root `workspace.blood` and `app` depends on it; the
+library has no dependencies on other zsh-blood packages, so it can also be checked
+and tested in package scope. It uses the existing `std.sys.Tty` service for raw mode
+and `std.sys.Tty.restore` for guaranteed terminal restoration, `std.sys.Stdio` for
+byte input and stderr output, and `std.sys.Fs` for Tab completion and history files.
+No extra FFI declarations or terminal packages are required.
 
 ## Files
 
 | File | Contents |
 | --- | --- |
-| `package.blood` | Standalone package manifest/caps (`.Stdio`, `.Tty`, `.Fs`, `.Env`). |
+| `package.blood` | Workspace member package manifest/caps (`.Stdio`, `.Tty`, `.Fs`, `.Env`). |
 | `src/key.blood` | `Key`, streaming `KeyDecoder`, `decode_bytes`, `decode_str`, bracketed paste. |
 | `src/buffer.blood` | `LineBuffer`, `LineState`, `KillRing`, `KeyOutcome`, editing/kill/cursor helpers. |
 | `src/width.blood` | `scalar_width`, `display_width`, `visible_width` (wcwidth-like width + prompt escapes). |
@@ -204,17 +206,18 @@ loop {
 
 Integrator notes:
 
-- `lineedit` is listed in the root `workspace.blood`; `app` already depends on it with
-  caps `[.Stdio, .Tty, .Fs, .Env]`. Run the package tests explicitly with
-  `blood test src/lineedit_tests.blood` from `lineedit/`; a bare workspace `blood test`
-  runs the root workspace tests (the package tests run in the standalone/package scope).
+- `lineedit` is a member of the root `workspace.blood`; `app` depends on it with caps
+  `[.Stdio, .Tty, .Fs, .Env]`. The root `blood test` includes its tests; run only the
+  package tests with `blood test src/lineedit_tests.blood` from `lineedit/`.
 - `src/main.blood` is only the demo/smoke executable. Because Blood forbids a non-root
   workspace member's `main` from carrying `needs` as a binary entry, build the demo from
   a standalone copy of `package.blood` + `src/` outside the workspace (for example under
   `/tmp/ai-agent/lineedit/standalone`) with
-  `blood build lineedit.main -o /tmp/ai-agent/lineedit/lineedit-demo`; the app entry can
-  depend on the library normally. If the demo is unwanted in the workspace, the
-  integrator may drop `src/main.blood` without affecting the library API.
+  `blood build lineedit.main -o /tmp/ai-agent/lineedit/lineedit-demo`; this copy is only
+  for the demo build and does not change the workspace membership of `lineedit/` or the
+  `app` dependency. The app entry depends on the library normally. If the demo is
+  unwanted in the workspace, the integrator may drop `src/main.blood` without affecting
+  the library API.
 
 ## Terminal sequences handled
 
@@ -258,6 +261,8 @@ Not handled (documented limitations):
   characters are stored literally in the line and hidden during single-line redraw.
 - No quote-aware word boundaries, no filename escaping, no `~` expansion in completion,
   no menu/multi-column completion, no hidden-file cycling beyond an explicit leading dot.
+  The standalone `completion/` package is not wired into the editor yet; Tab still uses
+  the built-in path completion described above.
 - No mouse, syntax highlighting, per-entry history edit preservation, history timestamps
   (extended output uses `: 0:0;`), or duplicate suppression. Search is substring-based
   (case-sensitive) and does not highlight matches.
@@ -268,7 +273,7 @@ Not handled (documented limitations):
 
 ## Verification
 
-From the standalone package directory:
+From the `lineedit/` package directory (it is a workspace member):
 
 ```sh
 export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"

@@ -4,7 +4,31 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
-## Current milestone: measured on `main` `c41a544` (2026-12-31)
+## Main `dda4410` update (2026-12-31)
+
+After the `c41a544` snapshot below, `main` gained:
+
+- `be5ba17` stage-4 follow-up (D01 prompt, D07 multibyte, W01 history), with
+  stage 4 recorded at **166/166** on `main` `dda4410` merge results (same 6
+  documented exclusions).
+- Stage 3 recorded at **508/667** on `main` `dda4410` merge results (same 9
+  documented exclusions; was 501/667 at `c41a544`).
+- `a6b3fc9` stage-6 `V`-module / `P01` extraction: **278** standalone cases
+  with zsh 5.9.3 sidecars, oracle-validated **278/278** and repeat-run
+  determinism **278/278**, with 14 documented exclusions. Candidate parity
+  against zsh-blood has not been recorded yet.
+- `0423dab` standalone `completion/` package (not in `workspace.blood` yet),
+  `dda4410` `lineedit` v2 (ZLE keys, Unicode width, paste, search, kill ring),
+  and `e466c34` Blood cache path move to `/mnt/remote-cache/blood-cache`.
+
+The stage 3/4/6 figures above are recorded merge results; they were not
+re-run during this docs-only refresh. The `c41a544` table below is the last
+full recorded measurement (including `blood test`, corpus, and earlier ztst
+sets), and historical sections further down retain their original dates and
+numbers. Re-run the commands below on current `main` before quoting newer
+counts.
+
+## Previous milestone: measured on `main` `c41a544` (2026-12-31)
 
 This is the current measured snapshot for `main` at commit `c41a544`
 (2026-12-31) with a fresh Blood 0.0.26 release binary. Historical baseline
