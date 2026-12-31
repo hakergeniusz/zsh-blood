@@ -472,3 +472,135 @@ test "stage4 background script serializes state and resets ordinary traps" {
         assert script.ends_with("foo\n")
     }
 }
+
+test "job table assigns numbers, marks, and job parameters" {
+    let env = core.Env.new()
+    assert zshb_job_add(mut env, 900001, "sleep 5".clone(), "/tmp".clone(), "".clone()) == 1
+    assert zshb_job_add(mut env, 900002, "echo hi".clone(), "/var".clone(), "".clone()) == 2
+    assert zshb_job_cur(env) == "2"
+    assert zshb_job_prev(env) == "1"
+    assert zshb_job_mark(env, 1) == "-"
+    assert zshb_job_mark(env, 2) == "+"
+    let st1 = ""
+    let tx2 = ""
+    let dr1 = ""
+    match env.vars.lookup("jobstates".clone()) {
+        .Some(core.Variable.Assoc { entries, .. }) => {
+            st1 = entries.lookup("1".clone()) ?? ""
+        },
+        _ => {}
+    }
+    match env.vars.lookup("jobtexts".clone()) {
+        .Some(core.Variable.Assoc { entries, .. }) => {
+            tx2 = entries.lookup("2".clone()) ?? ""
+        },
+        _ => {}
+    }
+    match env.vars.lookup("jobdirs".clone()) {
+        .Some(core.Variable.Assoc { entries, .. }) => {
+            dr1 = entries.lookup("1".clone()) ?? ""
+        },
+        _ => {}
+    }
+    assert st1 == "running:-:900001=running"
+    assert tx2 == "echo hi"
+    assert dr1 == "/tmp"
+    zshb_job_drop(mut env, 1)
+    assert zshb_job_cur(env) == "2"
+    assert zshb_job_prev(env) == ""
+    assert zshb_resolve_job_spec(env, "%1".clone()).0 == 0
+    zshb_job_drop(mut env, 2)
+    assert zshb_joblist_parse(env).len() == 0
+}
+
+test "job spec resolution handles marks patterns and errors" {
+    let env = core.Env.new()
+    assert zshb_resolve_job_spec(env, "%+".clone()).1 == "no current job"
+    assert zshb_resolve_job_spec(env, "%-".clone()).1 == "no previous job"
+    assert zshb_job_add(mut env, 910001, "sleep 5".clone(), "/tmp".clone(), "".clone()) == 1
+    assert zshb_job_add(mut env, 910002, "echo hi".clone(), "/tmp".clone(), "".clone()) == 2
+    assert zshb_resolve_job_spec(env, "%1".clone()).0 == 1
+    assert zshb_resolve_job_spec(env, "%%".clone()).0 == 2
+    assert zshb_resolve_job_spec(env, "%+".clone()).0 == 2
+    assert zshb_resolve_job_spec(env, "%".clone()).0 == 2
+    assert zshb_resolve_job_spec(env, "%-".clone()).0 == 1
+    assert zshb_resolve_job_spec(env, "%?hi".clone()).0 == 2
+    assert zshb_resolve_job_spec(env, "%echo".clone()).0 == 2
+    let miss = zshb_resolve_job_spec(env, "%99".clone())
+    assert miss.0 == 0
+    assert miss.1 == "%99: no such job"
+    let pat = zshb_resolve_job_spec(env, "%zz".clone())
+    assert pat.0 == 0
+    assert pat.1 == "job not found: zz"
+}
+
+test "jobs builtin formats flags and tracks seen state" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        zshb_job_add(mut env, 920001, "sleep 5".clone(), "/tmp".clone(), "".clone())
+        zshb_job_add(mut env, 920002, "echo hi".clone(), "/var".clone(), "".clone())
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_jobs(mut env, Vec.new<str>(), mut out, mut err)
+        assert r.status == 0
+        assert out == "[1]  - running    sleep 5\n[2]  + running    echo hi\n"
+        out = ""
+        let r2 = zshb_builtin_jobs(mut env, ["-l".clone()], mut out, mut err)
+        assert r2.status == 0
+        assert out.contains("920001 running    sleep 5")
+        assert out.contains("920002 running    echo hi")
+        out = ""
+        env_set_scalar(mut env, "__zshb_job_state_1".clone(), "suspended (signal)".clone(), false)
+        let _ = zshb_builtin_jobs(mut env, ["-s".clone()], mut out, mut err)
+        assert out.contains("suspended (signal)  sleep 5")
+        out = ""
+        let _ = zshb_builtin_jobs(mut env, ["-r".clone()], mut out, mut err)
+        assert !out.contains("sleep 5")
+        assert out.contains("echo hi")
+        out = ""
+        let _ = zshb_builtin_jobs(mut env, ["-d".clone()], mut out, mut err)
+        assert out.contains("(pwd : /tmp)")
+        out = ""
+        let _ = zshb_builtin_jobs(mut env, ["-n".clone()], mut out, mut err)
+        assert out.contains("sleep 5")
+        out = ""
+        let _ = zshb_builtin_jobs(mut env, ["-n".clone()], mut out, mut err)
+        assert out == ""
+        out = ""
+        err = ""
+        let bad = zshb_builtin_jobs(mut env, ["-x".clone()], mut out, mut err)
+        assert bad.status == 1
+        assert err.contains("bad option: -x")
+    }
+}
+
+test "job reaping archives status and disown removes or hides entries" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let dir = std.r#test.TempDir.with_prefix("zshblood-jobs")?
+        let dir_path = std.r#test.TempDir.path(dir)
+        let sf = "${dir_path}/status"
+        std.sys.Fs.write(sf.clone(), std.bytes.of_str("7\n".clone())) catch { _ => () }
+        zshb_job_add(mut env, 930001, "sleep 5".clone(), "/tmp".clone(), sf.clone())
+        assert zshb_job_reap_done(mut env, false) == true
+        assert zshb_joblist_parse(env).len() == 0
+        assert zshb_wait_take_archive(mut env, 930001) == .Some(7)
+        assert zshb_wait_take_archive(mut env, 930001) == .None
+        zshb_job_add(mut env, 930002, "sleep 5".clone(), "/tmp".clone(), "".clone())
+        zshb_job_add(mut env, 930003, "sleep 6".clone(), "/tmp".clone(), "".clone())
+        let out = ""
+        let err = ""
+        let r = zshb_builtin_disown(mut env, ["-h".clone(), "%1".clone()], mut out, mut err)
+        assert r.status == 0
+        assert zshb_joblist_parse(env).len() == 2
+        let r2 = zshb_builtin_disown(mut env, ["-a".clone()], mut out, mut err)
+        assert r2.status == 0
+        assert zshb_joblist_parse(env).len() == 0
+        let r3 = zshb_builtin_disown(mut env, ["-r".clone()], mut out, mut err)
+        assert r3.status == 0
+        let r4 = zshb_builtin_disown(mut env, Vec.new<str>(), mut out, mut err)
+        assert r4.status == 1
+        assert err.contains("no current job")
+        std.r#test.TempDir.close(move dir)?
+    }
+}

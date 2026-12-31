@@ -18,6 +18,7 @@ pub fn is_builtin(name: str) -> bool {
         name == "let" || name == "umask" || name == "whence" || name == "which" ||
         name == "autoload" || name == "unfunction" || name == "functions" || name == "coproc" ||
         name == "type" || name == "integer" || name == "float" || name == "kill" ||
+        name == "jobs" || name == "fg" || name == "bg" || name == "disown" ||
         name == "hash" || name == "pushd" || name == "popd" || name == "dirs" ||
         name == "times" || name == "disable" || name == "enable" ||
         name == "zcompile"
@@ -174,63 +175,25 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return er(st)
     }
     if name == "wait" {
-        if args.len() == 0 { return er(0) }
-        let posix_mode = env.option_enabled("POSIX_BUILTINS")
-        let st: i32 = 0
-        for arg in args {
-            if arg.starts_with("%") {
-                if posix_mode {
-                    if arg == "%1" { st = 0 } else { st = 127 }
-                    continue
-                }
-                let mut_msg = ""
-                if arg == "%%" || arg == "%+" {
-                    mut_msg = "no current job".clone()
-                } else if arg == "%-" {
-                    mut_msg = "no previous job".clone()
-                } else {
-                    let rest = arg[1..arg.len()].clone()
-                    let allg = rest.len() > 0
-                    let gi: u64 = 0
-                    while gi < rest.len() {
-                        let cb = rest.byte(gi)
-                        if !(cb >= 48 && cb <= 57) { allg = false; break }
-                        gi = gi + 1
-                    }
-                    if allg && rest.len() > 0 {
-                        mut_msg = "%${rest}: no such job".clone()
-                    } else {
-                        mut_msg = "job not found: ${rest}".clone()
-                    }
-                }
-                err.push(zshb_builtin_err_prefix(env, "wait".clone(), [arg.clone()], 0))
-                err.push(mut_msg)
-                err.push("\n")
-                st = 127
-                continue
-            }
-            // numeric pid
-            if posix_mode {
-                st = 127
-                continue
-            }
-            // Look up recorded background job status or wait for it.
-            let wr = zshb_wait_job(mut env, arg.clone())
-            if wr >= 0 {
-                st = wr
-            } else {
-                err.push(zshb_builtin_err_prefix(env, "wait".clone(), [arg.clone()], 0))
-                err.push("pid ${arg} is not a child of this shell\n")
-                st = 127
-            }
-        }
-        return er(st)
+        return zshb_builtin_wait(mut env, args, mut out, mut err)
     }
     if name == "emulate" {
         return zshb_builtin_emulate(mut env, args, mut out, mut err)
     }
     if name == "kill" {
         return zshb_builtin_kill(mut env, args, mut out, mut err)
+    }
+    if name == "jobs" {
+        return zshb_builtin_jobs(mut env, args, mut out, mut err)
+    }
+    if name == "fg" {
+        return zshb_builtin_fg(mut env, args, mut out, mut err)
+    }
+    if name == "bg" {
+        return zshb_builtin_bg(mut env, args, mut out, mut err)
+    }
+    if name == "disown" {
+        return zshb_builtin_disown(mut env, args, mut out, mut err)
     }
     if name == "hash" {
         return zshb_builtin_hash(mut env, args, mut out, mut err)
