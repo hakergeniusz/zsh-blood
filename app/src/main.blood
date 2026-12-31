@@ -366,6 +366,7 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
     env.positional = invocation.positional.clone()
     let inherited = std.sys.Env.vars()
     env.import_environment(inherited)
+    let _ = env.vars.remove("__zshb_bg_status_file".clone())
     if invocation.emulate_mode.len() > 0 {
         let emode = exec.zshb_norm_emulation_mode(invocation.emulate_mode.clone())
         exec.zshb_install_emulation(mut env, emode, true)
@@ -411,6 +412,7 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
 pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
+    let bg_status_file = std.sys.Env.var("__zshb_bg_status_file".clone()) ?? ""
     let script = syntax.parse_lines(src) catch { e => {
         let rendered = format_parse_error(
             invocation.mode,
@@ -435,7 +437,11 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
         })
     }
     let status = exec.run_script(env, script)
-    normalize_status(status)
+    let final_status = normalize_status(status)
+    if bg_status_file.len() > 0 {
+        let _ = std.sys.Fs.write(bg_status_file.clone(), std.bytes.of_str("${final_status}\n")) catch { _ => () }
+    }
+    final_status
 }
 
 /// Read one line from inherited stdin without consuming bytes past the

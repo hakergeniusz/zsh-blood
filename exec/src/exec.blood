@@ -1000,6 +1000,24 @@ fn zshb_fire_trap(mut env: core.Env, sig: str, status: i32, is_exit: bool)
 /// ZERR/ERR_EXIT/ERR_RETURN handling after a failed command.
 fn zshb_post_command(mut env: core.Env, r: ExecResult)
     -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if !r.exit_shell && !r.break_flow && !r.continue_flow {
+        let sig_guard: u64 = 0
+        while sig_guard < 8 {
+            let psig = zshb_take_pending_signal(mut env)
+            match psig {
+                .Some(sig) => {
+                    let num = trap_signal_number(sig.clone())
+                    let tstat = if r.status != 0 { r.status } else if num >= 0 { 128 + num.to_i32() } else { 0 }
+                    let tr = zshb_fire_trap(mut env, sig, tstat, false)
+                    if tr.exit_shell || tr.return_func || tr.break_flow || tr.continue_flow {
+                        return tr
+                    }
+                },
+                .None => break,
+            }
+            sig_guard = sig_guard + 1
+        }
+    }
     if r.status == 0 || r.exit_shell || r.break_flow || r.continue_flow {
         return r
     }
@@ -1315,6 +1333,218 @@ fn zshb_bg_note_file(mut env: core.Env, pid: u64, path: str) {
     zshb_bg_add_pid(mut env, pid)
 }
 
+fn zshb_sig_name(sig: std.sys.Signal) -> str {
+    match sig {
+        .Int => "INT".clone(),
+        .Term => "TERM".clone(),
+        .Hup => "HUP".clone(),
+        .Quit => "QUIT".clone(),
+        .Usr1 => "USR1".clone(),
+        .Usr2 => "USR2".clone(),
+    }
+}
+
+fn zshb_trapped_watch_signals(env: core.Env) -> Vec<std.sys.Signal> {
+    let out: Vec<std.sys.Signal> = Vec.new<std.sys.Signal>()
+    if zshb_trap_exists(env, "INT".clone()) { out.push(std.sys.Signal.Int) }
+    if zshb_trap_exists(env, "TERM".clone()) { out.push(std.sys.Signal.Term) }
+    if zshb_trap_exists(env, "HUP".clone()) { out.push(std.sys.Signal.Hup) }
+    if zshb_trap_exists(env, "QUIT".clone()) { out.push(std.sys.Signal.Quit) }
+    if zshb_trap_exists(env, "USR1".clone()) { out.push(std.sys.Signal.Usr1) }
+    if zshb_trap_exists(env, "USR2".clone()) { out.push(std.sys.Signal.Usr2) }
+    out
+}
+
+fn zshb_record_pending_signal(mut env: core.Env, name: str) {
+    let cur = zshb_scalar(env, "__zshb_pending_sigs".clone())
+    let add = if cur.len() == 0 { name.clone() } else { "${cur} ${name}" }
+    env_set_scalar(mut env, "__zshb_pending_sigs".clone(), add, false)
+}
+
+fn zshb_take_pending_signal(mut env: core.Env) -> Option<str> {
+    let cur = zshb_scalar(env, "__zshb_pending_sigs".clone())
+    if cur.len() == 0 { return .None }
+    let sp = cur.find(" ") catch { _ => cur.len() }
+    let first = cur[0..sp].clone()
+    let rest = if sp < cur.len() { cur[sp + 1..cur.len()].clone() } else { "".clone() }
+    if rest.len() == 0 { let _ = env.vars.remove("__zshb_pending_sigs".clone()) }
+    else { env_set_scalar(mut env, "__zshb_pending_sigs".clone(), rest, false) }
+    .Some(first)
+}
+
+fn zshb_drain_signal_watcher(mut env: core.Env, w: std.sys.SignalWatcher) needs { std.sys.Signals } {
+    let guard: u64 = 0
+    loop {
+        if guard >= 16 { break }
+        let got = std.sys.Signals.try_recv(w) catch { _ => .None }
+        match got {
+            .Some(sig) => zshb_record_pending_signal(mut env, zshb_sig_name(sig)),
+            .None => break,
+        }
+        guard = guard + 1
+    }
+}
+
+fn zshb_bg_valid_var_name(name: str) -> bool {
+    if name.len() == 0 { return false }
+    let b0 = name.byte(0)
+    if !((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122) || b0 == 95) { return false }
+    let i: u64 = 1
+    while i < name.len() {
+        let c = name.byte(i)
+        if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn zshb_bg_append_var(mut out: std.bytes.Bytes, name: str, v: core.Variable) {
+    if name.starts_with("__zshb") || name.starts_with("__ZSHB") { return }
+    if name == "IFS" || name == "fpath" || name == "argv" || name == "0" { return }
+    if !zshb_bg_valid_var_name(name.clone()) { return }
+    match v {
+        .Scalar { value, exported, .. } => {
+            if value.contains("\x00") { return }
+            let q = zshb_trap_quote(value.clone())
+            if exported {
+                out.push_str("export ${name}=${q}\n")
+            } else {
+                out.push_str("${name}=${q}\n")
+            }
+        },
+        .Array { values, exported, .. } => {
+            if exported { out.push_str("export ${name}\n") }
+            out.push_str("${name}=(")
+            for item in values {
+                out.push_byte(32)
+                out.push_str(zshb_trap_quote(item.clone()))
+            }
+            out.push_str(")\n")
+        },
+        .Assoc { entries, .. } => {
+            out.push_str("typeset -A ${name}\n")
+            for k in entries.keys_view() {
+                let val = entries.lookup(k.clone()) ?? ""
+                out.push_str("${name}[${zshb_trap_quote(k.clone())}]=${zshb_trap_quote(val)}\n")
+            }
+        },
+    }
+}
+
+fn zshb_build_bg_script(mut sub: core.Env, cmd: core.Command) -> str {
+    zshb_subshell_trap_reset(mut sub)
+    let out = std.bytes.Bytes.new()
+    // Options: replay the parent's explicit option map over fresh zsh defaults.
+    let opt_keys: Vec<str> = Vec.new<str>()
+    for k in sub.options.keys_view() {
+        opt_keys.push(k.clone())
+    }
+    for k in opt_keys {
+        let on = sub.options.lookup(k.clone()) ?? false
+        match core.resolve_option_public(k.clone()) {
+            .Some(pair) => {
+                let canonical = pair.0
+                let negated = pair.1
+                let want = if negated { !on } else { on }
+                if want { out.push_str("setopt ${canonical}\n") }
+                else { out.push_str("unsetopt ${canonical}\n") }
+            },
+            .None => {}
+        }
+    }
+    // Shell variables.
+    let var_keys: Vec<str> = Vec.new<str>()
+    for k in sub.vars.keys_view() {
+        var_keys.push(k.clone())
+    }
+    for k in var_keys {
+        match sub.vars.lookup(k.clone()) {
+            .Some(v) => zshb_bg_append_var(mut out, k.clone(), clone_var(v)),
+            .None => {}
+        }
+    }
+    // Functions (rendered back to zsh source by the existing function formatter).
+    let fn_keys: Vec<str> = Vec.new<str>()
+    for k in sub.functions.keys_view() {
+        fn_keys.push(k.clone())
+    }
+    for k in fn_keys {
+        match sub.functions.lookup(k.clone()) {
+            .Some(fc) => {
+                match fc {
+                    .Function { .. } => out.push_str(zshb_format_function(k.clone(), clone_command(fc), -1)),
+                    _ => {}
+                }
+            },
+            .None => {}
+        }
+    }
+    // Traps kept by the subshell reset (ZERR/DEBUG).
+    let trap_entries = zshb_trap_table_entries(sub)
+    for k in trap_entries.keys_view() {
+        let tv = trap_entries.lookup(k.clone()) ?? ""
+        out.push_str("trap -- ${zshb_trap_quote(tv)} ${k}\n")
+    }
+    // The background command itself.
+    let hd = std.bytes.Bytes.new()
+    zshb_render_cmd(zshb_strip_located(clone_command(cmd)), "".clone(), 0, mut out, mut hd)
+    out.into_str_lossy()
+}
+
+fn zshb_spawn_shell_bg(mut env: core.Env, cmd: core.Command) -> u64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let sub = clone_env(env)
+    let script = zshb_build_bg_script(mut sub, cmd)
+    let tmp = env_get_scalar(env, "TMPDIR")
+    let dir = if tmp.len() > 0 { tmp } else { "/tmp".clone() }
+    let pidself = std.sys.Process.pid().to_u64()
+    let n = next_cap_n(mut env)
+    let wrap = "${dir}/zshb-bgshell-${pidself}.sh"
+    if !(std.sys.Fs.exists(wrap.clone()) catch { _ => false }) {
+        let body = "#!/bin/sh\npf=$$1\nshift\n\"$$@\" &\nc=$$!\nprintf '%s\\n' \"$$c\" > \"$$pf\"\n"
+        let _ = std.sys.Fs.write(wrap.clone(), zshb_internal_to_bytes(body)) catch { _ => () }
+    }
+    let pid_file = "${dir}/zshb-bgpid-${pidself}-${n}"
+    let status_file = "${dir}/zshb-bgstatus-${pidself}-${n}"
+    let self_path = std.sys.Process.self_path() catch { _ => "/proc/self/exe".clone() }
+    let child_cmd = std.sys.command("/bin/sh".clone())
+    std.sys.arg(mut child_cmd, wrap.clone())
+    std.sys.arg(mut child_cmd, pid_file.clone())
+    std.sys.arg(mut child_cmd, self_path.clone())
+    std.sys.arg(mut child_cmd, "-f".clone())
+    std.sys.arg(mut child_cmd, "-c".clone())
+    std.sys.arg(mut child_cmd, script)
+    std.sys.arg(mut child_cmd, env.argv0.clone())
+    for p in env.positional.clone() { std.sys.arg(mut child_cmd, p.clone()) }
+    let pwd = env_get_scalar(env, "PWD")
+    if pwd.len() > 0 && (std.sys.Fs.exists(pwd.clone()) catch { _ => false }) { std.sys.in_dir(mut child_cmd, pwd) }
+    let entries = child_env(mut env, Vec.new<(str, core.Word)>())
+    entries.push("__zshb_bg_status_file=${status_file}")
+    let entries2 = entries.clone()
+    child_cmd.env = .Some(entries2)
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Inherit,
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let wrapper = std.sys.spawn_io(child_cmd, opts) catch { _ => { return 0 } }
+    let _ = std.sys.IoChild.wait(move wrapper) catch { _ => std.sys.Exit.Unknown }
+    let pidtxt = std.sys.Fs.read_text(pid_file.clone()) catch { _ => "".clone() }
+    let _ = std.sys.Fs.remove(pid_file.clone()) catch { _ => () }
+    let bpid = std.num.parse_u64(pidtxt.trim()) catch { _ => 0 }
+    if bpid == 0 {
+        let sp = zshb_next_synth_pid(mut env)
+        zshb_bg_note_status(mut env, sp, 127)
+        return sp
+    }
+    zshb_bg_note_file(mut env, bpid, status_file)
+    bpid
+}
+
 fn zshb_wait_job(mut env: core.Env, arg: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let st = std.num.parse_u64(arg.clone()) catch { _ => 0 }
     if st == 0 { return -1 }
@@ -1330,18 +1560,65 @@ fn zshb_wait_job(mut env: core.Env, arg: str) -> i32 needs { std.sys.Env, std.sy
     let fkey = "__zshb_jobfile_${arg}"
     let fpath = zshb_scalar(env, fkey.clone())
     if fpath.len() == 0 { return -1 }
-    let tries: u64 = 0
-    while tries < 1500 {
-        if std.sys.Fs.exists(fpath.clone()) catch { _ => false } {
-            let text = std.sys.Fs.read_text(fpath.clone()) catch { _ => "0".clone() }
-            let v = std.num.parse_i64(text.trim()) catch { _ => 0 }
-            let _ = env.vars.remove(fkey.clone())
-            return v.to_i32()
-        }
-        zshb_sleep_20ms()
-        tries = tries + 1
+    if std.sys.Fs.exists(fpath.clone()) catch { _ => false } {
+        let text = std.sys.Fs.read_text(fpath.clone()) catch { _ => "0".clone() }
+        let v = std.num.parse_i64(text.trim()) catch { _ => 0 }
+        let _ = env.vars.remove(fkey.clone())
+        let _ = std.sys.Fs.remove(fpath.clone()) catch { _ => () }
+        return v.to_i32()
     }
-    -1
+    let watch = zshb_trapped_watch_signals(env)
+    if watch.len() == 0 {
+        let tries: u64 = 0
+        while tries < 1500 {
+            if std.sys.Fs.exists(fpath.clone()) catch { _ => false } {
+                let text = std.sys.Fs.read_text(fpath.clone()) catch { _ => "0".clone() }
+                let v = std.num.parse_i64(text.trim()) catch { _ => 0 }
+                let _ = env.vars.remove(fkey.clone())
+                let _ = std.sys.Fs.remove(fpath.clone()) catch { _ => () }
+                return v.to_i32()
+            }
+            zshb_sleep_20ms()
+            tries = tries + 1
+        }
+        return -1
+    }
+    let final_res: i32 = -1
+    provide { std.sys.Signals.Live } {
+        let w = std.sys.Signals.open(watch) catch { _ => return -1 }
+        let result: i32 = -1
+        let done = false
+        let tries: u64 = 0
+        while tries < 1500 && !done {
+            if std.sys.Fs.exists(fpath.clone()) catch { _ => false } {
+                let text = std.sys.Fs.read_text(fpath.clone()) catch { _ => "0".clone() }
+                let v = std.num.parse_i64(text.trim()) catch { _ => 0 }
+                let _ = env.vars.remove(fkey.clone())
+                let _ = std.sys.Fs.remove(fpath.clone()) catch { _ => () }
+                result = v.to_i32()
+                done = true
+                continue
+            }
+            let got = std.sys.Signals.try_recv(w) catch { _ => .None }
+            match got {
+                .Some(sig) => {
+                    let nm = zshb_sig_name(sig)
+                    zshb_record_pending_signal(mut env, nm.clone())
+                    let num = trap_signal_number(nm)
+                    let base = if num >= 0 { num.to_i32() } else { 0 }
+                    result = 128 + base
+                    done = true
+                    continue
+                },
+                .None => {}
+            }
+            zshb_sleep_20ms()
+            tries = tries + 1
+        }
+        std.sys.Signals.close(move w) catch { _ => () }
+        final_res = result
+    }
+    final_res
 }
 
 fn zshb_poll_trapchld(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -1458,13 +1735,10 @@ fn zshb_background(mut env: core.Env, cmd: core.Command) -> ExecResult needs { s
             return er(0)
         }
     }
-    // Shell constructs and builtins/aliases: evaluate in a subshell state and
-    // record the status under a synthetic job id.
-    let sub = clone_env(env)
-    let r = run_command(mut sub, uw)
-    let sp = zshb_next_synth_pid(mut env)
-    zshb_bg_note_status(mut env, sp, r.status)
-    zshb_set_last_bg(mut env, sp)
+    // Shell constructs/functions/aliases run in a real child shell process so
+    // `$!`, `kill`, `wait` and signal traps operate asynchronously.
+    let child_pid = zshb_spawn_shell_bg(mut env, uw)
+    zshb_set_last_bg(mut env, child_pid)
     er(0)
 }
 
@@ -8176,6 +8450,20 @@ fn zshb_make_cmd(mut env: core.Env, program: str, args: Vec<str>, assigns: Vec<(
 }
 
 fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str, core.Word)>, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let watch = zshb_trapped_watch_signals(env)
+    if watch.len() == 0 {
+        return run_external_impl(mut env, name, args, assigns, redirs)
+    }
+    provide { std.sys.Signals.Live } {
+        let w = std.sys.Signals.open(watch) catch { _ => return run_external_impl(mut env, name, args, assigns, redirs) }
+        let r = run_external_impl(mut env, name, args, assigns, redirs)
+        zshb_drain_signal_watcher(mut env, w)
+        std.sys.Signals.close(move w) catch { _ => () }
+        r
+    }
+}
+
+fn run_external_impl(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str, core.Word)>, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let plan = make_redir_plan(mut env, redirs)
     if plan.had_error {
         if plan.error_msg.len() > 0 {

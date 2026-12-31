@@ -419,3 +419,53 @@ test "stage5 zwc build load and invalid npats" {
     assert invalid.status == 1
     assert invalid.message == "invalid description: victim"
 }
+
+test "stage4 pending signal queue ordering" {
+    let env = core.Env.new()
+    assert zshb_take_pending_signal(mut env) == .None
+    zshb_record_pending_signal(mut env, "TERM".clone())
+    zshb_record_pending_signal(mut env, "INT".clone())
+    assert zshb_take_pending_signal(mut env) == .Some("TERM")
+    assert zshb_take_pending_signal(mut env) == .Some("INT")
+    assert zshb_take_pending_signal(mut env) == .None
+}
+
+test "stage4 signal watcher name mapping and bg variable names" {
+    assert zshb_sig_name(std.sys.Signal.Int) == "INT"
+    assert zshb_sig_name(std.sys.Signal.Term) == "TERM"
+    assert zshb_sig_name(std.sys.Signal.Usr2) == "USR2"
+    assert zshb_bg_valid_var_name("counter".clone()) == true
+    assert zshb_bg_valid_var_name("_x1".clone()) == true
+    assert zshb_bg_valid_var_name("".clone()) == false
+    assert zshb_bg_valid_var_name("1x".clone()) == false
+    assert zshb_bg_valid_var_name("a-b".clone()) == false
+}
+
+test "stage4 background script serializes state and resets ordinary traps" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        env.vars.insert("counter", core.Variable.Scalar {
+            value: "7".clone(), exported: false, readonly: false,
+        })
+        env.options.insert("LOCAL_TRAPS".clone(), true)
+        env.options.insert("ERREXIT".clone(), false)
+        let body = test_simple([test_lit("echo"), test_lit("hi")], [])
+        env.functions.insert("foo", core.Command.Function {
+            name: "foo".clone(),
+            body: std.Box.new(body),
+            redirs: Vec.new<core.Redirect>(),
+            trace: "".clone(),
+        })
+        zshb_trap_table_set(mut env, "TERM".clone(), "print SHOULD_NOT_RUN".clone())
+        zshb_trap_table_set(mut env, "ZERR".clone(), "print zerr_kept".clone())
+        let script = zshb_build_bg_script(mut clone_env(env), test_simple([test_lit("foo")], []))
+        assert script.contains("setopt LOCAL_TRAPS\n")
+        assert script.contains("unsetopt ERREXIT\n")
+        assert script.contains("counter=7\n")
+        assert script.contains("foo () {\n")
+        assert script.contains("echo hi\n")
+        assert script.contains("trap -- 'print zerr_kept' ZERR\n")
+        assert !script.contains("SHOULD_NOT_RUN")
+        assert script.ends_with("foo\n")
+    }
+}
