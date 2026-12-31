@@ -956,3 +956,23 @@ test "sh startup ignores RCS skips under noexec and uses suid_profile when privi
         assert got3 == "etc-profile\netc-suid\n"
     }
 }
+
+test "read_script_source tolerates invalid UTF-8 bytes" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-nonutf8")?
+        let p = "${std.r#test.TempDir.path(dir)}/script.sh"
+        let raw = std.bytes.Bytes.with_capacity(0)
+        raw.push_byte(101) // e
+        raw.push_byte(99) // c
+        raw.push_byte(104) // h
+        raw.push_byte(111) // o
+        raw.push_byte(32) // space
+        raw.push_byte(255)
+        raw.push_byte(10)
+        std.sys.Fs.write(p.clone(), raw.into_vec()) catch { _ => () }
+        let src = read_script_source(p) catch { _ => "" }
+        assert src.starts_with("echo ")
+        assert src.len() > 6
+        std.r#test.TempDir.close(move dir)?
+    }
+}

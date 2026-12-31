@@ -8,6 +8,7 @@ struct Parser {
     heredoc_body_positions: Vec<u64>
     brace_depth: u64
     emit_lines: bool
+    depth: u64
 }
 
 fn make_word_token(move text: str, line: u64) -> core.Token {
@@ -111,6 +112,7 @@ fn Parser.new(move tokens: Vec<core.Token>) -> Parser {
         heredoc_body_positions: paired.1,
         brace_depth: 0,
         emit_lines: false,
+        depth: 0,
     }
 }
 
@@ -806,6 +808,17 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
             let body = "=${text[i + 2..j].clone()}"
             return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: j }
         }
+    }
+    if b1 >= 48 && b1 <= 57 {
+        // zsh reads `$10` as positional parameter 10 (all following digits).
+        let j = i + 2
+        while j < n && text.byte(j) >= 48 && text.byte(j) <= 57 { j += 1 }
+        let name = text[i + 1..j].clone()
+        let me = pm_modifier_suffix_end(text, j, n)
+        if me > j {
+            return PartResult { part: core.WordPart.Param { body: "${name}${text[j..me].clone()}", quote: quote }, next: me }
+        }
+        return PartResult { part: core.WordPart.Param { body: name, quote: quote }, next: j }
     }
     if is_special_param_byte(b1) {
         let name = text[i + 1..i + 2].clone()
@@ -1737,7 +1750,14 @@ fn wrap_redirects(move cmd: core.Command, move redirs: Vec<core.Redirect>) -> co
 fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError } {
     p.skip_newlines()
     let line = p.peek_line()
+    // Bound recursive command nesting so deeply structured input produces a
+    // diagnostic instead of overflowing the native stack.
+    if p.depth >= 200 {
+        fail core.ParseError { message: "job table full or recursion limit exceeded", line: line }
+    }
+    p.depth += 1
     let cmd = p.parse_command_inner()?
+    p.depth -= 1
     let wrapped = match cmd {
         .Noop => false,
         .Located { .. } => false,
@@ -2536,8 +2556,16 @@ fn Parser.parse_pipeline(mut p: Parser) -> core.Command fails { core.ParseError 
     let parts: Vec<core.Command> = [first]
     loop {
         if p.at(.Pipe) {
+            let pline = p.peek_line()
             let _ = p.bump()
+            let pos_before_nl = p.pos
             p.skip_newlines()
+            if p.at(.Eof) {
+                if p.pos > pos_before_nl {
+                    fail core.ParseError { message: "parse error near `\\n'", line: p.peek_line() }
+                }
+                fail core.ParseError { message: "parse error near `|'", line: pline }
+            }
             if p.at(.Semi) { let _ = p.bump(); p.skip_newlines() }
             let next = p.parse_command()?
             parts.push(next)
@@ -2546,7 +2574,14 @@ fn Parser.parse_pipeline(mut p: Parser) -> core.Command fails { core.ParseError 
         if p.at(.PipeAmp) {
             let pline = p.peek_line()
             let _ = p.bump()
+            let pos_before_nl = p.pos
             p.skip_newlines()
+            if p.at(.Eof) {
+                if p.pos > pos_before_nl {
+                    fail core.ParseError { message: "parse error near `\\n'", line: p.peek_line() }
+                }
+                fail core.ParseError { message: "parse error near `|&'", line: pline }
+            }
             if p.at(.Semi) { let _ = p.bump(); p.skip_newlines() }
             // `a |& b` is `a 2>&1 | b`: attach an explicit stderr merge to the
             // left stage so execution and function rendering both see it.

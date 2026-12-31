@@ -298,9 +298,16 @@ fn escape_one(bytes: [u8], i: u64, echo_octal: bool) -> EscOut {
         }
         return EscOut { next: j, stop: false, data: byte_vec((v & 255).to_u8()) }
     }
-    // Any other escaped char: zsh drops the backslash and keeps the char.
-    if e < 128 {
-        return EscOut { next: i + 2, stop: false, data: byte_vec(e) }
+    // Any other escaped char: echo/%b keep the backslash, print drops it.
+    if !echo_octal {
+        if e < 128 {
+            return EscOut { next: i + 2, stop: false, data: byte_vec(e) }
+        }
+    } else if e < 128 {
+        let keep = std.bytes.Bytes.new()
+        keep.push_byte(92)
+        keep.push_byte(e)
+        return EscOut { next: i + 2, stop: false, data: keep.into_vec() }
     }
     let clen: u64 = if e >= 240 {
         4
@@ -313,6 +320,7 @@ fn escape_one(bytes: [u8], i: u64, echo_octal: bool) -> EscOut {
     }
     let end = if i + 1 + clen <= n { i + 1 + clen } else { n }
     let mb = std.bytes.Bytes.new()
+    if echo_octal { mb.push_byte(92) }
     mb.push_bytes(bytes[i + 1..end])
     EscOut { next: end, stop: false, data: mb.into_vec() }
 }
@@ -5333,12 +5341,25 @@ pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
         break
     }
     let rest = args.slice(i, args.len())
-    let count: u64 = if rest.len() > 0 && is_all_decimal(rest[0].clone()) {
-        parse_decimal(rest[0].clone()).to_u64()
+    let first = if rest.len() > 0 { rest[0].clone() } else { "".clone() }
+    let first_decimal = first.len() > 0 && is_all_decimal(first.clone())
+    let first_is_array = !first_decimal && {
+        match env.vars.lookup(first.clone()) {
+            .Some(core.Variable.Array { .. }) => true,
+            _ => false,
+        }
+    }
+    let first_arith = rest.len() > 0 && !first_decimal && !first_is_array
+    let count: u64 = if first_decimal {
+        parse_decimal(first.clone()).to_u64()
+    } else if first_arith {
+        let v = try { expand.eval_arith_mut(mut env, first.clone())? } catch { _ => 0 }
+        if v < 0 { return 1 }
+        v.to_u64()
     } else {
         1
     }
-    let names: Vec<str> = if rest.len() > 0 && is_all_decimal(rest[0].clone()) {
+    let names: Vec<str> = if first_decimal || first_arith {
         rest.slice(1, rest.len())
     } else {
         rest.clone()
@@ -6433,8 +6454,15 @@ pub fn quote_cond_operators(expr: str) -> str {
     out.into_str_lossy()
 }
 
-pub fn zshb_arith_prefix(env: core.Env, needle: str) -> str {
+pub fn zshb_arith_prefix(env: core.Env, needle: str) -> str needs { std.sys.Fs } {
     if !env.vars.contains("__zshb_eval_src") {
+        let path = zshb_scalar(env, "__zshb_script_path".clone())
+        let name = if path.len() > 0 { path } else { env.argv0.clone() }
+        if name.contains("/") {
+            let line0 = zshb_source_line(env, needle.trim())
+            let line = if line0 > 0 { line0 } else { 1 }
+            return "${name}:${line}: "
+        }
         return "zsh-blood:1: "
     }
     let src = match env.get_scalar("__zshb_eval_src") {

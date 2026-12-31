@@ -620,6 +620,14 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
     env
 }
 
+/// Read script source tolerating non-UTF-8 bytes, mapping invalid sequences to
+/// internal sentinels (see `exec.zshb_bytes_to_internal`) instead of rejecting
+/// the file as unreadable.
+fn read_script_source(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    exec.zshb_bytes_to_internal(bytes.view_of())
+}
+
 /// Parse and execute one complete source string with the prepared `$0` and
 /// positional parameters.
 pub fn execute_source(src: str, invocation: CliInvocation) -> u8
@@ -1325,8 +1333,7 @@ pub fn main() -> u8
         }
         let mut_found_path = ""
         let mut_read_ok = true
-        let mut_raw = std.sys.Fs.read(path.clone()) catch { _ => { mut_read_ok = false; Vec.new<u8>() } }
-        let mut_src = if mut_read_ok { exec.zshb_bytes_to_internal(mut_raw.view_of()) } else { "" }
+        let mut_src = read_script_source(path.clone()) catch { _ => { mut_read_ok = false; "" } }
         if !mut_read_ok && mut_pathscript && !path.contains("/") {
             match std.sys.Env.var("PATH".clone()) {
                 .Some(pathenv) => {
@@ -1343,8 +1350,7 @@ pub fn main() -> u8
             }
             if mut_found_path.len() > 0 {
                 mut_read_ok = true
-                let found_raw = std.sys.Fs.read(mut_found_path.clone()) catch { _ => { mut_read_ok = false; Vec.new<u8>() } }
-                mut_src = if mut_read_ok { exec.zshb_bytes_to_internal(found_raw.view_of()) } else { "" }
+                mut_src = read_script_source(mut_found_path.clone()) catch { _ => { mut_read_ok = false; "" } }
             }
         }
         if !mut_read_ok {

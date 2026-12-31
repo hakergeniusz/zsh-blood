@@ -722,3 +722,54 @@ test "setopt monitor is rejected only in non-interactive shells" {
         assert !env.option_enabled("MONITOR")
     }
 }
+
+test "diagnostic prefix uses script path and line number" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let dir = std.r#test.TempDir.with_prefix("zshblood-diag")?
+        let base = std.r#test.TempDir.path(dir)
+        let p = "${base}/case.sh"
+        let err = "${base}/err.txt"
+        std.sys.Fs.write(p.clone(), std.bytes.of_str("# comment\necho boom\n")) catch { _ => () }
+        let env = core.Env.new()
+        env.argv0 = p.clone()
+        env.vars.insert("__zshb_script_path", core.Variable.Scalar {
+            value: p.clone(), exported: false, readonly: false,
+        })
+        env.vars.insert("__zshb_cur_line", core.Variable.Scalar {
+            value: "2", exported: false, readonly: false,
+        })
+        assert zshb_arith_prefix(env, "echo") == "${p}:2: "
+        env.vars.insert("__zshb_cap_err", core.Variable.Scalar {
+            value: err.clone(), exported: false, readonly: false,
+        })
+        assert zshb_assign_fail(env, "ro1=2", "read-only variable: ro1") == 1
+        let got = std.sys.Fs.read_text(err.clone()) catch { _ => "" }
+        assert got == "${p}:2: read-only variable: ro1\n"
+        std.r#test.TempDir.close(move dir)?
+    }
+}
+
+test "unset and unalias empty arguments and readonly unset diagnostics" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        env.argv0 = "zsh".clone()
+        let out = ""
+        let err = ""
+        let r = run_builtin_inner(mut env, "unalias".clone(), Vec.new<str>(), mut out, mut err, Vec.new<u8>())
+        assert r.status == 1
+        assert err == "zsh:unalias:1: not enough arguments\n"
+        let out2 = ""
+        let err2 = ""
+        let r2 = run_builtin_inner(mut env, "unset".clone(), Vec.new<str>(), mut out2, mut err2, Vec.new<u8>())
+        assert r2.status == 1
+        assert err2 == "zsh:unset:1: not enough arguments\n"
+        env.vars.insert("RO", core.Variable.Scalar { value: "1".clone(), exported: false, readonly: true })
+        let out3 = ""
+        let err3 = ""
+        let r3 = run_builtin_inner(mut env, "unset".clone(), ["RO".clone()], mut out3, mut err3, Vec.new<u8>())
+        assert r3.status == 1
+        assert r3.exit_shell
+        assert err3 == "zsh:1: read-only variable: RO\n"
+        assert env.get_scalar("RO") == .Some("1")
+    }
+}

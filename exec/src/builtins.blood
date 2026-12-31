@@ -428,6 +428,11 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return zshb_more_status(result)
     }
     if name == "unalias" {
+        if args.len() == 0 {
+            err.push(zshb_builtin_err_prefix(env, "unalias", args, 0))
+            err.push("not enough arguments\n")
+            return er(1)
+        }
         let table = zshb_alias_load(env)
         let result = builtin_unalias(mut table, args)
         zshb_alias_save(mut env, table)
@@ -651,6 +656,30 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return zshb_builtin_whence(mut env, args, mut out, mut err, false)
     }
     if name == "unset" {
+        if args.len() == 0 {
+            err.push(zshb_builtin_err_prefix(env, "unset", args, 0))
+            err.push("not enough arguments\n")
+            return er(1)
+        }
+        // A read-only target is a shell-level fatal error (unlike the
+        // non-special `not enough arguments` case and `-m` patterns).
+        let skip_opts = true
+        let ui: u64 = 0
+        while ui < args.len() {
+            let a = args[ui].clone()
+            if skip_opts && a == "--" { skip_opts = false; ui += 1; continue }
+            if skip_opts && a.len() >= 2 && a.byte(0) == 45 {
+                if a.contains("f") || a.contains("m") { break }
+                ui += 1
+                continue
+            }
+            if env.is_readonly(a.clone()) {
+                err.push(zshb_unset_readonly_prefix(env, a.clone()))
+                err.push("read-only variable: ${a}\n")
+                return er_exit(1)
+            }
+            ui += 1
+        }
         return er(apply_unset(mut env, args))
     }
     if name == "set" {
@@ -672,7 +701,31 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return er(apply_set(mut env, args))
     }
     if name == "shift" {
-        return er(apply_shift(mut env, args))
+        let st = apply_shift(mut env, args.clone())
+        if st != 0 {
+            let operand = ""
+            let mut_have = false
+            let si: u64 = 0
+            while si < args.len() {
+                let a = args[si].clone()
+                if !mut_have && a != "--" && a != "-p" && a != "+p" {
+                    operand = a
+                    mut_have = true
+                }
+                si += 1
+            }
+            if mut_have {
+                let v = try { expand.eval_arith_mut(mut env, operand.clone())? } catch { _ => 0 }
+                if v < 0 {
+                    err.push(zshb_shift_err_prefix(env, operand.clone()))
+                    err.push("argument to shift must be non-negative\n")
+                } else if v > env.positional.len().to_i64() {
+                    err.push(zshb_shift_err_prefix(env, operand.clone()))
+                    err.push("shift count must be <= $#\n")
+                }
+            }
+        }
+        return er(st)
     }
     if name == "exit" {
         let code: i32 = if args.len() > 0 {
@@ -2019,6 +2072,52 @@ fn zshb_option_letter(ch: u8) -> Option<str> {
 /// Location prefix (`path:line: `) for a fatal readonly error. The failing
 /// assignment operand (e.g. `x=20`) disambiguates repeated `readonly x=...`
 /// lines; a bare name is the fallback needle. Returns "" when unlocated.
+fn zshb_shift_err_prefix(env: core.Env, count_text: str) -> str needs { std.sys.Fs } {
+    let fnname = zshb_scalar(env, "__zshb_fnname".clone())
+    if fnname.len() > 0 { return "${fnname}:shift:1: " }
+    let eval_src = zshb_scalar(env, "__zshb_eval_src".clone())
+    let needle = "shift ${count_text}"
+    if eval_src.len() > 0 {
+        let lines = eval_src.lines()
+        let i: u64 = 0
+        while i < lines.len() {
+            if lines[i].clone().contains(needle.clone()) { return "(eval):shift:${i + 1}: " }
+            i += 1
+        }
+        return "(eval):shift:1: "
+    }
+    let path = env.argv0.clone()
+    if path.contains("/") {
+        let line = zshb_source_line(env, needle.clone())
+        let ln = if line > 0 { line } else { 1 }
+        return "${path}:shift:${ln}: "
+    }
+    "zsh:shift:1: "
+}
+
+fn zshb_unset_readonly_prefix(env: core.Env, name: str) -> str needs { std.sys.Fs } {
+    let fnname = zshb_scalar(env, "__zshb_fnname".clone())
+    if fnname.len() > 0 { return "${fnname}: " }
+    let eval_src = zshb_scalar(env, "__zshb_eval_src".clone())
+    let needle = "unset ${name}"
+    if eval_src.len() > 0 {
+        let lines = eval_src.lines()
+        let i: u64 = 0
+        while i < lines.len() {
+            if lines[i].clone().contains(needle.clone()) { return "(eval):${i + 1}: " }
+            i += 1
+        }
+        return "(eval):1: "
+    }
+    let path = env.argv0.clone()
+    if path.contains("/") {
+        let line = zshb_source_line(env, needle.clone())
+        let ln = if line > 0 { line } else { 1 }
+        return "${path}:${ln}: "
+    }
+    "zsh:1: "
+}
+
 fn zshb_readonly_prefix(env: core.Env, args: Vec<str>) -> str needs { std.sys.Fs } {
     // Prefer an assignment operand (`x=20`) because it uniquely identifies the
     // failing line when a variable is made readonly more than once.

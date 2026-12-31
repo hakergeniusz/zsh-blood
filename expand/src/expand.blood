@@ -2779,6 +2779,22 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                         oact = r.1
                     }
                 } else {
+                    if body == "@" && quote_is_quoted(quote) && env.positional.len() == 0 {
+                        // Quoted "$@" with no positional parameters contributes
+                        // nothing; drop empty marked quotes from an active open
+                        // field such as `"x$@"` (kept because non-empty).
+                        let new_act: Vec<bool> = Vec.new<bool>()
+                        let k: u64 = 0
+                        while k < oact.len() {
+                            let was = oact.get_cloned(k) ?? false
+                            let cur = open.get_cloned(k) ?? ""
+                            new_act.push(was && cur.len() > 0)
+                            k += 1
+                        }
+                        oact = new_act
+                        i += 1
+                        continue
+                    }
                     let pr = expand_param(mut env, body, quote)?
                     if pr.separate {
                         if !pr.quoted && rc_expand_enabled(env) {
@@ -2793,10 +2809,22 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                             for item in pr.values {
                                 if pr.quoted || item.len() > 0 || keep_split_empty { pv.push(item.clone()) }
                             }
-                            let r = apply_separated(done, open, oact, pv)
-                            done = r.0
-                            open = r.1
-                            oact = r.2
+                            if pr.quoted && pv.len() == 0 {
+                                let new_act: Vec<bool> = Vec.new<bool>()
+                                let k: u64 = 0
+                                while k < oact.len() {
+                                    let was = oact.get_cloned(k) ?? false
+                                    let cur = open.get_cloned(k) ?? ""
+                                    new_act.push(was && cur.len() > 0)
+                                    k += 1
+                                }
+                                oact = new_act
+                            } else {
+                                let r = apply_separated(done, open, oact, pv)
+                                done = r.0
+                                open = r.1
+                                oact = r.2
+                            }
                         }
                     } else {
                         let val = pr.values.get_cloned(0) ?? ""

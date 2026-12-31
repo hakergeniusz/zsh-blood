@@ -196,3 +196,63 @@ test "stage5 condition numeric glob and case arith body parse" {
     }
     assert ok_mods
 }
+
+test "case numeric range glob patterns lex as words" {
+    let toks = lex("case 42 in <->) echo num;; <1-10>) echo small;; esac\n")?
+    let has_num = false
+    let has_range = false
+    for t in toks {
+        if t.kind == .Word && t.text == "<->" { has_num = true }
+        if t.kind == .Word && t.text == "<1-10>" { has_range = true }
+    }
+    assert has_num
+    assert has_range
+    let c = parse("case 42 in <->) echo num;; *) echo other;; esac\n")?
+    assert c.commands.len() == 1
+    match c.commands[0] {
+        .Case { arms } => assert arms.len() == 2,
+        _ => assert false,
+    }
+    let r = parse("case 7 in <1-10>) echo ten;; esac\n")?
+    assert r.commands.len() == 1
+}
+
+test "deep command nesting reports recursion limit" {
+    let src = ""
+    let i: u64 = 0
+    while i < 220 { src = "${src}if true; then\n"; i += 1 }
+    src = "${src}echo deep\n"
+    let i2: u64 = 0
+    while i2 < 220 { src = "${src}fi\n"; i2 += 1 }
+    let msg = parse_error_message(src)
+    assert msg == "job table full or recursion limit exceeded"
+}
+
+test "here-document accepts EOF as terminator" {
+    let toks = lex("cat <<EOF\nhello\n")?
+    let body = ""
+    for t in toks {
+        if t.kind == .HereDoc { body = t.text.clone() }
+    }
+    assert body == "hello\n"
+}
+
+test "trailing pipeline operator rejects missing command" {
+    assert parse_error_message("true |") == "parse error near `|'"
+    assert parse_error_message("true |&") == "parse error near `|&'"
+    assert parse_error_message("true |\n") == "parse error near `\\n'"
+}
+
+test "unbraced multi-digit positional parameter reads all digits" {
+    let script: core.Script = parse("echo $10 $${11}\n")?
+    match script.commands[0] {
+        .Simple(sc) => {
+            assert sc.args.len() == 3
+            match sc.args[1].parts[0] {
+                .Param { body, .. } => assert body == "10",
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+}

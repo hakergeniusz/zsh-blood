@@ -275,3 +275,58 @@ test "stage5 default expansion expands parameter text" {
     let fields = expand_word(env, w)?
     assert field_at(fields, 0) == "5.9.3"
 }
+
+test "quoted at with no positional arguments yields no words" {
+    let env = core.Env.new()
+    let fields = expand_word_mut(mut env, param_word("@", core.QuoteKind.Double))?
+    assert fields.len() == 0
+    let star = expand_word_mut(mut env, param_word("*", core.QuoteKind.Double))?
+    assert star.len() == 1
+    assert star[0] == ""
+    env.positional = ["a".clone(), "".clone()]
+    let two = expand_word_mut(mut env, param_word("@", core.QuoteKind.Double))?
+    assert two.len() == 2
+    assert two[0] == "a"
+    assert two[1] == ""
+}
+
+test "unquoted star subscript splits like at" {
+    let env = core.Env.new()
+    env.vars.insert("arr", core.Variable.Array {
+        values: ["x".clone(), "y".clone(), "z".clone()],
+        exported: false, readonly: false,
+    })
+    let unq = expand_word_mut(mut env, param_word("arr[*]", core.QuoteKind.Unquoted))?
+    assert unq.len() == 3
+    assert unq[0] == "x"
+    assert unq[2] == "z"
+    let q = expand_word_mut(mut env, param_word("arr[*]", core.QuoteKind.Double))?
+    assert q.len() == 1
+    assert q[0] == "x y z"
+}
+
+test "quoted at after empty quote marker drops with no positionals" {
+    let env = core.Env.new()
+    let w = core.Word { parts: [
+        core.WordPart.Lit { text: "".clone(), quote: core.QuoteKind.Double },
+        core.WordPart.Param { body: "@".clone(), quote: core.QuoteKind.Double },
+    ] }
+    let none = expand_word_mut(mut env, w)?
+    assert none.len() == 0
+    let env2 = core.Env.new()
+    env2.vars.insert("k", core.Variable.Scalar { value: "".clone(), exported: false, readonly: false })
+    let w2 = core.Word { parts: [
+        core.WordPart.Lit { text: "".clone(), quote: core.QuoteKind.Double },
+        core.WordPart.Var { name: "k".clone() },
+        core.WordPart.Param { body: "@".clone(), quote: core.QuoteKind.Double },
+    ] }
+    let empty = expand_word_mut(mut env2, w2)?
+    assert empty.len() == 0
+    let w3 = core.Word { parts: [
+        core.WordPart.Lit { text: "x".clone(), quote: core.QuoteKind.Double },
+        core.WordPart.Param { body: "@".clone(), quote: core.QuoteKind.Double },
+    ] }
+    let one = expand_word_mut(mut env2, w3)?
+    assert one.len() == 1
+    assert one[0] == "x"
+}

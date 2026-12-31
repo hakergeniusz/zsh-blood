@@ -169,6 +169,18 @@ fn err(move message: str, line: u64) -> core.ParseError {
     core.ParseError { message: message, line: line }
 }
 
+/// Return the `<[digits]-[digits]>` numeric-range glob at the cursor, or "".
+fn Lexer.peek_numeric_glob(l: Lexer) -> str {
+    let j0 = l.i + 1
+    let j = j0
+    while j < l.len && is_digit(l.src.byte(j)) { j += 1 }
+    if j >= l.len || l.src.byte(j) != 45 { return "".clone() }
+    j += 1
+    while j < l.len && is_digit(l.src.byte(j)) { j += 1 }
+    if j >= l.len || l.src.byte(j) != 62 { return "".clone() }
+    l.src[l.i..j + 1].clone()
+}
+
 fn Lexer.lex_operator(mut l: Lexer) -> Option<core.Token> {
     let line = l.line
     let b = l.peek()
@@ -236,6 +248,19 @@ fn Lexer.lex_operator(mut l: Lexer) -> Option<core.Token> {
         // Don't consume <( or >( as redirect operator prefix; process subst is word.
         if l.peek_at(1) == 40 {
             return .None
+        }
+        // zsh numeric-range glob patterns `<->`, `<n->`, `<-n>`, `<n-m>`
+        // are pattern words, not redirection operators.
+        let numpat = l.peek_numeric_glob()
+        if numpat.len() > 0 {
+            let line = l.line
+            let n = numpat.len()
+            let k: u64 = 0
+            while k < n {
+                let _ = l.bump()
+                k += 1
+            }
+            return .Some(make_token(.Word, numpat, line))
         }
         if l.peek_at(1) == 60 {
             if l.peek_at(2) == 45 {
@@ -406,9 +431,14 @@ fn Lexer.lex_double_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
         if b == 92 {
             // backslash in double quotes: keep both chars (parser/expander decides)
             let chunk = l.char_chunk()
-            out.push(chunk)
             let _ = l.bump()
             if l.at_end() { fail err("unterminated double quote", l.line) }
+            if l.peek() == 10 {
+                // backslash-newline is a line continuation, removed entirely.
+                let _ = l.bump()
+                continue
+            }
+            out.push(chunk)
             let chunk2 = l.char_chunk()
             out.push(chunk2)
             let _ = l.bump()
@@ -1259,7 +1289,14 @@ fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails 
     let body = ""
     loop {
         if l.at_end() {
-            fail err("unterminated here-document", h.start_line)
+            // zsh accepts a here-document whose terminating delimiter is EOF.
+            let normalized = if h.quoted {
+                if h.strip_tabs { heredoc_strip_leading_tabs(body.clone()) } else { body.clone() }
+            } else {
+                let cont = heredoc_apply_continuations(body.clone())
+                if h.strip_tabs { heredoc_strip_leading_tabs(cont) } else { cont }
+            }
+            return make_token(.HereDoc, normalized, h.start_line)
         }
         let line_start = l.i
         while !l.at_end() && l.peek() != 10 {

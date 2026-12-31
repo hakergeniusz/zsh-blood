@@ -4095,7 +4095,7 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
         is_array = false
     }
     let fflags = flags.clone()
-    if sub_at_sep || (is_at_name && quoted) { fflags.at_sep = true }
+    if sub_at_sep || (is_at_name && quoted) || (all_star && !quoted) { fflags.at_sep = true }
     // Indirect P at outermost (apply to value so far / body target)
     if flags.indirect_p {
         // Value so far is the name of another parameter
@@ -4132,9 +4132,10 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
         let res = pe_apply_rest(mut env, words, is_array, is_assoc, is_set, nm, rest, fflags.clone(), quote)?
         return pe_apply_post_flags(mut env, res, fflags.clone(), quote)?
     }
-    // Special @/* join semantics with quote.
+    // Special @/* join semantics with quote: unquoted `${arr[*]}` splits
+    // like `${arr[@]}`, while the quoted form joins with IFS.
     if has_sub {
-        if sub_at_sep {
+        if sub_at_sep || (all_star && !quoted) {
             let mid = PeOut { words: words, is_array: true, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false }
             return pe_apply_post_flags(mut env, mid, fflags.clone(), quote)?
         }
@@ -4299,6 +4300,18 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         if op == "=" {
             let should = force_assign || !cond
             if !should { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false } }
+            // Preserve export/readonly attributes; readonly rejects assignment.
+            let ex_export = false
+            let ex_readonly = false
+            match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Scalar { exported, readonly, .. }) => { ex_export = exported; ex_readonly = readonly }
+                .Some(core.Variable.Array { exported, readonly, .. }) => { ex_export = exported; ex_readonly = readonly }
+                .Some(core.Variable.Assoc { exported, readonly, .. }) => { ex_export = exported; ex_readonly = readonly }
+                _ => {}
+            }
+            if ex_readonly {
+                fail arith_err("read-only variable: ${name}")
+            }
             // Perform assignment
             let vals: Vec<str> = if flags.assoc_AA || flags.split_set || flags.f_newlines || flags.force_ifs_split {
                 pe_split_arg_words(mut env, arg.clone(), flags.clone(), quoted)
@@ -4314,13 +4327,13 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                     entries.insert(vals.get_cloned(j) ?? "", vals.get_cloned(j + 1) ?? "")
                     j += 2
                 }
-                env.vars.insert(name.clone(), core.Variable.Assoc { entries: entries, exported: false, readonly: false })
+                env.vars.insert(name.clone(), core.Variable.Assoc { entries: entries, exported: ex_export, readonly: ex_readonly })
                 zshb_attr_set_local(mut env, name.clone(), "A")
             } else if flags.array_A || (vals.len() > 1) {
-                env.vars.insert(name.clone(), core.Variable.Array { values: vals.clone(), exported: false, readonly: false })
+                env.vars.insert(name.clone(), core.Variable.Array { values: vals.clone(), exported: ex_export, readonly: ex_readonly })
                 zshb_attr_set_local(mut env, name.clone(), "a")
             } else {
-                env.vars.insert(name.clone(), core.Variable.Scalar { value: arg.clone(), exported: false, readonly: false })
+                env.vars.insert(name.clone(), core.Variable.Scalar { value: arg.clone(), exported: ex_export, readonly: ex_readonly })
                 zshb_attr_set_local(mut env, name.clone(), "")
             }
             // For (A) with no split: result is words? `${(A)newarray=splitting by numbers}` expected one line "splitting by numbers" for print -l? Actually print -l outputs one line when array has one? Wait expected first line splitting by numbers then type array. So assignment makes array of 1 element? Output print -l of expansion shows line "splitting by numbers". Return one word.
@@ -4660,10 +4673,10 @@ fn pe_apply_substring_full(mut env: core.Env, name: str, val: str, rest: str, is
         }
         let n = sw.len().to_i64()
         let start = if offset < 0 { n + offset } else { offset }
-        let end = if length_present {
-            if length_val < 0 { n + length_val } else { start + length_val }
-        } else { n }
         let a = if start < 0 { 0 } else if start > n { n } else { start }
+        let end = if length_present {
+            if length_val < 0 { n + length_val } else { a + length_val }
+        } else { n }
         let b = if end < 0 { 0 } else if end > n { n } else { end }
         if length_present && length_val < 0 && b < a {
             fail arith_err("substring expression: ${b} < ${a}")
@@ -4678,10 +4691,10 @@ fn pe_apply_substring_full(mut env: core.Env, name: str, val: str, rest: str, is
     }
     let len = logical_len(val).to_i64()
     let start = if offset < 0 { len + offset } else { offset }
-    let end = if length_present {
-        if length_val < 0 { len + length_val } else { start + length_val }
-    } else { len }
     let a = if start < 0 { 0 } else if start > len { len } else { start }
+    let end = if length_present {
+        if length_val < 0 { len + length_val } else { a + length_val }
+    } else { len }
     let b = if end < 0 { 0 } else if end > len { len } else { end }
     if length_present && length_val < 0 && b < a {
         fail arith_err("substring expression: ${b} < ${a}")
@@ -4947,6 +4960,11 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         } else if eq_count > 0 {
             flags.no_split_force = true
         }
+    }
+    // Quoted "$@" / "${@}" with no positional arguments produces zero words,
+    // unlike "$*" which produces one empty word.
+    if rest_body == "@" && quote_is_quoted(quote) && env.positional.len() == 0 {
+        return ParamResult { values: [], separate: true, quoted: true }
     }
     let out = pe_eval_body_inner(mut env, rest_body, flags.clone(), quote, had_flags)?
     let quoted = quote_is_quoted(quote)
