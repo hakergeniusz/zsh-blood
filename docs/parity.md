@@ -320,3 +320,74 @@ adding a minimal `emulate` stub, no case is blocked by a missing wrapper
 command; failures are real next-stage semantics (array/slice assignment,
 anonymous function invocation, fd variance, quoting/parser edge cases,
 diagnostic wording), matching `docs/review-parity-final.md`.
+
+## Current main baseline 2026-12-31 (worktree `feat/fin-harness`, `a15c92f`)
+
+Measured in `/var/tmp/zshblood-fin-harness` at HEAD `a15c92f` with a fresh
+release binary built from that commit (other agents are landing fixes on
+concurrent branches, so these are a snapshot, not a final gate):
+
+```sh
+mkdir -p out
+export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
+export BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache
+flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
+  env BLOOD_JOBS=1 blood build app.main --release -o out/zsh-blood
+# ok: built app.main -> out/zsh-blood (zsh-blood 0.1.0)
+```
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Full oracle | `python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh --timeout 2 --json /tmp/ai-agent/zshblood-fin-harness/oracle-before.json` | `total=137 passed=137 failed=0 skipped=0 excluded=2 gate_failures=0` |
+| Mandatory extracted ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2 --json /tmp/ai-agent/zshblood-fin-harness/ztst209-after.json` | **151/209 pass**, 58 fail |
+| Next-stage extracted ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2 --cases-dir tests/ztst_cases_next --json /tmp/ai-agent/zshblood-fin-harness/ztst300-after.json` | **293/300 pass**, 7 fail |
+| Next-stage matrix self-check | `python3 tools/ztst_matrix_next.py validate --shell "$PWD/out/zsh-blood"` | `TOTAL 293/300 pass, 7 fail, 0 missing` (B03 62/66, C01 73/73, C02 55/55, C04 49/52, D08 26/26, D09 28/28) |
+
+Mandatory 209 by source (primary failure categories):
+
+| Source | Passed | Failed | Failures |
+| --- | ---: | ---: | --- |
+| A03 quoting | 7/11 | 4 | stdout mismatch=4 |
+| A04 redirection | 32/78 | 46 | stdout mismatch=28, stderr mismatch=11, parse error=4, missing builtin/command=3 |
+| A06 assignment | 101/103 | 2 | stdout mismatch=2 |
+| A07 control | 11/17 | 6 | stderr mismatch=5, stdout mismatch=1 |
+
+Top remaining clusters:
+
+- **A04 redirections (46 fail)**: `<>` and `<&` forms, heredoc parsing/
+  line-continuation and expansion edge cases, fd-variable error messages.
+- **A03 quoting edge cases (4 fail)**: metafied backslash, `RC_QUOTES`,
+  embedded NUL in `$'...'`, extended minimal quoting.
+- **A07 diagnostics/control (6 fail)**: `break`/`continue` outside loop and
+  error cases, status from before an empty `for` loop.
+- **A06 assignments (2 fail)**: `add to float` and save/restore of original
+  value in temporary assignment.
+- **Next stage B03/C04 (7 fail)**: B03 print 4 (high-numbered character
+  `utf8_boundary` trap, sorting with embedded NULs, `print`/`printf -v`
+  variable formatting, array-vs-scalar `typeset` prefix) and C04 funcdef 3
+  (complex/string arguments to user-defined math functions, `whence -v` of
+  zsh-style autoload missing the source path). C01/C02/D08/D09 are fully green.
+
+Reporter normalization fix in `tools/ztst_candidate_report.py`: the runner
+sandbox root and the case's own `mktemp` directory are collapsed to one
+`<SANDBOX>` marker even when the expected sidecar retains a duplicated/
+mis-prefixed chain such as `/tmp/ai-agent/<SANDBOX><SANDBOX>/...`.
+`--self-test` checks the duplicate/single prefix cases and verifies a genuine
+path difference is still kept. `python3 -m py_compile
+tools/ztst_candidate_report.py` passes and `--self-test` reports `ok (4
+checks)`.
+
+C04funcdef-29 before/after (reporter on
+`tests/ztst_cases_next/C04funcdef-29-whence-v-of-zsh-style-autoload`):
+
+- Before the normalization fix, `/usr/bin/zsh` as candidate **failed**
+  stdout (`expected='oops is a shell function from /tmp/ai-agent/<SANDBOX><SANDBOX>/funcdef.tmp/oops'`
+  vs `actual='oops is a shell function from <SANDBOX><SANDBOX>/funcdef.tmp/oops'`);
+  after the fix it **passes**.
+- On the current `a15c92f` `zsh-blood` binary the case still **fails**
+  genuinely: expected `'oops is a shell function from <SANDBOX>/funcdef.tmp/oops'`,
+  actual `'oops\n'` (exit 0). This is a real candidate gap, not a
+  normalization artifact.
+- Full-run counts are unchanged by the reporter fix: mandatory **151/209**
+  before and after; next-stage **293/300** before and after (the false
+  mismatch only affected a correct candidate such as `/usr/bin/zsh`).

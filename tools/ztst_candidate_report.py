@@ -178,8 +178,16 @@ def normalize_output(
     text = data.decode("utf-8", "replace")
     if sandbox:
         text = text.replace(sandbox, "<SANDBOX>")
-    text = re.sub(r"/tmp/zb-ztst-[A-Za-z0-9_-]+", "<SANDBOX>", text)
+    # Collapse both the runner sandbox root and the case's own mktemp
+    # directory to a single opaque <SANDBOX> regardless of whether the
+    # TMPDIR base prefix (/tmp/ai-agent, /tmp, ...) survived normalization.
     text = re.sub(r"zb-ztst-[A-Za-z0-9_-]+", "<SANDBOX>", text)
+    prev = None
+    while prev != text:
+        prev = text
+        text = re.sub(r"/(?:var/)?tmp/(?:ai-agent/)?<SANDBOX>", "<SANDBOX>", text)
+        text = re.sub(r"<SANDBOX>/tmp/<SANDBOX>", "<SANDBOX>", text)
+        text = re.sub(r"<SANDBOX><SANDBOX>", "<SANDBOX>", text)
     if shell:
         resolved = str(Path(shell).resolve())
         base = Path(shell).name
@@ -197,6 +205,47 @@ def normalize_output(
                 text,
             )
     return text
+
+
+def _self_test() -> int:
+    prefix = b"oops is a shell function from "
+    checks: list[tuple[str, bytes, str | None, bytes]] = [
+        (
+            "sidecar double sandbox prefix matches canonical path",
+            prefix
+            + b"/tmp/ai-agent/zb-ztst-run-ozvnge72/tmp/zb-ztst-GWgux9/funcdef.tmp/oops\n",
+            None,
+            prefix + b"<SANDBOX>/funcdef.tmp/oops\n",
+        ),
+        (
+            "candidate path with sandbox root matches canonical path",
+            prefix
+            + b"/tmp/ai-agent/zb-ztst-run-abc/tmp/zb-ztst-def/funcdef.tmp/oops\n",
+            "/tmp/ai-agent/zb-ztst-run-abc",
+            prefix + b"<SANDBOX>/funcdef.tmp/oops\n",
+        ),
+        (
+            "already mis-normalized duplicate markers collapse",
+            prefix + b"/tmp/ai-agent/<SANDBOX><SANDBOX>/funcdef.tmp/oops\n",
+            None,
+            prefix + b"<SANDBOX>/funcdef.tmp/oops\n",
+        ),
+    ]
+    failed = False
+    for name, raw, sandbox, want in checks:
+        got = normalize_output(raw, "/usr/bin/zsh", sandbox).encode("utf-8")
+        if got != want:
+            print(f"self-test FAIL: {name}: got={got!r} want={want!r}", file=sys.stderr)
+            failed = True
+    # A genuine path difference must still be detected.
+    a = normalize_output(prefix + b"<SANDBOX>/funcdef.tmp/oops\n", "/usr/bin/zsh", None)
+    b = normalize_output(prefix + b"<SANDBOX>/funcdef.tmp/other\n", "/usr/bin/zsh", None)
+    if a == b:
+        print("self-test FAIL: genuine path difference was normalized away", file=sys.stderr)
+        failed = True
+    if not failed:
+        print("self-test: ok (4 checks)")
+    return 1 if failed else 0
 
 
 def categorize(
@@ -416,9 +465,11 @@ def render_markdown(report: dict[str, Any], top: int = 20) -> str:
     add(f"- Per-case timeout: {report['timeout_seconds']}s")
     add(f"- Total: **{report['total']}**; passed: **{report['passed']}**; "
         f"failed: **{report['failed']}**")
-    add("- Normalization: only sandbox temp paths (`<SANDBOX>`) and the")
-    add("  candidate child-shell argv0 diagnostic prefix (`zsh-blood:` -> `zsh:`);")
-    add("  stdout/stderr/exit are otherwise compared byte-for-byte.")
+    add("- Normalization: only sandbox temp paths (`<SANDBOX>`, collapsing")
+    add("  duplicate/mis-prefixed entries in the runner+mktemp path chain to one")
+    add("  marker) and the candidate child-shell argv0 diagnostic prefix")
+    add("  (`zsh-blood:` -> `zsh:`); stdout/stderr/exit are otherwise compared")
+    add("  byte-for-byte.")
     add("")
     add("## Summary by source file")
     add("")
@@ -495,7 +546,8 @@ def render_markdown(report: dict[str, Any], top: int = 20) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--candidate", required=True, help="path to candidate shell")
+    ap.add_argument("--candidate", help="path to candidate shell")
+    ap.add_argument("--self-test", action="store_true", help="run normalization self-checks and exit")
     ap.add_argument("--timeout", type=float, default=2.0, help="per-case timeout seconds")
     ap.add_argument("--json", metavar="PATH", help="write JSON report to PATH")
     ap.add_argument("--markdown", metavar="PATH", help="write Markdown report to PATH")
@@ -503,6 +555,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cases-dir", default=str(DEFAULT_CASES_DIR), help="case directory")
     ap.add_argument("--top", type=int, default=20, help="max failures listed per category in Markdown")
     args = ap.parse_args(argv)
+
+    if args.self_test:
+        return _self_test()
+    if not args.candidate:
+        ap.error("the following arguments are required: --candidate")
 
     candidate = args.candidate
     if not Path(candidate).is_file():
