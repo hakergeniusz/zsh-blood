@@ -373,3 +373,14 @@ test "explicit exit is distinguished from internal error exits" {
         assert r.status == 4
     }
 }
+
+
+test "repl editor config enables autosaved history" {
+    let cfg = repl_editor_config("/tmp/zsh-blood-history")
+    assert cfg.history_path == "/tmp/zsh-blood-history"
+    assert cfg.history_autosave
+    assert cfg.completion
+    let off = repl_editor_config("")
+    assert off.history_path == ""
+    assert off.history_autosave
+}

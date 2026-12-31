@@ -1,5 +1,5 @@
 /// The packages of this repository.
 Workspace {
     toolchain: "0.0.26"
-    members: ["core", "syntax", "expand", "exec", "app"]
+    members: ["core", "syntax", "expand", "exec", "lineedit", "app"]
 }

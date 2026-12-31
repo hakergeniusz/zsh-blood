@@ -629,10 +629,19 @@ fn source_startup_file(mut env: core.Env, filename: str)
     }
 }
 
+/// Editor configuration used by the interactive REPL: persist history at
+/// `history_path` (empty disables it) and autosave after each raw-mode submit.
+pub fn repl_editor_config(history_path: str) -> lineedit.EditorConfig {
+    lineedit.EditorConfig {
+        history_path: history_path.clone(),
+        history_autosave: true,
+    }
+}
+
 /// Persistent interactive loop. One `core.Env` survives across commands so
 /// variables, functions, options, status and cwd carry over.
 pub fn run_interactive(invocation: CliInvocation) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let no_rcs = invocation.no_rcs
     let env = core.Env.new()
@@ -656,56 +665,82 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
     }
 
     let host_fallback = std.sys.Env.hostname() catch { _ => "" }
-    let reader = std.io.StdinLineReader.new(std.io.Options.default())
+    let hist_path = lineedit.default_history_path()
+    let editor = lineedit.LineEditor.with_config(repl_editor_config(hist_path.clone()))
+    editor.load_history()
+    let raw_input = std.sys.Stdio.is_tty(0)
+
     let pending = ""
     let last_status: i32 = 0
     loop {
         let continuation = pending.len() > 0
         let prompt = current_prompt(env, host_fallback.clone(), continuation)
-        std.sys.Stdio.write_err_bytes(std.bytes.of_str(prompt).view_of()) catch { _ => () }
-        let maybe_line: Option<str> = reader.next_line() catch { _ => Option.None }
-        let .Some(line) = maybe_line else { break }
-        if pending.len() == 0 && line.trim().len() == 0 {
-            continue
-        }
-        let src = pending.clone()
-        src.push(line.clone())
-        src.push("\n")
-        let trailing = needs_continuation_operator(src.clone())
-        match try_parse_interactive(src.clone()) {
-            .Failed { message, line } => {
-                if trailing || is_incomplete_parse_message(message.clone()) {
-                    pending = src
-                    continue
-                }
-                let rendered = format_parse_error(CliMode.Stdin, "", line, message.clone())
-                std.sys.Stdio.eprintln(rendered)
-                env.status = 1
-                last_status = 1
+        let result = editor.read_line(prompt) catch { _ => {
+            let _ = (try editor.save_history()).is_ok()
+            std.sys.Stdio.eprintln("zsh-blood: failed to read input")
+            return 1
+        } }
+        match result {
+            lineedit.LineResult.Eof => {
+                let _ = (try editor.save_history()).is_ok()
+                return normalize_status(last_status)
+            },
+            lineedit.LineResult.Interrupt => {
                 pending = ""
+                env.status = 130
+                last_status = 130
+                let _ = (try editor.save_history()).is_ok()
                 continue
-            }
-            .Parsed(script) => {
-                if trailing {
-                    pending = src
+            },
+            lineedit.LineResult.Line(line) => {
+                if !raw_input {
+                    // The raw editor records submitted lines itself; the cooked
+                    // fallback does not, so keep history consistent for -i pipes.
+                    editor.add_history(line.clone())
+                }
+                if pending.len() == 0 && line.trim().len() == 0 {
                     continue
                 }
-                pending = ""
-                let r = exec.run_script_state(mut env, script)
-                env.status = r.status
-                last_status = r.status
-                if r.exit_shell && r.explicit_exit {
-                    return normalize_status(r.status)
+                let src = pending.clone()
+                src.push(line.clone())
+                src.push("\n")
+                let trailing = needs_continuation_operator(src.clone())
+                match try_parse_interactive(src.clone()) {
+                    .Failed { message, line } => {
+                        if trailing || is_incomplete_parse_message(message.clone()) {
+                            pending = src
+                            continue
+                        }
+                        let rendered = format_parse_error(CliMode.Stdin, "", line, message.clone())
+                        std.sys.Stdio.eprintln(rendered)
+                        env.status = 1
+                        last_status = 1
+                        pending = ""
+                        continue
+                    }
+                    .Parsed(script) => {
+                        if trailing {
+                            pending = src
+                            continue
+                        }
+                        pending = ""
+                        let r = exec.run_script_state(mut env, script)
+                        env.status = r.status
+                        last_status = r.status
+                        let _ = (try editor.save_history()).is_ok()
+                        if r.exit_shell && r.explicit_exit {
+                            return normalize_status(r.status)
+                        }
+                    }
                 }
-            }
+            },
         }
     }
-    normalize_status(last_status)
 }
 
 /// Process entry point. The returned `u8` is the process exit status.
 pub fn main() -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let args = std.os.args()
     let invocation = parse_cli(args)

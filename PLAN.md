@@ -208,15 +208,22 @@ Planned parity stages cover every upstream ztst category and subsystem:
   `C01`-`C05`, `D01`-`D09`, `E01`-`E03`.
 - Loadable modules and V-suite: `V01`-`V14` (`zmodload`, `zregexparse`,
   mathfunc, pcre, zpty, datetime, db/gdbm, zparseopts, zformat, system, ...).
-- Interactive subsystem: a minimal REPL wedge now exists (persistent
-  `core.Env`, default/`PS1` prompt with `%#`/`%~`/`%?`/`%n`/`%m`/`%d`/`%/`/
-  `%%`, `> ` continuation for unclosed quotes/braces/blocks/trailing
-  operators, `.zshenv`/`.zshrc` startup with `-f`/`--no-rcs` and `-i`, errors
-  kept non-fatal). It is measured by Blood unit tests and pty/piped smoke
-  tests only; still deferred are `W` history/jobs/job parameters, `X` ZLE
-  line editing/bindkeys/highlighting, `Y` completion (`compinit`, `compadd`,
-  `_arguments`), `Z` helpers (`is-at-least`, mathfunc, run-help), and full
-  prompt escape parity.
+- Interactive subsystem: a REPL backed by the workspace `lineedit` package
+  now exists (persistent `core.Env`, default/`PS1` prompt with
+  `%#`/`%~`/`%?`/`%n`/`%m`/`%d`/`%/`/`%%`, `> ` continuation for unclosed
+  quotes/braces/blocks/trailing operators, `.zshenv`/`.zshrc` startup with
+  `-f`/`--no-rcs` and `-i`, errors kept non-fatal). On a TTY it provides
+  raw-mode editing (arrows, Home/End, Delete, backspace, Ctrl-U/K/W/L), Up/Down
+  history persisted at `$HOME/.zsh_history` (loaded, autosaved, saved at exit),
+  basic Tab file/directory completion in the launch directory, Ctrl-C line and
+  continuation cancel with status 130, and Ctrl-D exit with the last status.
+  Piped `-i` stays on the cooked reader without editing. Measured by Blood
+  tests (including 19 `lineedit` tests) plus `app/tests/pty_smoke.py`.
+  Still deferred are `W` full history/jobs/job parameters and history
+  expansion, `X` full ZLE editing/bindkeys/highlighting/multiline editing,
+  `Y` completion (`compinit`, `compadd`, `_arguments`, quote-aware escaping,
+  completion in tracked `PWD` after `cd`), `Z` helpers (`is-at-least`,
+  mathfunc, run-help), and full prompt escape parity.
 - Full sh/ksh/POSIX emulation, multibyte/UTF-8 locales, signals/job control,
   startup files and completion-function behaviour.
 

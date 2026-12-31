@@ -16,21 +16,28 @@ The first two parity milestones are green on main:
 | Differential corpus (`tools/oracle.py`) | **137/137** pass |
 | Extracted mandatory ztst (`A03/A04/A06/A07`, `tools/ztst_candidate_report.py`) | **209/209** pass |
 | Extracted next-stage ztst (`B03/C01/C02/C04/D08/D09`) | **300/300** pass |
-| Blood unit/integration tests | **322/322** pass |
+| Blood unit/integration tests | **342/342** pass |
 | `blood check` | ok |
 
-**This is not yet a full daily-driver zsh replacement.** A minimal interactive
-REPL is now available: when stdin is a TTY (or `-i` is passed) it reads
-commands line by line with a `PS1`-style prompt (supported escapes: `%#`,
-`%~`, `%?`, `%n`, `%m`, `%d`, `%/`, `%%`), keeps one `core.Env` across
-commands (variables, status, cwd, functions), continues unclosed quotes,
-braces, `if`/`while` blocks and trailing pipes/`&&`/`||` on a `> ` prompt,
-and sources `$ZDOTDIR/.zshenv` then `$ZDOTDIR/.zshrc` unless `-f`/`--no-rcs`
-is given. Syntax/runtime errors print to stderr and keep the REPL alive;
-`exit N` and EOF return the last status. ZLE line editing (arrow keys,
-cursor movement), history, completion, job control, full prompt escape
-coverage, and scripted interactive correction are still missing, as are zsh
-modules, loadable builtins, and the remaining ztst categories
+**This is not yet a full daily-driver zsh replacement.** An interactive REPL
+backed by the `lineedit` package is now available on a TTY: raw-mode line
+editing (arrows, Home/End, Delete, backspace, Ctrl-U/K/W/L), Up/Down history
+persisted at `$HOME/.zsh_history` (loaded at start, autosaved after commands
+and at exit), and basic Tab completion of files/directories in the launch
+directory. Ctrl-C cancels the current line or a continuation buffer and sets
+status 130; Ctrl-D exits with the last status. The REPL keeps one `core.Env`
+across commands (variables, status, cwd, functions), renders a `PS1`-style
+prompt (`%#`, `%~`, `%?`, `%n`, `%m`, `%d`, `%/`, `%%`; default
+`zsh-blood% `), continues unclosed quotes, braces, `if`/`while` blocks and
+trailing pipes/`&&`/`||` on a `> ` prompt, and sources `$ZDOTDIR/.zshenv` then
+`$ZDOTDIR/.zshrc` unless `-f`/`--no-rcs` is given. Syntax/runtime errors print
+to stderr and keep the REPL alive; `exit N` and EOF return the last status.
+Piped `-i` input uses a cooked line reader with no editing/history/multiline
+redraw. Still missing: full ZLE features (word movement, quote-aware
+completion, escaping, multiline editing, `fc`/history expansion, timestamps,
+duplicate suppression), completion after `cd` (Tab lists the launch directory,
+not the logical `PWD`), job control, full prompt escape coverage, zsh modules,
+loadable builtins, and the remaining ztst categories
 (`A01/A02/A05/A09`, `B01-B13`, `C03/C05`, `D01-D07`, `E*`, `V*`, `W*`, `X*`,
 `Y*`, `Z*`); see the staged roadmap in `PLAN.md`.
 
@@ -58,6 +65,7 @@ python3 tools/oracle.py --shell out/zsh-blood --timeout 2
 python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2
 python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
   --cases-dir tests/ztst_cases_next --timeout 2
+python3 app/tests/pty_smoke.py out/zsh-blood
 ```
 
 The ztst case sets under `tests/ztst_cases/` and `tests/ztst_cases_next/` are
@@ -70,7 +78,8 @@ extracted from the upstream zsh test suite and validated against real zsh
 - `syntax/` - lexer and parser
 - `expand/` - word/arithmetic/glob/brace expansion
 - `exec/` - execution engine and builtins
-- `app/` - CLI entry point
+- `lineedit/` - interactive line editor, history, and Tab completion
+- `app/` - CLI entry point and REPL integration
 - `tools/` - differential oracle, ztst extractor/reporter, fuzzer
 - `docs/` - architecture, parity report, reviews, CI notes
 - `spikes/` - verified Blood process/redirection experiments
