@@ -795,6 +795,25 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
                 let val = env_scalar_opt(env, name.clone()) ?? ""
                 return (q, num_i(val.len().to_i64()), no_lv())
             }
+            if after < src.len() && (src.byte(after) == 42 || src.byte(after) == 64 || src.byte(after) == 63 || src.byte(after) == 45) {
+                let tc = src.byte(after)
+                let nextp = after + 1
+                let count: i64 = if tc == 42 || tc == 64 {
+                    env.positional.len().to_i64()
+                } else if tc == 63 {
+                    ar_logical_len("${env.status}").to_i64()
+                } else {
+                    ar_logical_len(env_scalar_opt(env, "-".clone()) ?? "").to_i64()
+                }
+                if nextp < src.len() && is_digit(src.byte(nextp)) {
+                    let q = nextp
+                    while q < src.len() && is_digit(src.byte(q)) { q += 1 }
+                    let joined = "${count}${src[nextp..q].clone()}"
+                    let iv = std.num.parse_i64(joined) catch { _ => count }
+                    return (q, num_i(iv), no_lv())
+                }
+                return (nextp, num_i(count), no_lv())
+            }
             if after >= src.len() || !is_alpha(src.byte(after)) {
                 return (after, num_i(env.positional.len().to_i64()), no_lv())
             }
@@ -975,7 +994,8 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         let lv = Lv { valid: true, name: name, has_idx: false, idx: 0 }
         return (name_end, val, lv)
     }
-    fail arith_err("unexpected token in arithmetic")
+    let badc = src[p..p + 1].clone()
+    fail arith_err("bad math expression: illegal character: ${badc}")
 }
 
 fn parse_postfix(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num, Lv) fails { core.ParseError } {

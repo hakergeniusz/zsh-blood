@@ -786,9 +786,9 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
                 let body = text[i + 1..k].clone()
                 let me = pm_modifier_suffix_end(text, k, n)
                 if me > k {
-                    return PartResult { part: core.WordPart.Param { body: "${body}${text[k..me].clone()}", quote: quote }, next: me }
+                    return PartResult { part: core.WordPart.Param { body: "\x02${body}${text[k..me].clone()}", quote: quote }, next: me }
                 }
-                return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: k }
+                return PartResult { part: core.WordPart.Param { body: "\x02${body}", quote: quote }, next: k }
             }
         }
         let me = pm_modifier_suffix_end(text, j, n)
@@ -1376,7 +1376,23 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
                 let arr_word = p.parse_array_literal_word()?
                 // build name
                 let name = if txt.ends_with("+=") { let n2 = text_drop_suffix(txt.clone(), 2); "${n2}+" } else { text_drop_suffix(txt.clone(), 1) }
-                assigns.push((name, arr_word))
+                if !saw_cmd {
+                    assigns.push((name, arr_word))
+                } else {
+                    // After the command word (declaration builtins), keep the
+                    // argument in source order so function-body rendering sees
+                    // the original token sequence.
+                    let atext = match arr_word.parts.get_cloned(0) {
+                        .Some(part) => match part {
+                            .Lit { text, .. } => text.clone(),
+                            _ => "()".clone(),
+                        },
+                        .None => "()".clone(),
+                    }
+                    let parts: Vec<core.WordPart> = Vec.new<core.WordPart>()
+                    parts.push(core.WordPart.Lit { text: "${name}=${atext}", quote: .Unquoted })
+                    args.push(core.Word { parts: parts })
+                }
                 continue
             }
             let pair = token_to_assign(atok)?
@@ -1683,7 +1699,7 @@ fn Parser.parse_command_inner(mut p: Parser) -> core.Command fails { core.ParseE
             return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs, trace: "".clone() }
         }
         // subshell or arithmetic command (( ... ))
-        if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
+        if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen && p.tokens[p.pos + 1].text == "@(" {
             let saved_pos = p.pos
             let arith_ok = true
             let cmd = p.parse_arith_command() catch { _ => {
@@ -2015,7 +2031,7 @@ fn Parser.parse_paren_words(mut p: Parser) -> Vec<core.Word> fails { core.ParseE
 fn Parser.parse_for(mut p: Parser) -> core.Command fails { core.ParseError } {
     let start = p.peek_line()
     let _ = p.bump() // for
-    if p.at(.Lparen) && p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
+    if p.at(.Lparen) && p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen && p.tokens[p.pos + 1].text == "@(" {
         let arith_cmd = p.parse_arith_command()?
         let arith_expr = match arith_cmd {
             .Arith { expr } => expr,

@@ -1375,6 +1375,10 @@ pub fn main() -> u8
             },
             .None => break,
         }
+        if pending.trim().len() == 0 {
+            pending = ""
+            continue
+        }
         let parsed = syntax.parse(pending.clone()) catch { _ => continue }
         pending = ""
         let r = exec.run_script_state(mut env, parsed)
@@ -1395,5 +1399,9 @@ pub fn main() -> u8
         run_logout_files(mut env, gd)
     }
     let final_status = exec.zshb_run_exit_trap(mut env, mut_status.to_i32())
-    normalize_status(final_status)
+    let fst = normalize_status(final_status)
+    if fst != 0 && env.option_enabled("PRINT_EXIT_VALUE") {
+        std.sys.Stdio.eprintln("${env.argv0}: exit ${fst}")
+    }
+    fst
 }

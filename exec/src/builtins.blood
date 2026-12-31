@@ -273,29 +273,28 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return er(0)
     }
     if name == "export" {
-        return er(apply_export(mut env, args))
+        if scope_depth(env) > 0 {
+            scope_record_locals(mut env, args.clone())
+        }
+        let xres = apply_declare_full(mut env, args, DeclareCmd.Export, Vec.new<DeclLit>())
+        out.push(xres.out.clone())
+        if xres.message.len() > 0 {
+            err.push(xres.message.clone())
+            err.push("\n")
+        }
+        return er(xres.status)
     }
     if name == "readonly" {
         if scope_depth(env) > 0 {
             scope_record_locals(mut env, args.clone())
         }
-        // Structured helper: preserves the measured `read-only variable: x`
-        // body and marks the redefinition fatal so the script aborts. The
-        // `<script>:<line>:` prefix is recovered from the script source
-        // (SimpleCmd carries no line) by zshb_readonly_prefix.
-        let result = builtin_readonly(mut env, args)
-        out.push(result.out.clone())
-        if result.err.len() > 0 {
-            // zsh renders shell-level special-builtin errors as
-            // `<script>:<line>: <body>` (no `readonly:` builtin prefix).
-            err.push(zshb_readonly_prefix(env, args))
-            err.push(result.err.clone())
+        let rres = apply_declare_full(mut env, args, DeclareCmd.Readonly, Vec.new<DeclLit>())
+        out.push(rres.out.clone())
+        if rres.message.len() > 0 {
+            err.push(rres.message.clone())
             err.push("\n")
         }
-        if result.fatal {
-            return er_exit(result.status)
-        }
-        return er(result.status)
+        return er(rres.status)
     }
     if name == "read" {
         return exec_builtin_read(mut env, args, stage_in, mut out, mut err)
@@ -617,7 +616,9 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         zshb_ctx_set(mut env, "(eval)".clone(), "(eval)".clone(), 0, -1)
         env_set_scalar(mut env, "__zshb_cur_line".clone(), "0".clone(), false)
+        zshb_eval_ctx_push(mut env, "eval".clone())
         let res = run_script_state(mut env, script)
+        zshb_eval_ctx_pop(mut env)
         zshb_ctx_restore(mut env, eval_snap)
         restore_scalar(mut env, "__zshb_cur_line", eval_cur)
         if had_eval_base {

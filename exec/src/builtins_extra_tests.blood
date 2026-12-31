@@ -684,3 +684,26 @@ test "stage5 condition unary-like operands and grouping" {
         assert d2.ok
     }
 }
+
+test "stage3 tie helpers and hideval listing" {
+    let parts = zshb_tie_split("a:b:c".clone(), ":".clone())
+    assert parts.len() == 3
+    assert (parts.get_cloned(1) ?? "") == "b"
+    assert zshb_tie_join(parts, "+".clone()) == "a+b+c"
+    let env = core.Env.new()
+    env.vars.insert("hv", core.Variable.Scalar { value: "1".clone(), exported: false, readonly: false })
+    zshb_attr_set(mut env, "hv".clone(), "H".clone())
+    let line = render_typeset_plus_line(env, "hv".clone())
+    assert line.contains("hv")
+    assert !line.contains("hideval")
+}
+
+test "stage3 printf n rejects invalid identifier" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let plan = builtin_printf_env(mut env, ["%n".clone(), "[0]".clone()])
+        assert plan.status == 1
+        assert plan.err == "not an identifier: [0]"
+        assert plan.err_kind == 1
+    }
+}

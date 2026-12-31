@@ -243,3 +243,26 @@ test "minimal quoting uses backslash for isolated single quote" {
     let out = expand_word(env, pe_param_word("(q-)s", .Unquoted))?
     assert pe_field(out, 0) == "no-it\\'s-not"
 }
+
+test "stage3 combined padding, substring trim and hash characters" {
+    let env = core.Env.new()
+    env.set_scalar("foo", "resulting")
+    let pad = expand_word(env, pe_param_word("(l.6..X..A.r.6..Y..B.)foo", .Unquoted))?
+    assert pe_field(pad, 0) == "XAresultingB"
+    env.set_scalar("string", "where is the white windmill, whispered walter wisely")
+    let trim = expand_word(env, pe_param_word("(S)string#h*e", .Unquoted))?
+    assert pe_field(trim, 0) == "wre is the white windmill, whispered walter wisely"
+    let ch = expand_word(env, pe_param_word("(#):-65", .Unquoted))?
+    assert pe_field(ch, 0) == "A"
+}
+
+test "stage3 end-anchored substitution and ksh array marker" {
+    let env = core.Env.new()
+    env.set_scalar("s", "abcdef")
+    let sub = expand_word(env, pe_param_word("s/(#m)?(#e)/X", .Unquoted))?
+    assert pe_field(sub, 0) == "abcdeX"
+    env.vars.insert("arr", core.Variable.Array { values: ["one", "two"], exported: false, readonly: false })
+    assert env.set_option("KSH_ARRAYS").is_ok()
+    let ksh = expand_word(env, pe_param_word("\x02arr[2]", .Unquoted))?
+    assert pe_field(ksh, 0) == "one[2]"
+}

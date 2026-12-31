@@ -2204,8 +2204,24 @@ fn find_matching_rb(s: str, start: u64) -> Option<u64> {
 fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags: str) -> ParamResult fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     if body.len() == 0 { return one_param("", quoted) }
-    if body.byte(0) == 42 && body.len() > 1 {
-        fail core.ParseError { message: "bad substitution", line: 1 }
+    if body.len() > 1 && body.byte(0) == 43 {
+        let nm = slice_str(body, 1, body.len())
+        let isset = env.vars.lookup(nm.clone()).is_some()
+        if isset { return one_param("1", quoted) }
+        return one_param("0", quoted)
+    }
+    if body.len() > 1 && body.byte(0) == 61 {
+        let inner = slice_str(body, 1, body.len())
+        let pr = expand_param(mut env, inner, quote)?
+        let out: Vec<str> = Vec.new<str>()
+        for v in pr.values {
+            for f in split_ifs_basic(env, v.clone()) { out.push(f.clone()) }
+        }
+        return ParamResult { values: out, separate: true, quoted: quoted }
+    }
+    if body.len() >= 3 && body.byte(0) == 36 && body.byte(1) == 123 && body.byte(body.len() - 1) == 125 {
+        let inner = slice_str(body, 2, body.len() - 1)
+        return expand_param(mut env, inner, quote)?
     }
     if body.byte(0) == 40 {
         match find_char(body, 41, 1) {

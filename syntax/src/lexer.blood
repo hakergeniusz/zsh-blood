@@ -15,6 +15,7 @@ struct Lexer {
     line: u64
     heredocs: Vec<HeredocPending>
     rc_quotes: bool
+    in_arith: bool
 }
 
 fn Lexer.new(move src: str) -> Lexer {
@@ -23,7 +24,7 @@ fn Lexer.new(move src: str) -> Lexer {
 
 fn Lexer.new_opts(move src: str, rc_quotes: bool) -> Lexer {
     let len = src.len()
-    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes }
+    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false }
 }
 
 fn Lexer.at_end(l: Lexer) -> bool {
@@ -177,9 +178,13 @@ fn Lexer.lex_operator(mut l: Lexer) -> Option<core.Token> {
             let _ = l.bump(); let _ = l.bump()
             return .Some(make_token(.Lparen, "()", line))
         }
-        // (( ... )) arithmetic command is handled as word-like by parser in some cases,
-        // but keep ( as operator; parser can detect ((.
+        // Mark the second adjacent '(' of an arithmetic command so the parser
+        // can distinguish `(( ... ))` from a nested subshell `( ( ... ) )`.
+        let second_arith = l.i > 0 && l.src.byte(l.i - 1) == 40 && !l.in_arith
         let _ = l.bump()
+        if second_arith {
+            return .Some(make_token(.Lparen, "@(", line))
+        }
         return .Some(make_token(.Lparen, "(", line))
     }
     if b == 41 {
@@ -733,6 +738,58 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
     let _start_line = l.line
     // caller sees '$'
     if l.peek() != 36 { return out }
+    // Backslash-newline directly after `$` is removed before parsing:
+    // `$\<newline>(` becomes `$(` and so on.
+    if l.peek_at(1) == 92 && l.peek_at(2) == 10 {
+        let _ = l.bump() // $
+        let _ = l.bump() // backslash
+        let _ = l.bump() // newline
+        while l.peek() == 92 && l.peek_at(1) == 10 { let _ = l.bump(); let _ = l.bump() }
+        out.push("$")
+        if l.at_end() { return out }
+        let nx = l.peek()
+        if nx == 40 {
+            if l.peek_at(1) == 40 {
+                out.push("(")
+                let _ = l.bump() // first (
+                return l.lex_arith_sub(move out)?
+            }
+            return l.lex_cmdsub_paren(move out)?
+        }
+        if nx == 123 {
+            return l.lex_param_brace(move out)?
+        }
+        if nx == 39 { return l.lex_dollar_single_quoted(move out)? }
+        if nx == 63 || nx == 35 || nx == 64 || nx == 42 || nx == 33 || nx == 36 || nx == 45 || is_digit(nx) {
+            let chunk = l.char_chunk()
+            out.push(chunk)
+            let _ = l.bump()
+            return out
+        }
+        if is_name_start(nx) {
+            while !l.at_end() && is_name_cont(l.peek()) {
+                let chunk = l.char_chunk()
+                out.push(chunk)
+                let _ = l.bump()
+            }
+        }
+        return out
+    }
+    // `$(` followed by backslash-newline then `(` is `$((`.
+    if l.peek_at(1) == 40 && l.peek_at(2) == 92 && l.peek_at(3) == 10 {
+        let _ = l.bump() // $
+        let _ = l.bump() // (
+        let _ = l.bump() // backslash
+        let _ = l.bump() // newline
+        while l.peek() == 92 && l.peek_at(1) == 10 { let _ = l.bump(); let _ = l.bump() }
+        out.push("$")
+        out.push("(")
+        if !l.at_end() && l.peek() == 40 {
+            let _ = l.bump()
+            return l.lex_arith_sub(move out)?
+        }
+        return l.lex_cmdsub_paren(move out)?
+    }
     if l.peek_at(1) == 39 {
         return l.lex_dollar_single_quoted(move out)?
     }
@@ -1399,10 +1456,11 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
             prev_lparen = false
             continue
         }
+        let tok_text = tok.text.clone()
         out.push(tok)
         if op_kind == .Lparen {
             if arith_depth == 0 {
-                if prev_lparen { arith_depth = 1 }
+                if prev_lparen || tok_text == "@(" { arith_depth = 1 }
             } else {
                 arith_depth = arith_depth + 1
             }
@@ -1415,6 +1473,7 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
         } else if op_kind != .Newline {
             prev_lparen = false
         }
+        l.in_arith = arith_depth > 0
         if arith_depth > 0 && op_kind == .Rparen && prev_lparen { prev_lparen = false }
         if op_kind == .HereDoc || op_kind == .HereDocStrip {
             while !l.at_end() && is_space(l.peek()) {
