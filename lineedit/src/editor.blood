@@ -31,12 +31,23 @@ pub struct EditorConfig {
     pub overwrite: bool = false
     /// Enable bracketed paste reporting (`ESC[?2004h` on raw entry, `l` on exit).
     pub bracketed_paste: bool = true
+    /// Working directory used for path completion (synced by the REPL).
+    pub completion_cwd: str = "."
+    /// PATH used for command-position completion (synced by the REPL).
+    pub completion_path: str = ""
+    /// Home directory used for `~` / `~/` completion (synced by the REPL).
+    pub completion_home: str = ""
+    /// Matcher spec passed to the completion engine ("" = prefix).
+    pub completion_matcher: str = ""
 }
 
 /// Interactive line editor state persisted across `read_line` calls.
 pub struct LineEditor {
     history: History
     cfg: EditorConfig
+    completion_menu: completion.MenuState
+    completion_menu_listed: bool
+    completion_menu_listing: str
 }
 
 priv const PASTE_ON: str = "\x1b[?2004h"
@@ -64,13 +75,38 @@ pub fn LineEditor.new() -> LineEditor {
 pub fn LineEditor.with_config(cfg: EditorConfig) -> LineEditor {
     let history = History.with_limit(cfg.history_limit)
     history.set_format(cfg.history_format)
-    LineEditor { history, cfg: cfg.clone() }
+    LineEditor {
+        history
+        cfg: cfg.clone()
+        completion_menu: completion.MenuState.new(Vec.new<completion.Candidate>(), "")
+        completion_menu_listed: false
+        completion_menu_listing: ""
+    }
 }
 
 /// New editor configured to persist history at `path` (not loaded until
 /// `load_history` is called).
 pub fn LineEditor.with_history_path(path: str) -> LineEditor {
     LineEditor.with_config(EditorConfig { history_path: path.clone() })
+}
+
+/// Updates the completion environment consulted by subsequent Tab presses.
+pub fn LineEditor.set_completion_env(
+    mut ed: LineEditor,
+    cwd: str,
+    path_var: str,
+    home: str,
+) {
+    ed.cfg.completion_cwd = cwd.clone()
+    ed.cfg.completion_path = path_var.clone()
+    ed.cfg.completion_home = home.clone()
+}
+
+/// Clears any pending or active completion menu.
+priv fn LineEditor.clear_completion_menu(mut ed: LineEditor) {
+    ed.completion_menu = completion.MenuState.new(Vec.new<completion.Candidate>(), "")
+    ed.completion_menu_listed = false
+    ed.completion_menu_listing = ""
 }
 
 /// A copy of the editor's history.
@@ -201,30 +237,23 @@ priv fn redraw(prompt: str, state: LineState, term_width: u64)
     write_err_text(out)?
 }
 
-/// Prints the sorted completion list on its own line and redraws the prompt.
+/// Prints a completion listing on its own line and redraws the prompt.
 priv fn show_matches(
     prompt: str,
     state: LineState,
-    matches: Vec<str>,
+    listing: str,
     term_width: u64,
 ) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let out = std.text.with_capacity(matches.len() * 16u64 + 8u64)
-    let i: u64 = 0u64
-    while i < matches.len() {
-        if i > 0u64 {
-            out.push("  ")
-        }
-        out.push(matches[i])
-        i = i + 1u64
-    }
+    let out = std.text.with_capacity(listing.len() + 8u64)
     out.push("\r\n")
+    out.push(listing)
     write_err_text(out)?
     redraw(prompt, state, term_width)?
 }
 
 /// Applies Tab completion for the word containing the cursor.
 priv fn LineEditor.complete_tab(
-    ed: LineEditor,
+    mut ed: LineEditor,
     prompt: str,
     mut state: LineState,
     term_width: u64,
@@ -234,29 +263,73 @@ priv fn LineEditor.complete_tab(
     }
     let text: str = state.text()
     let cursor: u64 = state.cursor()
-    let start: u64 = word_start(text, cursor)
-    let token: str = text[start..cursor].clone()
-    let comp: Completion = complete_path(token.clone())
-    if comp.matches.is_empty() {
+    let cwd: str = if ed.cfg.completion_cwd.is_empty() {
+        ".".clone()
+    } else {
+        ed.cfg.completion_cwd.clone()
+    }
+    if ed.completion_menu.len() > 0u64 {
+        // A menu is pending or active: first show its listing once, then cycle.
+        if !ed.completion_menu_listed && !ed.completion_menu.is_active() {
+            let listing: str = ed.completion_menu_listing.clone()
+            ed.completion_menu_listed = true
+            show_matches(prompt, state, listing, term_width)?
+            return
+        }
+        match ed.completion_menu.next() {
+            .Some(_) => {
+                match ed.completion_menu.selected_text() {
+                    .Some(selected) => {
+                        let ctx: completion.CompletionContext =
+                            completion.context_from_line(text, cursor, cwd)
+                        let ins = render_menu_text(ctx, selected)
+                        state.set_text(ins.line.clone())
+                        state.set_cursor(ins.start + ins.replacement.len())
+                        redraw(prompt, state, term_width)?
+                    },
+                    .None => (),
+                }
+                return
+            },
+            .None => {
+                ed.clear_completion_menu()
+            },
+        }
+    }
+    let ic: InteractiveCompletion = complete_line(
+        text.clone(),
+        cursor,
+        cwd,
+        ed.cfg.completion_home.clone(),
+        ed.cfg.completion_path.clone(),
+        ed.cfg.completion_matcher.clone(),
+    )
+    let result: completion.CompletionResult = ic.result.clone()
+    if result.no_match {
+        ed.clear_completion_menu()
         if ed.cfg.bell {
             write_err_text("\x07")?
         }
         return
     }
-    if comp.matches.len() == 1u64 {
-        let replacement: str = comp.matches[0].clone()
-        if !replacement.ends_with("/") {
-            replacement.push(" ")
+    let fixed = fix_tilde_insertion(ic.ctx.clone(), result.insertion.clone())
+    state.set_text(fixed.line.clone())
+    state.set_cursor(fixed.start + fixed.replacement.len())
+    if result.ambiguous {
+        let listing: str = format_grouped_listing(result.groups.clone())
+        ed.completion_menu = completion.MenuState.new(result.candidates.clone(), ic.ctx.prefix.clone())
+        ed.completion_menu_listing = listing.clone()
+        let progressed: bool = fixed.replacement != ic.ctx.prefix
+        if progressed {
+            ed.completion_menu_listed = false
+            redraw(prompt, state, term_width)?
+        } else {
+            ed.completion_menu_listed = true
+            show_matches(prompt, state, listing, term_width)?
         }
-        state.replace_range(start, cursor, replacement)
-        redraw(prompt, state, term_width)?
-        return
-    }
-    if comp.common.len() > token.len() {
-        state.replace_range(start, cursor, comp.common)
-        redraw(prompt, state, term_width)?
     } else {
-        show_matches(prompt, state, comp.matches, term_width)?
+        ed.clear_completion_menu()
+        redraw(prompt, state, term_width)?
     }
 }
 
@@ -403,6 +476,7 @@ priv fn LineEditor.read_raw(
 
     let state = LineState.new()
     state.set_overwrite(ed.cfg.overwrite)
+    ed.clear_completion_menu()
     let decoder = KeyDecoder.new()
     let chunk = std.bytes.Bytes.with_capacity(1u64)
     let search = search_state_new()
@@ -423,6 +497,9 @@ priv fn LineEditor.read_raw(
         }
         let b: u8 = chunk.view_of()[0]
         for key in decoder.feed(b) {
+            if key != Key.Tab || search.active {
+                ed.clear_completion_menu()
+            }
             if key == Key.PasteStart {
                 continue
             }
@@ -559,6 +636,7 @@ priv fn LineEditor.read_raw(
     }
     restored = true
     std.sys.Tty.restore(stdin, saved)?
+    ed.clear_completion_menu()
     outcome
 }
 

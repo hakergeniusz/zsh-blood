@@ -33,6 +33,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Tty, std.sys.Fs, std.sys.Env 
         })
     }
     editor.load_history()
+    let cwd = std.sys.Fs.read_link("/proc/self/cwd") catch { _ => "." }
+    let home = match std.sys.Env.var("HOME") {
+        .Some(v) => v,
+        .None => "",
+    }
+    // The demo keeps PATH command completion disabled so its smoke test can
+    // exercise path completion from command position; the REPL sets PATH.
+    editor.set_completion_env(cwd, "", home)
 
     loop {
         let result: LineResult = editor.read_line("$ ") catch {

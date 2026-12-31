@@ -2,9 +2,10 @@
 
 A small interactive line editor library for the zsh-blood REPL, written in Blood
 0.0.26. It is a member of the root `workspace.blood` and `app` depends on it; the
-library has no dependencies on other zsh-blood packages, so it can also be checked
-and tested in package scope. It uses the existing `std.sys.Tty` service for raw mode
-and `std.sys.Tty.restore` for guaranteed terminal restoration, `std.sys.Stdio` for
+library depends only on the sibling `completion` package (for Tab completion), so
+it can also be checked and tested in package scope when `../completion` is present.
+It uses the existing `std.sys.Tty` service for raw mode and
+`std.sys.Tty.restore` for guaranteed terminal restoration, `std.sys.Stdio` for
 byte input and stderr output, and `std.sys.Fs` for Tab completion and history files.
 No extra FFI declarations or terminal packages are required.
 
@@ -12,12 +13,13 @@ No extra FFI declarations or terminal packages are required.
 
 | File | Contents |
 | --- | --- |
-| `package.blood` | Workspace member package manifest/caps (`.Stdio`, `.Tty`, `.Fs`, `.Env`). |
+| `package.blood` | Workspace member package manifest: caps (`.Stdio`, `.Tty`, `.Fs`, `.Env`) and the `.Path` dependency on `../completion` (`.Fs`). |
 | `src/key.blood` | `Key`, streaming `KeyDecoder`, `decode_bytes`, `decode_str`, bracketed paste. |
 | `src/buffer.blood` | `LineBuffer`, `LineState`, `KillRing`, `KeyOutcome`, editing/kill/cursor helpers. |
 | `src/width.blood` | `scalar_width`, `display_width`, `visible_width` (wcwidth-like width + prompt escapes). |
 | `src/history.blood` | `History`, `HistoryFormat`, history parsing/serialization/search and file I/O. |
-| `src/complete.blood` | Pure completion core and `complete_path` filesystem wrapper. |
+| `src/complete.blood` | Legacy pure completion core and `complete_path` filesystem wrapper (public API kept). |
+| `src/completion_glue.blood` | Adapter to the `completion` package: command-position detection, path/command candidate selection, tilde/quote insertion fixes, grouped listing. |
 | `src/editor.blood` | `LineEditor`, `EditorConfig`, `LineResult`, `read_line`, raw/cooked drivers. |
 | `src/main.blood` | Standalone demo executable used by the PTY smoke test. |
 | `src/lineedit_tests.blood` | Unit tests and Capture/MockTty driver tests. |
@@ -40,6 +42,10 @@ pub struct EditorConfig {
     pub term_width: u64 = 0             // 0 = Tty.winsize, fallback 80
     pub overwrite: bool = false         // Insert toggles at runtime
     pub bracketed_paste: bool = true    // ESC[?2004h / ESC[?2004l on raw entry/exit
+    pub completion_cwd: str = "."       // synced by app for path completion after cd
+    pub completion_path: str = ""       // PATH for command-position completion
+    pub completion_home: str = ""       // HOME for ~ / ~/ completion
+    pub completion_matcher: str = ""    // completion matcher spec ("" = prefix)
 }
 
 pub struct LineEditor { /* history + cfg */ }
@@ -47,6 +53,7 @@ pub struct LineEditor { /* history + cfg */ }
 pub fn LineEditor.new() -> LineEditor
 pub fn LineEditor.with_config(cfg: EditorConfig) -> LineEditor
 pub fn LineEditor.with_history_path(path: str) -> LineEditor
+pub fn LineEditor.set_completion_env(mut ed: LineEditor, cwd: str, path_var: str, home: str)
 pub fn LineEditor.history(ed: LineEditor) -> History
 pub fn LineEditor.history_len(ed: LineEditor) -> u64
 pub fn LineEditor.add_history(mut ed: LineEditor, line: str)
@@ -158,26 +165,31 @@ entries unbounded.
 
 ### Completion
 
+The editor depends on the `completion` package (`.Path` dependency `../completion`,
+caps `.Fs`) and uses its matcher/quoting/engine/sources for interactive Tab:
+
+- `CompletionCandidate`/`Completion`/`complete_path` from `src/complete.blood`
+  remain as a supported legacy public API.
+- `EditorConfig.completion_cwd`/`completion_path`/`completion_home`/
+  `completion_matcher` and `LineEditor.set_completion_env(cwd, path_var, home)`
+  supply shell state; `app` syncs logical `PWD`, `PATH`, and `HOME` before each
+  prompt (so completion follows `cd`).
+- Command position (start of line, after separators/assignments/command
+  keywords, and without `/` or leading `~`) completes PATH commands; an empty
+  line lists PATH commands. Other words use path completion with quoting for
+  spaces/special characters, `~`/`~/` via HOME, hidden files only with a
+  leading dot, trailing `/` for directories, and a trailing space for unique
+  files.
+- Ambiguous matches: first Tab fills the longest common prefix; if there is no
+  progress, or on the next Tab, a grouped listing (`files:`, `directories:`,
+  `commands:`) is printed on its own line and the prompt/line is redrawn
+  without touching the buffer. Further Tabs cycle candidates via
+  `completion.MenuState` with wrap-around; any non-Tab key clears the menu.
+- No matches emit BEL when `bell` is enabled.
+
 ```blood
-pub struct CompletionCandidate { pub name: str, pub is_dir: bool }
-pub struct Completion { pub matches: Vec<str>, pub common: str }
-
-pub fn common_prefix(matches: Vec<str>) -> str
-pub fn complete_in(token: str, dir_part: str, base: str,
-                   candidates: Vec<CompletionCandidate>) -> Completion
-pub fn complete_token(token: str, candidates: Vec<CompletionCandidate>) -> Completion
-pub fn complete_path(token: str) -> Completion needs { std.sys.Fs }
+pub fn LineEditor.set_completion_env(mut ed: LineEditor, cwd: str, path_var: str, home: str)
 ```
-
-`complete_path` splits the token at the last `/`, lists the current directory (`.`) or the
-prefix directory, filters entries by `starts_with(base)`, sorts matches, skips dotfiles
-unless the typed basename starts with `.`, and appends `/` to directory matches. On Tab:
-
-- one match: replace the word; regular files get a trailing space, directories only `/`;
-- multiple matches with a longer common prefix: fill the common prefix;
-- multiple matches with no common progress: print the sorted match list on its own line
-  and redraw the prompt/line;
-- no matches: emit BEL when `bell` is enabled.
 
 ## Integration example
 
@@ -207,17 +219,21 @@ loop {
 Integrator notes:
 
 - `lineedit` is a member of the root `workspace.blood`; `app` depends on it with caps
-  `[.Stdio, .Tty, .Fs, .Env]`. The root `blood test` includes its tests; run only the
-  package tests with `blood test src/lineedit_tests.blood` from `lineedit/`.
+  `[.Stdio, .Tty, .Fs, .Env]`. `lineedit/package.blood` depends on `completion` via
+  `.Path { path: "../completion" }` with `.Fs`. The root `blood test` includes all
+  workspace member tests including completion and lineedit; run only the package
+  tests with `blood test src/lineedit_tests.blood --all-errors` from `lineedit/`
+  (the sibling `../completion` package must exist).
 - `src/main.blood` is only the demo/smoke executable. Because Blood forbids a non-root
   workspace member's `main` from carrying `needs` as a binary entry, build the demo from
-  a standalone copy of `package.blood` + `src/` outside the workspace (for example under
-  `/tmp/ai-agent/lineedit/standalone`) with
-  `blood build lineedit.main -o /tmp/ai-agent/lineedit/lineedit-demo`; this copy is only
-  for the demo build and does not change the workspace membership of `lineedit/` or the
-  `app` dependency. The app entry depends on the library normally. If the demo is
-  unwanted in the workspace, the integrator may drop `src/main.blood` without affecting
-  the library API.
+  a standalone copy of `package.blood` + `src/` outside the workspace, with the
+  sibling `completion` package copied to `../completion` (for example
+  `/tmp/ai-agent/lineedit/lineedit-src` and `/tmp/ai-agent/lineedit/completion`),
+  using `blood build lineedit.main -o /tmp/ai-agent/lineedit/lineedit-demo`; this
+  copy is only for the demo build and does not change the workspace membership of
+  `lineedit/` or the `app` dependency. The app entry depends on the library
+  normally. If the demo is unwanted in the workspace, the integrator may drop
+  `src/main.blood` without affecting the library API.
 
 ## Terminal sequences handled
 
@@ -259,10 +275,13 @@ Not handled (documented limitations):
   still reads one byte at a time.
 - No multiline editing/continuation prompts: pasted or quoted-inserted newlines/control
   characters are stored literally in the line and hidden during single-line redraw.
-- No quote-aware word boundaries, no filename escaping, no `~` expansion in completion,
-  no menu/multi-column completion, no hidden-file cycling beyond an explicit leading dot.
-  The standalone `completion/` package is not wired into the editor yet; Tab still uses
-  the built-in path completion described above.
+- Completion is a practical subset: no `compinit`/`compadd`/`compdef`/`compset`
+  builtins or `zstyle`, no completion-function loading, no `~user`/`$VAR`/glob
+  completion, no executable-bit check for PATH commands, no hidden-file cycling
+  beyond an explicit leading dot, single-column grouped listings, and
+  repeated-Tab menu cycling (no arrow-key/Insert menu widget).
+- No quote-aware word boundaries for editing keys (completion insertion itself
+  respects adjacent open quotes).
 - No mouse, syntax highlighting, per-entry history edit preservation, history timestamps
   (extended output uses `: 0:0;`), or duplicate suppression. Search is substring-based
   (case-sensitive) and does not highlight matches.
@@ -283,19 +302,30 @@ flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
 flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
   env BLOOD_JOBS=1 blood test src/lineedit_tests.blood --all-errors
 # Standalone demo copy (outside the workspace, see integration notes):
-mkdir -p /tmp/ai-agent/lineedit/standalone
-cp -r package.blood src /tmp/ai-agent/lineedit/standalone/
-(cd /tmp/ai-agent/lineedit/standalone && flock /tmp/opencode/zsh-blood-build.lock \
+mkdir -p /tmp/ai-agent/lineedit/lineedit-src /tmp/ai-agent/lineedit/completion
+cp -r package.blood src /tmp/ai-agent/lineedit/lineedit-src/
+cp -r ../completion/package.blood ../completion/src /tmp/ai-agent/lineedit/completion/
+cat > /tmp/ai-agent/lineedit/workspace.blood <<'WB'
+Workspace {
+    toolchain: "0.0.26"
+    members: ["lineedit-src", "completion"]
+}
+WB
+(cd /tmp/ai-agent/lineedit && flock /tmp/opencode/zsh-blood-build.lock \
   nice -n 19 ionice -c 3 env BLOOD_JOBS=1 blood build lineedit.main \
   -o /tmp/ai-agent/lineedit/lineedit-demo)
 python3 tests/pty_smoke.py /tmp/ai-agent/lineedit/lineedit-demo
 ```
 
 Measured results in this worktree (2026-12-31): `blood check --all-errors` ok;
-`blood test src/lineedit_tests.blood --all-errors` 29/29 passed; demo build ok;
+`blood test src/lineedit_tests.blood --all-errors` 32/32 passed (includes three new
+completion adapter/driver tests for command position, quoting/escaping, tilde,
+hidden files, PATH commands and menu cycling); standalone demo build ok;
 `pty_smoke.py` prints `PTY SMOKE OK` (raw mode + bracketed paste entered, editing, Up
 history, Tab completion common/list/file/dir, bracketed paste literal insert, Alt word
 movement / kill word / Ctrl-Y yank, Ctrl-T transpose, Insert overwrite mode, Ctrl-R
 search accept and Ctrl-G cancel, Unicode wide-character editing, Ctrl-C interrupt +
 recovery, Ctrl-D EOF + bracketed paste disabled + termios restoration, history file
-autosave). Only Linux was exercised.
+autosave). Only Linux was exercised. The app REPL adds
+`app/tests/pty_completion.py` covering spaces, tilde, command completion and
+menu cycling.

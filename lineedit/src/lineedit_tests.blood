@@ -468,6 +468,61 @@ test "complete_path lists files and hides dotfiles unless requested" {
 }
 
 // ---------------------------------------------------------------------------
+// Completion adapter tests
+// ---------------------------------------------------------------------------
+
+test "command_position detects command, assignment and separator positions" {
+    assert command_position("", 0u64)
+    assert !command_position("echo ", 5u64)
+    assert command_position("FOO=1 ", 6u64)
+    assert !command_position("echo hi", 5u64)
+    assert command_position("echo hi; ", 9u64)
+    assert command_position("echo hi | ", 10u64)
+    assert command_position("true && ", 8u64)
+    assert !command_position("cat hel", 4u64)
+    assert command_position("if true", 3u64)
+}
+
+test "completion adapter handles paths, quoting, tilde, hidden files and commands" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work/sub")?
+        std.sys.write_text("/work/alpha.txt", "a")?
+        std.sys.write_text("/work/alpine.txt", "b")?
+        std.sys.write_text("/work/hello world.txt", "h")?
+        std.sys.write_text("/work/.hidden", "s")?
+        std.sys.Fs.make_dir_all("/home/u")?
+        std.sys.write_text("/home/u/note.txt", "n")?
+        std.sys.Fs.make_dir_all("/bin")?
+        std.sys.write_text("/bin/zshtool", "x")?
+        std.sys.write_text("/bin/echo", "x")?
+
+        let spaced = complete_line("cat hel", 7u64, "/work", "/home/u", "/bin", "")
+        assert spaced.result.insertion.line == "cat hello\\ world.txt "
+
+        let dir = complete_line("echo su", 7u64, "/work", "/home/u", "/bin", "")
+        assert dir.result.insertion.line == "echo sub/"
+
+        let hidden = complete_line("cat .h", 6u64, "/work", "/home/u", "/bin", "")
+        assert hidden.result.insertion.line == "cat .hidden "
+
+        let no_hidden = complete_line("cat al", 6u64, "/work", "/home/u", "/bin", "")
+        assert no_hidden.result.ambiguous
+        assert no_hidden.result.candidates.len() == 2u64
+
+        let tilde = complete_line("cat ~/no", 9u64, "/work", "/home/u", "/bin", "")
+        let fixed = fix_tilde_insertion(tilde.ctx.clone(), tilde.result.insertion.clone())
+        assert fixed.line == "cat ~/note.txt "
+
+        let cmd = complete_line("zsh", 3u64, "/work", "/home/u", "/bin", "")
+        assert cmd.result.insertion.line == "zshtool "
+
+        let all_cmds = complete_line("", 0u64, "/work", "/home/u", "/bin", "")
+        assert all_cmds.result.ambiguous && all_cmds.result.candidates.len() == 2u64
+        assert format_grouped_listing(all_cmds.result.groups.clone()).contains("commands:")
+    }
+}
+
+// ---------------------------------------------------------------------------
 // LineEditor driver tests with Capture + MockTty
 // ---------------------------------------------------------------------------
 
@@ -555,6 +610,48 @@ test "read_line completes unique, common-prefix, directory and ambiguous matches
         assert ed.read_line("> ")? == LineResult.Line("/proj/alp")
         let err: str = std.sys.Stdio.Capture.stderr_text()?
         assert err.contains("/proj/alpha  /proj/alpine")
+    }
+}
+
+test "read_line uses completion engine for quoting, tilde, commands and menu cycling" {
+    provide { std.sys.Stdio.Capture, MockTty, std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work/sub")?
+        std.sys.write_text("/work/alpha.txt", "a")?
+        std.sys.write_text("/work/alpine.txt", "b")?
+        std.sys.write_text("/work/hello world.txt", "h")?
+        std.sys.Fs.make_dir_all("/home/u")?
+        std.sys.write_text("/home/u/note.txt", "n")?
+        std.sys.Fs.make_dir_all("/bin")?
+        std.sys.write_text("/bin/zshtool", "x")?
+        std.sys.write_text("/bin/echo", "x")?
+        MockTtyControl.reset()
+        std.sys.Stdio.Capture.set_tty(true)
+        let ed = LineEditor.with_config(EditorConfig {
+            completion_cwd: "/work"
+            completion_home: "/home/u"
+            completion_path: "/bin"
+        })
+
+        std.sys.Stdio.Capture.feed(b"cat hel\t\r")
+        assert ed.read_line("> ")? == LineResult.Line("cat hello\\ world.txt ")
+
+        std.sys.Stdio.Capture.feed(b"cat ~/no\t\r")
+        assert ed.read_line("> ")? == LineResult.Line("cat ~/note.txt ")
+
+        std.sys.Stdio.Capture.feed(b"zsh\t\r")
+        assert ed.read_line("> ")? == LineResult.Line("zshtool ")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"cat alp\t\t\t\r")
+        assert ed.read_line("> ")? == LineResult.Line("cat alpine.txt")
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("files:") && err.contains("alpha.txt  alpine.txt")
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Stdio.Capture.feed(b"\t\x03")
+        assert ed.read_line("> ")? == LineResult.Interrupt
+        let err2: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err2.contains("commands:") && err2.contains("echo") && err2.contains("zshtool")
     }
 }
 

@@ -198,18 +198,27 @@ typed tokens. Attached `--opt=value` forms are not interpreted.
 
 ## Integration notes
 
-- The package is standalone and **not** in the root `workspace.blood` yet. Add it
-  as a workspace member/dependency when wiring it into `lineedit` and shell
-  builtins (a follow-up task).
-- A line editor can build a `CompletionContext` with `context_from_line`, run
-  `complete_with` or a `CompState`, redraw with `Result.insertion.line` and
-  move the cursor to `insertion.start + insertion.replacement.len()`.
-- Tab with multiple matches can show `result.listing`; subsequent Tabs can drive
-  `MenuState` and call `apply_current` to update the line.
-- Shell builtins can mirror `compadd`/`compset` by mutating a `CompState`
-  (context name, group, description, prefix, matcher, candidates).
+- The package is a workspace member (`workspace.blood`) and a `.Path`
+  dependency of `lineedit` (`../completion`); `app` also lists it with `.Fs`
+  caps.
+- The interactive adapter lives in `lineedit/src/completion_glue.blood` and
+  `lineedit/src/editor.blood`: it builds a `CompletionContext` from the line,
+  chooses PATH command completion in command position (when the word has no
+  `/` or leading `~`) and path completion otherwise, runs
+  `complete_with`, applies the returned insertion with cursor placement, and
+  preserves a leading unescaped `~` in bare words.
+- Tab on an ambiguous word fills the common prefix; when there is no progress
+  (or on the next Tab after a prefix fill) it prints a grouped listing built
+  from `CompletionResult.groups` and leaves the line unchanged; subsequent Tabs
+  drive `MenuState.next` to cycle candidates (with wrap-around). Any non-Tab
+  key or line submission clears the menu.
+- Shell builtins do **not** yet wire `compadd`/`compdef`/`compset` or
+  `compinit`/`zstyle`; `CompState` is available for future builtin integration
+  and is unit-tested only. Completion is built into the REPL, not driven by
+  shell completion functions.
 - Callers supply PATH (`ctx.env_path`), HOME (`ctx.env`), and the
-  builtin/function/variable/alias name lists; this package does not read shell
+  builtin/function/variable/alias name lists; the REPL syncs logical `PWD`,
+  `PATH`, and `HOME` before each prompt. This package does not read shell
   runtime state itself.
 - The filesystem sources only need `std.sys.Fs`; pure APIs are `provide`-free.
 
@@ -238,6 +247,9 @@ typed tokens. Attached `--opt=value` forms are not interpreted.
   opaque actions (`_files`, `_command_names`, ...) are returned for the caller
   to resolve; `--opt=value` attached forms, nested actions and full zsh
   `_arguments` semantics (option stacking, state machine execution) are absent.
-- MenuState only tracks selection/cycling; terminal drawing, key handling and
-  actual line mutation stay with the caller.
-- No zsh `compdef`/function-loading integration and no workspace wiring yet.
+- MenuState tracks selection/cycling; terminal drawing, key handling and line
+  mutation stay with the caller (integrated in `lineedit` as a simple
+  repeated-Tab cycle, not a full zle menu widget or arrow-key menu).
+- No zsh `compdef`/`compinit`/`compadd`/`compset`/`zstyle` builtin or completion
+  function-loading integration yet; no `~user`, `$VAR` or glob completion; PATH
+  commands are not checked for the executable bit.

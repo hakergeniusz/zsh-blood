@@ -34,34 +34,37 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (last full measurement `c41a544`, updates recorded on `dda4410`)
+## Current state (measured on `feat/merge-completion2` from `main` `b5183fb`, 2026-12-31)
 
-`main` at `dda4410` includes the stage-4 follow-up (`be5ba17`), the stage-6
+`main` at `b5183fb` includes the stage-4 follow-up (`be5ba17`), the stage-6
 `V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
-(`0423dab`), `lineedit` v2 (`dda4410`), and the cache move to
-`/mnt/remote-cache/blood-cache` (`e466c34`). Recorded on `main` `dda4410` merge
-results: stage 4 is 166/166 and stage 3 is 508/667 (same exclusions); those
-were not re-run during the docs-only refresh. Other rows are the last full
-measurement at `c41a544`.
+(`0423dab`), `lineedit` v2 (`dda4410`), the cache move to
+`/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture refresh
+(`109096a`), the zsh startup/CLI flow (`9eeb668`), the sh/ksh emulation startup
+branch (`5b4edc0`), job control (`58dd7b4`), core zsh modules (`c635ef8`), and
+the stage-7 interactive/completion corpus (`b5183fb`). This branch adds the
+completion integration into `lineedit` and the app REPL and removes quadratic
+candidate dedupe/sorting in `completion/src/matcher.blood`.
 
 | Gate | Result | Status |
 | --- | --- | --- |
-| `blood check` | ok at `c41a544` | green there |
-| `blood test` | 384 passed, 0 failed/refused at `c41a544` | not re-measured on `dda4410` |
-| Differential corpus (`tests/corpus/`) | 137/137 at `c41a544` | green there |
-| Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 at `c41a544` | green there |
-| Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 at `c41a544` | green there |
-| `A01/A02/A05` extracted ztst | 163/163 at `c41a544` | green there |
-| Stage 3 extracted ztst (19 files) | 508/667 recorded on `dda4410` merge results | active, remaining failures |
-| Stage 4 extracted ztst (6 files) | 166/166 recorded on `dda4410` merge results (111/166 at `c41a544`) | follow-up landed; confirm by re-running |
-| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 at `c41a544` | green; 14 `W02`/`W03` blocks excluded |
-| Stage 6 `V` modules / `P01` | 278 extracted cases; oracle 278/278 at `a6b3fc9`; 14 exclusions | candidate parity not recorded yet |
-| Interactive REPL / `lineedit` | `lineedit` v2 in REPL; raw editing, history, Tab completion; `completion` package standalone | active |
+| `blood check` | ok | green |
+| `blood test` | 472 passed, 0 failed/refused (441 main + 28 completion package + 3 completion integration tests) | green |
+| Differential corpus (`tests/corpus/`) | 137/137 | green |
+| Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
+| Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
+| `A01/A02/A05` extracted ztst | 163/163 | green |
+| Stage 3 extracted ztst (19 files) | 510/667 | active, 157 remaining (timeout 5) |
+| Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
+| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded |
+| Stage 6 `V` modules / `P01` | >= 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
+| Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | 314 extracted, oracle 314/314 at `b5183fb`; candidate parity not recorded yet | corpus ready |
+| Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling); PTY smoke + completion PTY + job control PTY green | active |
 
 Every extracted case set above is also oracle-validated against `/usr/bin/zsh`
-(209/209, 300/300, 163/163, 667/667, 166/166, 23/23, and 278/278 for stage 6).
-See [`docs/parity.md`](docs/parity.md) for the full historical record and
-reproducible commands.
+(209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for stage 6, and
+314/314 for stage 7). See [`docs/parity.md`](docs/parity.md) for the full
+historical record and reproducible commands.
 
 ## Completed milestones
 
@@ -78,14 +81,20 @@ reproducible commands.
   editing, history at `$HOME/.zsh_history`, `.zshenv`/`.zshrc` startup with
   `-f`/`--no-rcs`, continuation prompts, status 130 on Ctrl-C, and PTY smoke
   tests.
+- **Completion package integration.** `completion` is a workspace member used
+  by `lineedit`/`app`: quote/escape-aware path completion, `~` via `HOME`,
+  hidden-file gating, PATH command completion in command position, grouped
+  ambiguous listings, and repeated-Tab menu cycling, covered by Blood adapter
+  tests and `app/tests/pty_completion.py`. Shell `compadd`/`compdef`/`compset`
+  builtins and `zstyle`/`compinit` remain unimplemented and documented.
 - **Stage 5 helper subset.** `A09` zwc support, `Z01` is-at-least, `Z02`
   zmathfunc, and `Z03` run-help extracted cases: 23/23.
 - **Stage 4 core and follow-up semantics landed.** Trap/debug/xtrace and the
   prompt (`D01`), multibyte (`D07`), and history (`W01`) follow-up landed on
-  `main` (`be5ba17`); recorded on `dda4410` merge results at 166/166.
+  `main` (`be5ba17`); measured 166/166 at timeout 5.
 - **Stage 3 clusters landed.** Builtins/options, parameter/subscript/typeset,
-  and expansion/glob clusters are on `main`; recorded 508/667 on `dda4410`
-  merge results (501/667 at `c41a544`).
+  and expansion/glob clusters are on `main`; measured 510/667 at timeout 5
+  (501/667 at `c41a544`).
 - **Stage 6 corpus extracted.** `tools/ztst_matrix_stage6.py` extracted 278
   standalone cases with zsh-captured sidecars (14 documented exclusions);
   oracle and repeat-run determinism validation are 278/278 (`a6b3fc9`).
@@ -93,16 +102,26 @@ reproducible commands.
   word keys, kill ring, reverse search, bracketed paste, overwrite mode,
   Unicode display width and horizontal scrolling (`dda4410`); the standalone
   `completion/` package provides a compsys-style matching/quoting/engine/
-  `_arguments` core (`0423dab`) but is not wired into the REPL yet.
+  `_arguments` core (`0423dab`), now wired into the editor and REPL.
+- **Startup and CLI flow.** Native zsh option parsing (`-d`/`-g`/`-n`/`-l`/
+  `--login`, `SHLVL`, `$-`), startup file order, `startup_gate`, and `prepare_env`
+  changes landed on `main` (`9eeb668`).
 - **Background jobs foundation.** Background shell constructs run as child
-  shells with serialized state; `$!`, `kill`, `wait`, and signal traps work in
-  the non-interactive model.
+  shells with serialized state; `$!`, `kill`, and `wait` work in the
+  non-interactive model. Main `58dd7b4` added the job table, job parameters,
+  and control builtins (`jobs`/`fg`/`bg`) with `app/tests/pty_job_control.py`.
 - **Startup and sh/ksh emulation startup.** Native zsh global/user startup,
-  logout, CLI flags, `argv0` login, and `$-` landed on `main` `9eeb668`;
-  `feat/emulate-startup` adds the zsh 5.9.3 Bourne branch (`sh`/`ksh` via
+  logout, CLI flags, `argv0` login, and `$-` landed on `main` `9eeb668`; main
+  `5b4edc0` adds the zsh 5.9.3 Bourne branch (`sh`/`ksh` via
   argv0/`-sh`/`--emulate`, `/etc/profile`, `.profile`, expanded `$ENV`,
   Bourne option letters, `ZSH_NAME`, `$ENV` logout behavior) with Blood and
   PTY differential coverage.
+- **Core zsh modules.** Main `c635ef8` implements `zmodload` and in-process
+  core modules (`zsh/main`, `zsh/parameter`, `zsh/mathfunc`, `zsh/datetime`,
+  `zsh/stat`, `zsh/system`, `zsh/zutil`) with Blood unit tests.
+- **Stage 7 corpus extracted.** Main `b5183fb` adds `tools/ztst_matrix_stage7.py`
+  and 314 oracle-validated interactive/PTY cases (`W02`/`W03` jobs,
+  `X02`-`X04` ZLE, `Y01`-`Y03` completion) under `tests/ztst_cases_stage7/`.
 
 ## Active milestones and stop conditions
 
@@ -112,9 +131,8 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 1: Finish stage 3 (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`)
 
-- **Gap:** 508/667 recorded on `dda4410` merge results (501/667 at `c41a544`);
-  remaining failures are across stage 3 clusters. Re-run the validator on
-  current `main` to get the exact remaining count.
+- **Gap:** 510/667 pass at timeout 5 (501/667 at `c41a544`); 157 failures
+  remain across stage 3 clusters. Cluster work is in flight on other branches.
 - **Stop condition:** `python3 tools/ztst_matrix_stage3.py validate --shell
   "$PWD/out/zsh-blood" --timeout 10` reports 667/667 on `main`, with the 9
   documented exclusions unchanged and zero regressions in the 137/209/300/163
@@ -123,8 +141,8 @@ the measured numbers are recorded in `docs/parity.md`.
 ### Milestone 2: Finish stage 4 (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`)
 
 - **Status:** follow-up work for prompt (`D01`), multibyte (`D07`), and history
-  (`W01`) landed on `main` (`be5ba17`); 166/166 was recorded on `dda4410`
-  merge results (111/166 at `c41a544`).
+  (`W01`) landed on `main` (`be5ba17`); 166/166 passes at timeout 5
+  (111/166 at `c41a544`). Keep the stop-condition checks green.
 - **Stop condition:** `python3 tools/ztst_matrix_stage4.py validate --shell
   "$PWD/out/zsh-blood" --timeout 10` reports 166/166 on current `main`, with
   the 6 documented exclusions unchanged and no regressions in earlier gates.
@@ -145,9 +163,11 @@ the measured numbers are recorded in `docs/parity.md`.
 ### Milestone 4: Stage 6 `V` modules
 
 - **Gap:** the stage-6 corpus is extracted and oracle-validated (278 cases, 14
-  documented exclusions), but candidate parity against zsh-blood is not
-  recorded yet. The shell still has no general `zmodload` module namespace or
-  loadable module implementations.
+  documented exclusions), and core `zmodload` modules (`zsh/main`,
+  `zsh/parameter`, `zsh/mathfunc`, `zsh/datetime`, `zsh/stat`, `zsh/system`,
+  `zsh/zutil`) are implemented in-process on `main` (`c635ef8`); loadable
+  modules such as `zpty`, `pcre`, `db/gdbm`, and `zsh/regex` and full stage-6
+  candidate parity are still incomplete.
 - **Scope:** `V01`-`V14` (`zmodload`, `zregexparse`, mathfunc, pcre, zpty,
   datetime, db/gdbm, zparseopts, zformat, system, and related modules), plus
   module-backed blocks currently excluded from earlier stages (`zsh/stat`,
@@ -160,16 +180,16 @@ the measured numbers are recorded in `docs/parity.md`.
 ### Milestone 5: Interactive ZLE and completion (`X`, `Y`)
 
 - **Gap:** `lineedit` v2 provides raw-mode editing, history, Unicode width,
-  bracketed paste, kill ring, reverse search and simple path completion, but
-  not a full ZLE. The standalone `completion/` package has a compsys-style
-  matching/quoting/engine/`_arguments` core but is not in the workspace or
-  wired into the editor; there is no `compinit`/`compdef`/`compadd` shell
-  integration yet.
+  bracketed paste, kill ring, reverse search, and completion-backend Tab
+  completion (path/command/quoting/menu) via the workspace `completion`
+  package, but not a full ZLE or compsys implementation: no `bindkey`/keymaps,
+  no `compinit`/`compadd`/`compdef`/`compset` builtins or `zstyle`, no function
+  autoloading for completion scripts, and no full `_arguments` integration.
 - **Scope:** `X` editing (keymaps/bindkeys, quote-aware boundaries, escaping,
   multiline editing, incremental parsing, highlighting, menu completion),
-  `Y` completion (wire `completion/` into `lineedit`/shell, `compinit`,
-  `compadd`, `_arguments`, quote-aware escaping, completion in tracked `PWD`
-  after `cd`), and `fc`/full history expansion integration.
+  `Y` completion (shell `compinit`/`compadd`/`_arguments` integration,
+  quote-aware escaping, completion in tracked `PWD` after `cd`), and
+  `fc`/full history expansion integration.
 - **Stop condition:** extracted `X`/`Y` suites and PTY smoke tests pass on
   `main`, or each remaining interactive limitation has a versioned exclusion
   with rationale. Manual TTY smoke must not regress terminal restoration.
@@ -178,9 +198,9 @@ the measured numbers are recorded in `docs/parity.md`.
 
 - **Status:** native zsh startup/logout ordering, CLI option flow, and the
   sh/ksh (`/etc/profile`, `$HOME/.profile`, expanded `$ENV`, Bourne option
-  letters and `$-`) startup branch are implemented on `feat/emulate-startup`
-  based on `main` `9eeb668`; `blood test` is 424 passed and the PTY startup
-  gate compares sh/ksh invocation paths against `/usr/bin/zsh`.
+  letters and `$-`) startup branch are implemented on `main` (`5b4edc0`);
+  `blood test` is 472 passed and the PTY startup gate compares sh/ksh
+  invocation paths against `/usr/bin/zsh`.
 - **Gap:** zwc precompiled startup files and the `zsh/newuser` module are not
   implemented; full sh/ksh/POSIX emulation edge cases, multibyte/UTF-8 locale
   edge cases, and broader signal/control behaviour remain incomplete.

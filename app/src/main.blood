@@ -1146,6 +1146,19 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
     loop {
         let continuation = pending.len() > 0
         let prompt = current_prompt(env, host_fallback.clone(), continuation)
+        let comp_cwd = match env.get_scalar("PWD") {
+            .Some(v) => if v.len() > 0 { v } else { env.cwd.clone() },
+            .None => env.cwd.clone(),
+        }
+        let comp_path = match env.get_scalar("PATH") {
+            .Some(v) => v,
+            .None => std.sys.Env.var("PATH") ?? "",
+        }
+        let comp_home = match env.get_scalar("HOME") {
+            .Some(v) => v,
+            .None => std.sys.Env.var("HOME") ?? "",
+        }
+        editor.set_completion_env(comp_cwd, comp_path, comp_home)
         repl_prompt_yield()
         let result = editor.read_line(prompt) catch { _ => {
             let _ = (try editor.save_history()).is_ok()

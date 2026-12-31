@@ -9,4 +9,5 @@ Package {
     src: "src"
     caps: [.Stdio, .Tty, .Fs, .Env]
     test_caps: [.Stdio, .Tty, .Fs, .Env]
+    deps: [Dep { name: "completion", source: .Path { path: "../completion" }, caps: [.Fs] }]
 }
