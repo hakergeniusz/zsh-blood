@@ -2052,7 +2052,7 @@ fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str,
         std.sys.arg(mut mut_cmd, a.clone())
     }
     let pwd = env_get_scalar(env, "PWD")
-    if pwd.len() > 0 { std.sys.in_dir(mut mut_cmd, pwd) }
+    if pwd.len() > 0 && (std.sys.Fs.exists(pwd.clone()) catch { _ => false }) { std.sys.in_dir(mut mut_cmd, pwd) }
 
     // Inject the exported environment plus command-prefix assignments.
     let env_entries = child_env(mut env, assigns)
@@ -2367,7 +2367,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     let mut_cmd = std.sys.command(name.clone())
     for a in args { std.sys.arg(mut mut_cmd, a.clone()) }
     let pwd = env_get_scalar(env, "PWD")
-    if pwd.len() > 0 { std.sys.in_dir(mut mut_cmd, pwd) }
+    if pwd.len() > 0 && (std.sys.Fs.exists(pwd.clone()) catch { _ => false }) { std.sys.in_dir(mut mut_cmd, pwd) }
     // Pipeline stages do not carry prefix assignments through this path;
     // export the current shell environment to the child.
     mut_cmd.env = .Some(env.export_env())
