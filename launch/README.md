@@ -1,11 +1,10 @@
 # zsh-blood launch video
 
-`zsh-blood-launch.mp4` is a 20-second 1920x1080 60 fps H.264 + AAC launch film.
-The checked-in MP4 is the previous render and still shows the older metrics;
-`launch.json` and this README describe the current gates. Re-render the film
-with Bloodshot 0.1.2 (below) when CPU budget allows. The film is an
-interactive-shell story: REPL and line editing, completion and compsys, job
-control, startup files, modules, and the ztst parity gates behind them.
+`zsh-blood-launch.mp4` is a 20-second 1920x1080 60 fps H.264 + AAC launch film
+rendered with [Bloodshot](https://github.com/anomalyco/bloodshot) 0.1.2. The
+film is an interactive-shell story: REPL and line editing, completion and
+compsys, job control, startup files, modules, and the ztst parity gates behind
+them.
 
 The look follows the editorial infographic launch style of recent Blood
 projects: cream/crimson/ink palette, large serif data cards, monospaced
@@ -74,18 +73,27 @@ printf '#!/bin/sh\nexec /path/to/bloodshot "$@"\n' > scripts/bloodshot
 chmod +x scripts/bloodshot
 
 bloodshot project validate launch.json
-bloodshot project render launch.json \
-  --codec h264 --quality 14 --keyframes 60 --no-audio --replace \
-  -o zsh-blood-launch.mp4
+taskset -c 0-1 nice -n 19 ionice -c 3 \
+  bloodshot project render launch.json \
+  --codec h264 --quality 20 --keyframes 60 --no-audio --replace \
+  -o video.mp4
 ```
 
-`--no-audio` renders picture only; the film's AAC track is then stream-copied
-from the previous master so the cloned soundtrack is bit-identical:
+`taskset -c 0-1` caps the renderer and its ffmpeg child at two cores; without
+it the Vulkan renderer uses every core and makes the machine unusable. The
+checked-in film was rendered this way (1200 frames at ~1.6 fps, 5.46 MB
+picture) and then muxed with the cloned soundtrack:
 
 ```sh
-ffmpeg -i zsh-blood-launch-video.mp4 -i previous-master.mp4 \
-  -map 0:v:0 -map 1:a:0 -c copy -movflags +faststart zsh-blood-launch.mp4
+ffmpeg -y -i video.mp4 -i soundtrack.wav \
+  -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -ar 48000 -ac 2 \
+  -movflags +faststart zsh-blood-launch.mp4
 ```
+
+The mux produces the same AAC packets and decoded PCM as the previous master
+(verified with `-f md5` and `-c copy -f adts`), so the cloned soundtrack is
+unchanged; integrated loudness stays at -14.0 LUFS. Final file: 20.000 s,
+1920x1080, 60 fps, H.264 High, AAC LC 48 kHz stereo, 5.96 MB.
 
 Still frames can be checked with:
 
