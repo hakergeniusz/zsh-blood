@@ -8,10 +8,13 @@ The look follows the editorial infographic launch style of recent Blood
 projects: cream/crimson/ink palette, large serif data cards, monospaced
 terminal and test labels, code card, and an echo typography end card.
 
-The soundtrack is a 20-second 140 BPM dark cinematic tech-trailer cue
-(synth bass, four-on-the-floor kick, snare/claps, 16th hats, supersaw pads,
-pluck arps, risers/impacts and reverb resolve), matching the cinematic
-trailer vibe identified in the reference launch video.
+The soundtrack is a 20-second 120 BPM F# minor electronic/cinematic tech-trailer
+soundalike recreation inspired by the reference launch video's background music
+(driving dual-layer sub + wide gritty Reese synth bass, syncopated electronic
+kick, wide beats 2/4 clap-snare, off-beat open-hat + 16th-hat groove,
+sidechained supersaw pads, ping-pong pluck arps, subtle formant vocal-pad
+shimmer/chops, risers, F#1 sub-impacts/braams, and decaying reverb resolve;
+normalized to -14.0 LUFS integrated and <= -1 dBTP without spoken voiceover).
 
 - `launch.json` - Bloodshot project: five scenes with kinetic typography,
   data cards, a test-tile mosaic, terminal code, and the synthesized

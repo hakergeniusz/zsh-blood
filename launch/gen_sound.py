@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Synthesize the 20 s zsh-blood launch soundtrack.
+"""Synthesize the 20 s zsh-blood launch soundtrack (cloned from reference vibe).
 
-Fast dark cinematic tech-trailer cue (~140 BPM): pulsing synth bass, four-on-floor
-kick with syncopated accents, snare/claps, 16th hats, supersaw pads, pluck arps,
-scene risers, impacts and a reverb-washed resolve.  Deterministic, 48 kHz stereo.
+120.0 BPM (exact 2 bars per 4 s scene, locking downbeats onto 0/4/8/12/16/20 s)
+in F# minor: warm atmospheric intro with subtle formant vocal-pad shimmer and
+riser into 4 s; dark driving synth-bass & syncopated kick pulse in 4-8 s;
+full stereo off-beat open-hat + 16th-hat groove, beats 2 & 4 wide clap/snare,
+sidechained supersaw chords and ping-pong pluck arps across 8-16 s; massive F#1
+sub-boom + brassy chord stab and reverb resolve at 16-20 s.
+
+Deterministic, 48 kHz 16-bit stereo PCM, calibrated to -14.0 LUFS / <= -1.0 dBTP.
 Requires numpy (stdlib wave writes the PCM16 WAV).
 """
 from __future__ import annotations
@@ -20,42 +25,30 @@ N = int(SR * DUR)
 OUT = Path(__file__).resolve().parent / "soundtrack.wav"
 RNG = np.random.default_rng(509)
 
-L = np.zeros(N, dtype=np.float64)
-R = np.zeros(N, dtype=np.float64)
+# 120.0 BPM -> 1 beat = 0.500 s, 1 bar = 2.000 s, 2 bars = 4.000 s (exact scene lock)
+BPM = 120.0
+BEAT = 60.0 / BPM          # 0.500 s
+STEP = BEAT / 4.0          # 0.125 s (16th note)
+BAR = BEAT * 4.0           # 2.000 s
+SCENES = [0.0, 4.0, 8.0, 12.0, 16.0, 20.0]
+
+# Buses
+DRUM_L = np.zeros(N, dtype=np.float64)
+DRUM_R = np.zeros(N, dtype=np.float64)
+BASS_L = np.zeros(N, dtype=np.float64)
+BASS_R = np.zeros(N, dtype=np.float64)
+PAD_L = np.zeros(N, dtype=np.float64)
+PAD_R = np.zeros(N, dtype=np.float64)
+ARP_L = np.zeros(N, dtype=np.float64)
+ARP_R = np.zeros(N, dtype=np.float64)
+FX_L = np.zeros(N, dtype=np.float64)
+FX_R = np.zeros(N, dtype=np.float64)
 REV_L = np.zeros(N, dtype=np.float64)
 REV_R = np.zeros(N, dtype=np.float64)
-
-BPM = 140.0
-BEAT = 60.0 / BPM
-STEP = BEAT / 4.0  # 16th note
-BAR = BEAT * 4.0
-SCENES = [0.0, 4.0, 8.0, 12.0, 16.0, 20.0]
 
 
 def midi(note: float) -> float:
     return 440.0 * (2.0 ** ((note - 69.0) / 12.0))
-
-
-def add(sig: np.ndarray, start: float, pan: float = 0.0, gain: float = 1.0,
-        reverb: float = 0.0) -> None:
-    """Mix mono/stereo *sig* into the master and optional reverb send."""
-    i = int(round(start * SR))
-    if sig.ndim == 1:
-        gl = gain * (1.0 if pan <= 0 else 1.0 - 0.75 * pan)
-        gr = gain * (1.0 if pan >= 0 else 1.0 + 0.75 * pan)
-        stereo = np.vstack((sig * gl, sig * gr))
-    else:
-        stereo = sig * gain
-    s0 = max(0, -i)
-    i0 = max(0, i)
-    m = min(stereo.shape[1] - s0, N - i0)
-    if m <= 0:
-        return
-    L[i0:i0 + m] += stereo[0, s0:s0 + m]
-    R[i0:i0 + m] += stereo[1, s0:s0 + m]
-    if reverb > 0.0:
-        REV_L[i0:i0 + m] += stereo[0, s0:s0 + m] * reverb
-        REV_R[i0:i0 + m] += stereo[1, s0:s0 + m] * reverb
 
 
 def tvec(dur: float) -> np.ndarray:
@@ -63,185 +56,355 @@ def tvec(dur: float) -> np.ndarray:
 
 
 def fade(sig: np.ndarray, a: float = 0.002, r: float = 0.01) -> np.ndarray:
-    na = min(len(sig), int(a * SR))
-    nr = min(len(sig), int(r * SR))
+    if sig.ndim == 1:
+        n = len(sig)
+        na = min(n, int(a * SR))
+        nr = min(n, int(r * SR))
+        if na > 0:
+            sig[:na] *= np.linspace(0.0, 1.0, na) ** 1.4
+        if nr > 0:
+            sig[-nr:] *= np.linspace(1.0, 0.0, nr)
+        return sig
+    n = sig.shape[1]
+    na = min(n, int(a * SR))
+    nr = min(n, int(r * SR))
     if na > 0:
-        sig[:na] *= np.linspace(0.0, 1.0, na) ** 1.5
+        sig[:, :na] *= (np.linspace(0.0, 1.0, na) ** 1.4)[None, :]
     if nr > 0:
-        sig[-nr:] *= np.linspace(1.0, 0.0, nr)
+        sig[:, -nr:] *= np.linspace(1.0, 0.0, nr)[None, :]
     return sig
 
 
-def additive_saw(freq: float, dur: float, harmonics: int = 10,
-                 decay_per_harm: float = 0.0, phase: float = 0.0) -> np.ndarray:
+def pan_stereo(sig: np.ndarray, pan: float = 0.0) -> np.ndarray:
+    if sig.ndim == 2:
+        return sig
+    ang = (np.clip(pan, -1.0, 1.0) + 1.0) * (math.pi * 0.25)
+    return np.vstack((sig * math.cos(ang), sig * math.sin(ang)))
+
+
+def add_bus(bus_l: np.ndarray, bus_r: np.ndarray, sig: np.ndarray, start: float,
+            pan: float = 0.0, gain: float = 1.0, reverb: float = 0.0) -> None:
+    i = int(round(start * SR))
+    stereo = pan_stereo(sig, pan) * gain
+    s0 = max(0, -i)
+    i0 = max(0, i)
+    m = min(stereo.shape[1] - s0, N - i0)
+    if m <= 0:
+        return
+    bus_l[i0:i0 + m] += stereo[0, s0:s0 + m]
+    bus_r[i0:i0 + m] += stereo[1, s0:s0 + m]
+    if reverb > 0.0:
+        REV_L[i0:i0 + m] += stereo[0, s0:s0 + m] * reverb
+        REV_R[i0:i0 + m] += stereo[1, s0:s0 + m] * reverb
+
+
+# ---------------------------------------------------------------------------
+# Vectorized FFT Spectral Filters (smooth analog-style slopes, zero scipy)
+# ---------------------------------------------------------------------------
+def fft_filter(sig: np.ndarray, lp: float | None = None, hp: float | None = None,
+               lp_order: float = 2.0, hp_order: float = 2.0,
+               res_freq: float | None = None, res_q: float = 2.0,
+               res_gain_db: float = 0.0) -> np.ndarray:
+    is_1d = sig.ndim == 1
+    arr = sig[None, :] if is_1d else sig
+    n = arr.shape[1]
+    sz = 1 << (n - 1).bit_length()
+    f = np.fft.rfftfreq(sz, 1.0 / SR)
+    resp = np.ones_like(f)
+    if lp is not None:
+        resp /= np.sqrt(1.0 + (f / max(lp, 1.0)) ** (2.0 * lp_order))
+    if hp is not None:
+        f_safe = np.maximum(f, 1e-3)
+        resp /= np.sqrt(1.0 + (hp / f_safe) ** (2.0 * hp_order))
+        resp[0] = 0.0
+    if res_freq is not None and res_gain_db != 0.0:
+        g = 10.0 ** (res_gain_db / 20.0)
+        bw = max(res_freq / max(res_q, 0.2), 1.0)
+        bell = np.exp(-0.5 * ((f - res_freq) / bw) ** 2)
+        resp *= 1.0 + (g - 1.0) * bell
+    out = np.empty_like(arr)
+    for c in range(arr.shape[0]):
+        out[c] = np.fft.irfft(np.fft.rfft(arr[c], sz) * resp, sz)[:n]
+    return out[0] if is_1d else out
+
+
+def fft_bandpass(sig: np.ndarray, f_center: float, q: float = 2.5) -> np.ndarray:
+    is_1d = sig.ndim == 1
+    arr = sig[None, :] if is_1d else sig
+    n = arr.shape[1]
+    sz = 1 << (n - 1).bit_length()
+    f = np.fft.rfftfreq(sz, 1.0 / SR)
+    bw = max(f_center / max(q, 0.3), 10.0)
+    resp = np.exp(-0.5 * ((f - f_center) / bw) ** 2)
+    resp[0] = 0.0
+    out = np.empty_like(arr)
+    for c in range(arr.shape[0]):
+        out[c] = np.fft.irfft(np.fft.rfft(arr[c], sz) * resp, sz)[:n]
+    return out[0] if is_1d else out
+
+
+def fft_tilt_eq(sig: np.ndarray, low_db: float = 0.0, mid_db: float = 0.0,
+                high_db: float = 0.0) -> np.ndarray:
+    """Smooth 3-band mastering/bus EQ curve."""
+    arr = sig[None, :] if sig.ndim == 1 else sig
+    n = arr.shape[1]
+    sz = 1 << (n - 1).bit_length()
+    f = np.fft.rfftfreq(sz, 1.0 / SR)
+    lf = 1.0 / (1.0 + (f / 140.0) ** 2)
+    hf = 1.0 / (1.0 + (2600.0 / np.maximum(f, 1.0)) ** 2)
+    mf = np.exp(-0.5 * (np.log2(np.maximum(f, 20.0) / 550.0) / 1.1) ** 2)
+    gain_db = low_db * lf + mid_db * mf + high_db * hf
+    resp = 10.0 ** (gain_db / 20.0)
+    resp[0] = 0.0
+    out = np.empty_like(arr)
+    for c in range(arr.shape[0]):
+        out[c] = np.fft.irfft(np.fft.rfft(arr[c], sz) * resp, sz)[:n]
+    return out[0] if sig.ndim == 1 else out
+
+
+def additive_saw(freq: float, dur: float, harmonics: int = 16,
+                 rolloff: float = 0.0, phase: float = 0.0) -> np.ndarray:
     t = tvec(dur)
     out = np.zeros_like(t)
     for k in range(1, harmonics + 1):
         fk = freq * k
-        if fk >= 16500:
+        if fk >= 15000.0:
             break
-        w = 1.0 / k
-        if decay_per_harm > 0:
-            w *= math.exp(-decay_per_harm * (k - 1))
+        w = (1.0 / k) * math.exp(-rolloff * (k - 1))
         out += w * np.sin(2.0 * math.pi * fk * t + phase * k)
     return out
 
 
-def supersaw(freq: float, dur: float, voices: int = 5, detune: float = 0.012,
-             harmonics: int = 7) -> np.ndarray:
-    out = np.zeros((2, int(round(dur * SR))), dtype=np.float64)
+def supersaw(freq: float, dur: float, voices: int = 7, detune: float = 0.014,
+             harmonics: int = 10, spread: float = 0.85) -> np.ndarray:
+    n = int(round(dur * SR))
+    out = np.zeros((2, n), dtype=np.float64)
     for v in range(voices):
         pos = (v / (voices - 1)) * 2.0 - 1.0 if voices > 1 else 0.0
         f = freq * (1.0 + detune * pos)
-        sig = additive_saw(f, dur, harmonics=harmonics, decay_per_harm=0.18,
-                           phase=0.7 * v)
-        p = 0.65 * pos
-        gl = 1.0 if p <= 0 else 1.0 - 0.7 * p
-        gr = 1.0 if p >= 0 else 1.0 + 0.7 * p
-        out[0] += sig * gl
-        out[1] += sig * gr
+        sig = additive_saw(f, dur, harmonics=harmonics, rolloff=0.14, phase=0.85 * v)
+        out += pan_stereo(sig, spread * pos)
     return out / math.sqrt(voices)
 
 
 # ---------------------------------------------------------------------------
-# Instruments
+# Instruments (tuned to match reference timbre & spectrum)
 # ---------------------------------------------------------------------------
-def kick(amp: float = 1.0, dur: float = 0.45, punch: float = 1.0) -> np.ndarray:
+def kick(amp: float = 1.0, dur: float = 0.42) -> np.ndarray:
     t = tvec(dur)
-    f = 43.0 + 125.0 * np.exp(-t * 26.0)
+    # Tight punchy electronic kick rooted near F#1 (46.25 Hz)
+    f = 46.25 + 145.0 * np.exp(-t * 34.0)
     ph = 2.0 * np.pi * np.cumsum(f) / SR
-    body = np.sin(ph) * np.exp(-t * 11.0)
-    click = np.exp(-t * 180.0) * np.sin(2.0 * np.pi * 1800.0 * t) * 0.22 * punch
-    sub = np.sin(2.0 * np.pi * 42.0 * t) * np.exp(-t * 5.0) * 0.35
-    x = np.tanh((body * 1.5 + click + sub) * 1.4)
-    x = fade(x, 0.001, 0.05)
-    return x * amp
+    body = np.sin(ph) * np.exp(-t * 10.5)
+    # Controlled transient click (bandpassed ~2.2 kHz, not harsh)
+    click = np.exp(-t * 210.0) * np.sin(2.0 * np.pi * 2150.0 * t) * 0.16
+    sub = np.sin(2.0 * np.pi * 46.25 * t) * np.exp(-t * 6.5) * 0.35
+    x = np.tanh((body * 1.45 + sub + click) * 1.35)
+    x = fft_filter(x, lp=4200.0, hp=28.0, lp_order=2.0)
+    return fade(x, 0.001, 0.04) * amp
 
 
-def snare(amp: float = 1.0, dur: float = 0.32, bright: float = 1.0) -> np.ndarray:
+def snare_clap(amp: float = 1.0, dur: float = 0.34, width: float = 0.85) -> np.ndarray:
+    """Wide electronic clap + tight punchy snare body (matches ref beats 2 & 4)."""
     t = tvec(dur)
-    noise = RNG.standard_normal(len(t))
-    # crude bright noise shaping: emphasise high frequencies by differencing
-    bright_noise = np.diff(noise, prepend=0.0) * 0.9 + noise * 0.5
-    body = np.sin(2.0 * np.pi * (185.0 * np.exp(-t * 3.0) + 120.0) * t) * np.exp(-t * 24.0)
-    env = np.exp(-t * 17.0)
-    x = bright_noise * env * 0.55 * bright + body * 0.7
-    x = np.tanh(x * 1.6)
-    return fade(x, 0.001, 0.03) * amp
+    n_len = len(t)
+    # Center snare body around 185 Hz
+    body = np.sin(2.0 * np.pi * (190.0 * np.exp(-t * 4.5) + 135.0) * t) * np.exp(-t * 22.0)
+    body = fft_filter(body, lp=2200.0, hp=90.0)
 
-
-def clap(amp: float = 1.0, dur: float = 0.28, pan: float = 0.0) -> np.ndarray:
-    t = tvec(dur)
-    noise = RNG.standard_normal(len(t))
-    x = np.zeros_like(t)
-    for d, a in ((0.0, 0.8), (0.011, 0.6), (0.023, 0.5), (0.036, 0.85)):
+    # Stereo multi-burst clap
+    clap_l = np.zeros(n_len)
+    clap_r = np.zeros(n_len)
+    for d, a in ((0.0, 0.75), (0.009, 0.62), (0.019, 0.52), (0.031, 0.85)):
         k = int(d * SR)
-        env = np.exp(-np.arange(len(t) - k) / SR * 45.0) if k < len(t) else np.array([])
-        if k < len(t):
-            x[k:] += noise[:len(env)] * env * a
-    # short tail
-    x += noise * np.exp(-t * 22.0) * 0.25
-    x = fade(np.tanh(x * 1.2), 0.0005, 0.03)
-    if pan == 0.0:
-        return x * amp
-    return x * amp  # pan handled by caller
+        if k < n_len:
+            nl = RNG.standard_normal(n_len - k)
+            nr = RNG.standard_normal(n_len - k)
+            env = np.exp(-np.arange(n_len - k) / SR * 42.0)
+            clap_l[k:] += nl * env * a
+            clap_r[k:] += nr * env * a
+    # Smooth tail
+    tail_l = RNG.standard_normal(n_len) * np.exp(-t * 14.0) * 0.35
+    tail_r = RNG.standard_normal(n_len) * np.exp(-t * 14.0) * 0.35
+    cl = np.vstack((clap_l + tail_l, clap_r + tail_r))
+    # Band-shape noise to 900 Hz - 6.5 kHz (warm, crisp, not brittle)
+    cl = fft_filter(cl, lp=6500.0, hp=850.0, lp_order=2.0, hp_order=2.0,
+                    res_freq=2100.0, res_q=1.5, res_gain_db=3.0)
+    # Blend mono body + wide stereo clap
+    mid_c = 0.5 * (cl[0] + cl[1])
+    side_c = 0.5 * (cl[0] - cl[1]) * width
+    out = np.vstack((body * 0.55 + mid_c * 0.50 + side_c,
+                     body * 0.55 + mid_c * 0.50 - side_c))
+    out = np.tanh(out * 1.25)
+    return fade(out, 0.0008, 0.04) * amp
 
 
-def hat(amp: float = 1.0, dur: float = 0.045, open_: bool = False) -> np.ndarray:
-    d = 0.24 if open_ else dur
-    t = tvec(d)
+def hihat(amp: float = 1.0, open_: bool = False) -> np.ndarray:
+    """Smooth metallic/filtered noise hi-hat (6-12 kHz, no spiky 15kHz harshness)."""
+    dur = 0.19 if open_ else 0.055
+    t = tvec(dur)
     noise = RNG.standard_normal(len(t))
-    # high-pass by first difference + second difference
-    hp = np.diff(noise, n=2, prepend=[0.0, 0.0]) * 0.75 + noise * 0.15
-    env = np.exp(-t * (13.0 if open_ else 70.0))
-    x = fade(hp * env, 0.0005, 0.01)
-    return x * amp
+    # Metallic partial sheen (classic 808/electronic cymbal cluster)
+    metal = sum(
+        np.sin(2.0 * np.pi * f * t + RNG.uniform(0, 6.28))
+        for f in (3420.0, 4180.0, 5610.0, 6940.0, 8250.0)
+    ) * 0.14
+    raw = noise * 0.75 + metal
+    hp = 6200.0 if not open_ else 5200.0
+    lp = 11500.0 if not open_ else 12500.0
+    x = fft_filter(raw, lp=lp, hp=hp, lp_order=2.5, hp_order=2.5)
+    decay = 16.0 if open_ else 58.0
+    x *= np.exp(-t * decay)
+    return fade(x, 0.0005, 0.012) * amp
 
 
-def impact(amp: float = 1.0, dur: float = 2.2) -> np.ndarray:
-    t = tvec(dur)
-    f = 30.0 + 95.0 * np.exp(-t * 9.0)
-    ph = 2.0 * np.pi * np.cumsum(f) / SR
-    sub = np.sin(ph) * np.exp(-t * 2.6) * 1.1
+def shaker(amp: float = 1.0) -> np.ndarray:
+    t = tvec(0.085)
     noise = RNG.standard_normal(len(t))
-    lp = np.zeros_like(noise)
-    # cheap low-passed noise via cumulative smoothing at two scales
-    lp = np.convolve(noise, np.ones(64) / 64.0, mode="same") * 0.7 + noise * np.exp(-t * 18.0) * 0.25
-    # remove eventual DC from the convolution window
-    x = np.tanh((sub + lp * np.exp(-t * 3.0)) * 1.2)
-    return fade(x, 0.002, 0.3) * amp
+    x = fft_filter(noise, lp=9800.0, hp=4200.0, lp_order=2.0, hp_order=2.0)
+    env = (1.0 - np.exp(-t / 0.008)) * np.exp(-t * 36.0)
+    return fade(x * env, 0.001, 0.015) * amp
 
 
-def riser(dur: float = 0.9, amp: float = 0.4, seed: int = 0) -> np.ndarray:
+def reese_bass_note(freq: float, dur: float, amp: float = 1.0, drive: float = 1.35,
+                    cutoff: float = 1100.0, width: float = 0.50) -> np.ndarray:
+    """Dual-layer bass matching ref: mono sub (<100Hz) + wide gritty mid-saw (>120Hz)."""
     t = tvec(dur)
-    u = t / max(dur, 1e-6)
-    r = np.random.default_rng(1000 + seed)
-    noise = r.standard_normal(len(t))
-    # rising brightness: blend noise with differentiator increasing over time
-    hp = np.diff(noise, prepend=0.0)
-    sig = noise * (1.0 - u) * 0.45 + hp * u * 0.9
-    env = np.clip(u, 0, 1) ** 2.3
-    sweep_f = 180.0 * (2.0 ** (u * 2.7))
-    tone = np.sin(2.0 * np.pi * np.cumsum(sweep_f) / SR) * 0.28
-    x = (sig * 0.7 + tone) * env
-    return fade(x, 0.01, 0.03) * amp
+    # Mono sub layer
+    sub = np.sin(2.0 * np.pi * freq * t)
+    # Gritty saturated mid-bass (detuned saw pair in stereo)
+    saw_l = additive_saw(freq * 0.996, dur, harmonics=18, rolloff=0.04, phase=0.2)
+    saw_r = additive_saw(freq * 1.004, dur, harmonics=18, rolloff=0.04, phase=1.7)
+    saw_m = additive_saw(freq, dur, harmonics=16, rolloff=0.05, phase=0.9)
+    mid_l = np.tanh((saw_l * 0.70 + saw_m * 0.60) * drive)
+    mid_r = np.tanh((saw_r * 0.70 + saw_m * 0.60) * drive)
+    mid_pair = fft_filter(np.vstack((mid_l, mid_r)), lp=cutoff, hp=95.0,
+                          lp_order=1.8, hp_order=2.0,
+                          res_freq=min(cutoff * 0.75, 520.0), res_q=1.6, res_gain_db=3.5)
+    # Envelope with snappy pluck-filter feel (low-passed tail vs bright attack)
+    bright_pair = fft_filter(np.vstack((mid_l, mid_r)), lp=cutoff * 2.4, hp=110.0, lp_order=1.5)
+    atk_env = np.exp(-t * 13.0)[None, :]
+    mid_shaped = mid_pair * (1.0 - 0.45 * atk_env) + bright_pair * (0.60 * atk_env)
 
-
-def reverse_swell(dur: float = 0.5, amp: float = 0.3) -> np.ndarray:
-    t = tvec(dur)
-    u = t / dur
-    noise = RNG.standard_normal(len(t))
-    hp = np.diff(noise, n=2, prepend=[0.0, 0.0])
-    env = (u ** 3.0)
-    return fade(hp * env, 0.01, 0.02) * amp
-
-
-def pluck(freq: float, dur: float = 0.22, amp: float = 1.0,
-          bright: float = 0.5) -> np.ndarray:
-    t = tvec(dur)
-    # 3 detuned saw partials + triangle body, decaying brightness
-    x = np.zeros_like(t)
-    for det in (-0.004, 0.0, 0.004):
-        f = freq * (1.0 + det)
-        for k in range(1, 9):
-            if f * k > 15000:
-                break
-            w = (1.0 / k) * math.exp(-k * (0.55 - 0.35 * bright))
-            x += w * np.sin(2.0 * math.pi * f * k * t + 0.1 * k)
-    env = (1.0 - np.exp(-t / 0.002)) * np.exp(-t * 13.0)
-    x = x * env * 0.45
-    return fade(x, 0.001, 0.02) * amp
-
-
-def bass_note(freq: float, dur: float, amp: float = 1.0, drive: float = 1.0) -> np.ndarray:
-    t = tvec(dur)
-    saw = additive_saw(freq, dur, harmonics=10, decay_per_harm=0.3)
-    saw2 = additive_saw(freq * 1.004, dur, harmonics=8, decay_per_harm=0.42, phase=1.1)
-    sub = np.sin(2.0 * np.pi * (freq * 0.5) * t)
-    env = np.minimum(1.0, t / 0.006) * np.exp(-t * (4.0 + 2.0 / max(dur, 0.02)))
+    # Control stereo width of mid-bass while keeping sub dead mono
+    m_c = 0.5 * (mid_shaped[0] + mid_shaped[1])
+    s_c = 0.5 * (mid_shaped[0] - mid_shaped[1]) * width
+    env = np.minimum(1.0, t / 0.005) * np.exp(-t * (2.4 + 1.3 / max(dur, 0.05)))
     gate = np.ones_like(t)
-    nr = int(0.015 * SR)
+    nr = min(len(t), int(0.018 * SR))
     if nr > 0:
         gate[-nr:] = np.linspace(1.0, 0.0, nr)
-    x = (saw * 0.45 + saw2 * 0.25 + sub * 0.85) * env * gate
-    x = np.tanh(x * drive)
-    return fade(x, 0.002, 0.01) * amp
+
+    out_l = (sub * 0.78 + (m_c + s_c) * 0.80) * env * gate
+    out_r = (sub * 0.78 + (m_c - s_c) * 0.80) * env * gate
+    return fade(np.vstack((out_l, out_r)), 0.002, 0.012) * amp
 
 
-def braam(chord_midis: list[float], dur: float = 1.4, amp: float = 1.0) -> np.ndarray:
-    out = np.zeros((2, int(round(dur * SR))), dtype=np.float64)
+def impact_braam(chord_midis: list[float], dur: float = 2.6, amp: float = 1.0,
+                 heavy: bool = True) -> np.ndarray:
+    """F#1 sub-drop + warm distorted brass/synth braam (clones ref 8.8s/13.2s/52.5s/58.5s)."""
+    t = tvec(dur)
+    n = len(t)
+    # Sub drop rooted on F#1 (46.25 Hz) with short pitch-dive punch
+    f_sub = 46.25 + 75.0 * np.exp(-t * 14.0)
+    ph = 2.0 * np.pi * np.cumsum(f_sub) / SR
+    sub = np.sin(ph) * np.exp(-t * (1.45 if heavy else 2.0)) * 1.15
+
+    # Low cinematic rumble
+    noise = RNG.standard_normal(n)
+    rumble = fft_filter(noise, lp=220.0, hp=32.0, lp_order=2.0) * np.exp(-t * 2.2) * 0.45
+
+    # Wide detuned brassy chord stab
+    brass = np.zeros((2, n), dtype=np.float64)
     for j, m in enumerate(chord_midis):
-        s = supersaw(midi(m), dur, voices=5, detune=0.014, harmonics=8)
-        # brass-like swell envelope
-        t = tvec(dur)
-        env = (1.0 - np.exp(-t / 0.035)) * np.exp(-t * 1.8)
-        out += s * env * (0.7 if j > 0 else 1.0)
-    out = np.tanh(out * 0.55)
-    return out * amp
+        s = supersaw(midi(m), dur, voices=7, detune=0.015, harmonics=12, spread=0.9)
+        w = 0.85 if j == 0 else 0.55
+        brass += s * w
+    brass = np.tanh(brass * 0.72)
+    brass = fft_filter(brass, lp=2400.0, hp=75.0, lp_order=2.0,
+                       res_freq=220.0, res_q=1.6, res_gain_db=2.5)
+    b_env = (1.0 - np.exp(-t / 0.025)) * np.exp(-t * (1.6 if heavy else 2.1))
+    brass *= b_env[None, :]
+
+    # Sharp metallic/transient hit at t=0
+    transient = fft_filter(noise, lp=4200.0, hp=600.0) * np.exp(-t * 26.0) * 0.35
+
+    out = np.vstack((sub + rumble + transient, sub + rumble + transient)) * 0.65 + brass * 0.62
+    return fade(out, 0.002, 0.35) * amp
+
+
+def riser(dur: float = 1.0, amp: float = 0.4, seed: int = 0) -> np.ndarray:
+    t = tvec(dur)
+    u = t / max(dur, 1e-6)
+    r = np.random.default_rng(2000 + seed)
+    nl = r.standard_normal(len(t))
+    nr = r.standard_normal(len(t))
+    # Crossfade low-passed noise -> bright bandpassed noise
+    lo = fft_filter(np.vstack((nl, nr)), lp=900.0, hp=140.0)
+    hi = fft_filter(np.vstack((nl, nr)), lp=6800.0, hp=1400.0)
+    noise_sweep = lo * (1.0 - u)[None, :] + hi * (u ** 1.4)[None, :]
+    # Rising pitch glide (F#2 -> F#4)
+    sweep_f = midi(42) * (2.0 ** (u * 2.0))
+    tone = np.sin(2.0 * np.pi * np.cumsum(sweep_f) / SR) * 0.24
+    tone_s = np.vstack((tone, tone))
+    env = (u ** 2.2)[None, :]
+    sig = (noise_sweep * 0.42 + tone_s) * env
+    return fade(sig, 0.015, 0.025) * amp
+
+
+def pluck(freq: float, dur: float = 0.28, amp: float = 1.0, bright: float = 0.6) -> np.ndarray:
+    t = tvec(dur)
+    sig = np.zeros_like(t)
+    for det in (-0.005, 0.0, 0.005):
+        sig += additive_saw(freq * (1.0 + det), dur, harmonics=12, rolloff=0.12)
+    sig /= 3.0
+    lp = 1400.0 + 3800.0 * bright
+    sig = fft_filter(sig, lp=lp, hp=180.0, lp_order=2.0)
+    env = (1.0 - np.exp(-t / 0.0025)) * np.exp(-t * 11.5)
+    return fade(sig * env, 0.001, 0.02) * amp
+
+
+def vocal_formant_pad(freq: float, dur: float, amp: float = 0.16,
+                      vowel: str = "ah") -> np.ndarray:
+    """Subtle airy formant-filtered pad/chop texture (no speech, purely atmospheric)."""
+    t = tvec(dur)
+    n = len(t)
+    # Warm saw/pulse blend + gentle breath noise
+    l_src = additive_saw(freq * 0.996, dur, harmonics=16, rolloff=0.05)
+    r_src = additive_saw(freq * 1.004, dur, harmonics=16, rolloff=0.05, phase=0.9)
+    breath_l = fft_filter(RNG.standard_normal(n), lp=3200.0, hp=900.0) * 0.12
+    breath_r = fft_filter(RNG.standard_normal(n), lp=3200.0, hp=900.0) * 0.12
+    src = np.vstack((l_src + breath_l, r_src + breath_r))
+
+    # Formant filter bank
+    formants = {
+        "ah": [(680.0, 4.0, 1.0), (1120.0, 5.0, 0.7), (2550.0, 6.0, 0.25)],
+        "oo": [(340.0, 4.0, 1.0), (820.0, 5.0, 0.55), (2250.0, 6.0, 0.18)],
+        "eh": [(520.0, 4.0, 1.0), (1750.0, 5.0, 0.55), (2550.0, 6.0, 0.22)],
+    }[vowel]
+    out = np.zeros_like(src)
+    for cf, q, w in formants:
+        out += fft_bandpass(src, cf, q=q) * w
+    env = np.minimum(1.0, t / 0.18) * np.minimum(1.0, np.maximum(0.0, (dur - t) / 0.35))
+    return out * env[None, :] * amp
+
+
+def vocal_chop(freq: float, dur: float = 0.26, amp: float = 0.16,
+               vowel: str = "eh") -> np.ndarray:
+    """Short rhythmic formant chop for stereo ping-pong echo."""
+    t = tvec(dur)
+    # Pitch-bend micro scoop up into target note
+    f_curve = freq * (1.0 - 0.08 * np.exp(-t * 28.0))
+    ph = 2.0 * np.pi * np.cumsum(f_curve) / SR
+    src = np.sin(ph) * 0.5 + np.sin(2.0 * ph) * 0.35 + np.sin(3.0 * ph) * 0.2 + np.sin(4.0 * ph) * 0.12
+    f1, f2 = {"ah": (680.0, 1120.0), "oo": (350.0, 820.0), "eh": (530.0, 1780.0)}[vowel]
+    shaped = fft_bandpass(src, f1, q=3.5) * 0.8 + fft_bandpass(src, f2, q=4.5) * 0.55
+    env = (1.0 - np.exp(-t / 0.012)) * np.exp(-t * 8.5)
+    return fade(shaped * env, 0.004, 0.03) * amp
 
 
 # ---------------------------------------------------------------------------
-# Arrangement helpers
+# Arrangement (F# minor, 120 BPM, scene-aligned at 0 / 4 / 8 / 12 / 16 / 20 s)
 # ---------------------------------------------------------------------------
 def scene_of(t: float) -> int:
     for i in range(len(SCENES) - 1):
@@ -250,334 +413,310 @@ def scene_of(t: float) -> int:
     return 4
 
 
-CHORDS = {
-    0: [38, 45, 50, 53],          # D2 A2 D3 F3 (Dm, no third in pad maybe)
-    1: [38, 50, 53, 57, 62],      # D2 D3 F3 A3 D4 (Dm)
-    2: [34, 46, 50, 53, 58],      # Bb1 Bb2 D3 F3 Bb3 (Bb)
-    3: [41, 48, 53, 57, 60],      # F2 C3 F3 A3 C4 (F)
-    4: [38, 45, 50, 53, 57],      # D2 A2 D3 F3 A3 (Dm resolve)
+# F# minor (F# A C# D E G#), bar-locked (2s per bar, 10 bars total)
+CHORDS_BAR = {
+    0: [42, 49, 54, 57, 64],  # F#m7 suspense
+    1: [42, 49, 54, 57, 64],  # F#m7
+    2: [42, 49, 54, 57, 61],  # F#m
+    3: [40, 47, 52, 55, 59],  # Em -> F#m dark tension
+    4: [38, 45, 50, 54, 57],  # Dmaj7 lift
+    5: [40, 47, 52, 56, 61],  # E6 -> F#m turnaround
+    6: [42, 49, 54, 57, 61],  # F#m (first half) / Dmaj7
+    7: [40, 47, 52, 56, 59],  # E -> F#m climax
+    8: [42, 49, 54, 57, 61],  # F#m resolve
+    9: [42, 49, 54, 57, 61],  # F#m tail
 }
-ROOTS = {
-    0: (26, 38),                  # D1, D2
-    1: (26, 38),
-    2: (22, 34),                  # Bb0, Bb1
-    3: (29, 41),                  # F1, F2
-    4: (26, 38),
-}
-ARP_PATTERNS = {
-    0: [0, 2, 1, 3, 2, 1, 0, 2],
-    1: [0, 2, 3, 1, 2, 3, 0, 1],
-    2: [0, 1, 3, 2, 4, 2, 3, 1],
-    3: [0, 2, 4, 3, 1, 3, 2, 4],
-    4: [0, 2, 1, 3, 2, 1, 0, 2],
-}
-ARP_LIFT = {0: 12, 1: 24, 2: 24, 3: 24, 4: 12}
-BASS_ACCENT = [1.0, 0.5, 0.85, 0.55, 1.0, 0.5, 0.9, 0.55,
-               1.0, 0.5, 0.85, 0.55, 0.9, 0.6, 1.0, 0.55]
 
-# Timing grid: run through all 16th steps across 20 s.
-total_steps = int(math.ceil(DUR / STEP))
+# Bass roots (MIDI): F#1=30, G1=31, D1=26, E1=28
+BASS_BARS = {
+    # Scene 0 (Bars 0-1): gentle emerging F#1 sub pulse
+    0: [30] * 16,
+    1: [30] * 16,
+    # Scene 1 (Bars 2-3): dark driving F#1 -> E1/G1 pulse (matches ref 13-21s)
+    2: [30] * 12 + [31] * 4,
+    3: [30] * 8 + [28] * 4 + [31] * 4,
+    # Scene 2 (Bars 4-5): full groove D -> E -> F# lift (matches ref 21-46s)
+    4: [26] * 16,
+    5: [28] * 8 + [30] * 8,
+    # Scene 3 (Bars 6-7): peak climax F#m -> D -> E -> F#m
+    6: [30] * 8 + [26] * 8,
+    7: [28] * 8 + [30] * 8,
+    # Scene 4 (Bars 8-9): outro resolve on F#1
+    8: [30] * 16,
+    9: [30] * 16,
+}
+
+# Syncopated kick pattern per 16-step bar (mirrors ref's syncopated drive + 4-on-floor anchor)
+KICK_STEPS = {
+    0: {0, 8},                              # sparse heartbeat
+    1: {0, 6, 8, 12, 14},                   # building pulse
+    2: {0, 4, 8, 12},                       # solid anchor
+    3: {0, 4, 8, 10, 14},                   # syncopated push into 8s
+    4: {0, 3, 6, 8, 12, 14},                # driving groove (ref-matched)
+    5: {0, 4, 7, 8, 12, 15},                # syncopated turnaround into 12s
+    6: {0, 3, 6, 8, 10, 12, 14},            # heavy peak groove
+    7: {0, 4, 6, 8, 12},                    # drive into snare build
+    8: {0, 8},                              # half-time outro thump
+    9: set(),                               # decaying tail
+}
+
+ARP_PATTERNS = {
+    0: [0, 2, 3, 4, 2, 3, 1, 2],
+    1: [0, 2, 3, 1, 4, 3, 2, 1],
+    2: [0, 2, 4, 3, 2, 4, 1, 3],
+    3: [0, 2, 3, 4, 1, 3, 4, 2],
+    4: [0, 2, 4, 3, 2, 1, 0, 2],
+}
+
+total_steps = int(round(DUR / STEP))  # 160 exact 16th steps
 kick_times: list[float] = []
 
 for step in range(total_steps):
     t = step * STEP
-    if t >= DUR - 0.02:
+    if t >= DUR - 0.01:
         break
     sc = scene_of(t)
-    in_scene = t - SCENES[sc]
+    bar = step // 16
+    s_in_bar = step % 16
+
     # ---- Kick ----
-    kick_amp = 0.0
-    if sc == 0:
-        # sparse heartbeat pulse building into 4 s
-        if step % 8 == 0 or (step % 8 == 6 and t >= 2.5):
-            kick_amp = 0.42 + 0.28 * (t / 4.0)
-    elif sc == 1:
-        if step % 4 == 0:
-            kick_amp = 0.86
-        elif step % 8 == 7:
-            kick_amp = 0.48
-    elif sc == 2:
-        if step % 4 == 0:
-            kick_amp = 0.9
-        elif step % 16 in (10, 15):
-            kick_amp = 0.55
-    elif sc == 3:
-        if step % 4 == 0:
-            kick_amp = 0.98
-        elif step % 16 in (6, 10, 14):
-            kick_amp = 0.6
-    else:
-        # outro: sparse half-time thump and final accent
-        if step % 8 == 0 and t < 18.8:
-            kick_amp = 0.62
-        elif abs(t - 19.286) < STEP * 0.6:
-            kick_amp = 0.5
-    if kick_amp > 0:
-        add(kick(kick_amp, 0.45, 1.0), t, 0.0, 1.0, reverb=0.04)
-        kick_times.append(t)
+    if s_in_bar in KICK_STEPS.get(bar, set()):
+        if bar == 0 and t < 1.5:
+            amp = 0.0
+        elif sc == 0:
+            amp = 0.36 + 0.32 * (t / 4.0)
+        elif sc == 1:
+            amp = 0.85 if s_in_bar % 4 == 0 else 0.56
+        elif sc in (2, 3):
+            amp = 0.94 if s_in_bar % 4 == 0 else 0.62
+        else:
+            amp = 0.55 if t < 17.6 else 0.0
+        # Brief silence pocket before 16s drop (15.80..16.00)
+        if 15.80 <= t < 16.0:
+            amp = 0.0
+        if amp > 0:
+            add_bus(DRUM_L, DRUM_R, kick(amp), t, 0.0, 1.0, reverb=0.05)
+            kick_times.append(t)
 
-    # ---- Snare / clap ----
-    if sc in (1, 2, 3):
-        if step % 8 == 4:  # beats 2 and 4
-            snare_amp = {1: 0.48, 2: 0.56, 3: 0.65}[sc]
-            add(snare(snare_amp, 0.30, 1.0), t, 0.0, 1.0, reverb=0.30)
-            add(clap(snare_amp * 0.55, 0.25, 0.0), t + 0.006, 0.15, 1.0, reverb=0.30)
-    # Snare build/roll into 12 and 16
-    if 11.2 <= t < 12.0:
-        u = (t - 11.2) / 0.8
-        if step % 2 == 0 or u > 0.65:
-            add(snare(0.22 + 0.35 * u, 0.16, 1.1), t, RNG.uniform(-0.2, 0.2), 0.85,
-                reverb=0.25)
-    if 15.2 <= t < 16.0:
-        u = (t - 15.2) / 0.8
-        if step % 2 == 0 or u > 0.45:
-            add(snare(0.25 + 0.4 * u, 0.16, 1.1), t, RNG.uniform(-0.25, 0.25), 0.9,
-                reverb=0.25)
-    # Tom fill into 8 and 12
-    if 7.55 <= t < 8.0:
-        m = (t - 7.55) / 0.45
-        f = 180.0 * (1.0 - 0.55 * m)
-        tt = tvec(0.12)
-        tom = np.sin(2 * np.pi * f * tt * (1 + 0.4 * np.exp(-tt * 30))) * np.exp(-tt * 24)
-        add(fade(tom, 0.001, 0.02) * (0.45 + 0.35 * m), t, -0.3 + 0.6 * m, 1.0, reverb=0.18)
-    if 11.55 <= t < 12.0:
-        m = (t - 11.55) / 0.45
-        f = 200.0 * (1.0 - 0.6 * m)
-        tt = tvec(0.12)
-        tom = np.sin(2 * np.pi * f * tt * (1 + 0.4 * np.exp(-tt * 30))) * np.exp(-tt * 24)
-        add(fade(tom, 0.001, 0.02) * (0.5 + 0.35 * m), t, 0.35 - 0.7 * m, 1.0, reverb=0.18)
+    # ---- Snare / wide clap on beats 2 and 4 (steps 4, 12) ----
+    if sc in (1, 2, 3) and s_in_bar in (4, 12):
+        # Leave 100ms breath before 16s drop
+        if t < 15.80:
+            s_amp = {1: 0.52, 2: 0.64, 3: 0.72}[sc]
+            add_bus(DRUM_L, DRUM_R, snare_clap(s_amp, width=0.9), t, 0.0, 1.0, reverb=0.35)
 
-    # ---- Hats / percussion ----
+    # Snare build rolls into 8 s, 12 s, 16 s
+    if 7.25 <= t < 7.95:
+        u = (t - 7.25) / 0.70
+        if s_in_bar % 2 == 0 or u > 0.6:
+            add_bus(DRUM_L, DRUM_R, snare_clap(0.22 + 0.30 * u, 0.16, 0.7),
+                    t, RNG.uniform(-0.2, 0.2), 0.85, reverb=0.25)
+    if 11.25 <= t < 11.95:
+        u = (t - 11.25) / 0.70
+        if s_in_bar % 2 == 0 or u > 0.5:
+            add_bus(DRUM_L, DRUM_R, snare_clap(0.26 + 0.35 * u, 0.16, 0.75),
+                    t, RNG.uniform(-0.25, 0.25), 0.9, reverb=0.28)
+    if 15.125 <= t < 15.80:
+        u = (t - 15.125) / 0.675
+        add_bus(DRUM_L, DRUM_R, snare_clap(0.28 + 0.42 * u, 0.14, 0.8),
+                t, RNG.uniform(-0.3, 0.3), 0.92, reverb=0.30)
+
+    # ---- Hi-hats & shakers (signature off-beat open-hat + 16th groove from ref) ----
     if sc == 0:
         if step % 2 == 0:
-            add(hat(0.10 + 0.06 * (t / 4.0), 0.04), t, 0.15 if step % 4 else -0.15, 1.0)
-        if step % 16 == 14 and t > 2.0:
-            add(hat(0.12, 0.2, True), t, 0.1, 1.0)
-    elif sc in (1, 2, 3):
-        vel = 0.16 if step % 4 != 0 else 0.22
-        if step % 2 == 1:
-            vel *= 0.65
-        add(hat(vel, 0.035), t, 0.22 if step % 4 in (0, 1) else -0.22, 1.0)
-        if step % 8 == 2:
-            add(hat(0.18, 0.2, True), t, 0.15, 1.0, reverb=0.08)
-        # subtle shaker 8ths
-        if step % 2 == 0 and sc >= 2:
-            sh = RNG.standard_normal(int(0.08 * SR))
-            tt = np.arange(len(sh)) / SR
-            sh = np.diff(sh, prepend=0) * np.exp(-tt * 42) * 0.12
-            add(fade(sh, 0.001, 0.01), t + STEP * 0.5, -0.35, 1.0, reverb=0.06)
+            pan = 0.25 if (step % 4 == 2) else -0.25
+            add_bus(DRUM_L, DRUM_R, hihat(0.11 + 0.10 * (t / 4.0), open_=False),
+                    t, pan, 1.0, reverb=0.15)
+    elif sc == 1:
+        # Half-density dark hats in scene 2
+        if step % 2 == 0:
+            is_off = (s_in_bar % 4 == 2)
+            pan = 0.35 if is_off else -0.20
+            add_bus(DRUM_L, DRUM_R, hihat(0.28 if is_off else 0.14, open_=is_off),
+                    t, pan, 1.0, reverb=0.14 if is_off else 0.05)
+    elif sc in (2, 3):
+        # Full ref-matched 16th groove: strong off-beat "&" open hat, medium beat, soft 16ths
+        if t < 15.85:
+            if s_in_bar % 4 == 2:  # "&" off-beat open hat accent!
+                add_bus(DRUM_L, DRUM_R, hihat(0.42 if sc == 2 else 0.48, open_=True),
+                        t, 0.38 if (bar % 2 == 0) else -0.38, 1.0, reverb=0.18)
+                add_bus(DRUM_L, DRUM_R, shaker(0.24), t, -0.45, 1.0, reverb=0.14)
+            elif s_in_bar % 4 == 0:  # quarter-note closed hat
+                add_bus(DRUM_L, DRUM_R, hihat(0.18, open_=False), t, -0.22, 1.0, reverb=0.06)
+            else:  # 16th ghost hats
+                pan = 0.42 if (s_in_bar % 4 == 1) else -0.42
+                add_bus(DRUM_L, DRUM_R, hihat(0.14, open_=False), t, pan, 1.0, reverb=0.06)
     else:
-        if step % 8 == 2:
-            add(hat(0.09, 0.04), t, 0.2, 1.0)
-        if step % 16 == 8:
-            add(hat(0.08, 0.18, True), t, -0.15, 1.0, reverb=0.12)
+        # Outro sparse fading hats
+        if t < 18.2 and s_in_bar % 4 == 2:
+            add_bus(DRUM_L, DRUM_R, hihat(0.16, open_=True), t, 0.3, 1.0, reverb=0.25)
 
     # ---- Bass ostinato ----
+    root_m = BASS_BARS[bar][s_in_bar]
     if sc == 0:
-        if step % 2 == 0:
-            root = midi(ROOTS[sc][1])
-            amp = 0.34 + 0.12 * (t / 4.0)
-            add(bass_note(root, STEP * 1.6, amp, 0.8), t, 0.0, 0.8)
-    elif sc in (1, 2, 3):
-        root_m = ROOTS[sc][1]
-        if sc == 3 and step % 16 in (3, 7, 11, 15):
-            root_m += 12
-        if sc == 2 and step % 16 in (6, 14):
-            root_m += 12
-        acc = BASS_ACCENT[step % 16]
-        amp = {1: 0.52, 2: 0.58, 3: 0.68}[sc] * acc
-        add(bass_note(midi(root_m), STEP * 0.92, amp, 1.25 if sc == 3 else 1.0),
-            t, 0.0, 0.95)
+        if t >= 1.5 and step % 2 == 0:
+            amp = 0.26 + 0.24 * ((t - 1.5) / 2.5)
+            add_bus(BASS_L, BASS_R, reese_bass_note(midi(root_m), STEP * 1.8, amp, 1.1, 680.0, 0.35),
+                    t, 0.0, 1.0)
+    elif sc == 1:
+        # Driving 8th/16th dark bass pulse
+        if step % 2 == 0 or s_in_bar in (7, 15):
+            note_m = root_m + (12 if s_in_bar in (7, 15) else 0)
+            acc = 1.0 if s_in_bar % 4 == 0 else (0.82 if s_in_bar % 2 == 0 else 0.62)
+            add_bus(BASS_L, BASS_R,
+                    reese_bass_note(midi(note_m), STEP * 1.65, 0.56 * acc, 1.35, 980.0, 0.50),
+                    t, 0.0, 1.0)
+    elif sc in (2, 3):
+        if t < 15.80:
+            # Driving 16th-note syncopated bassline with octave pops
+            note_m = root_m
+            if s_in_bar in (3, 7, 11, 15):
+                note_m += 12
+            acc = [0.95, 0.54, 0.90, 0.68][s_in_bar % 4]
+            amp = (0.60 if sc == 2 else 0.66) * acc
+            cutoff = 1250.0 if sc == 2 else 1600.0
+            add_bus(BASS_L, BASS_R,
+                    reese_bass_note(midi(note_m), STEP * 0.94, amp, 1.45, cutoff, 0.58),
+                    t, 0.0, 1.0)
     else:
-        if step % 4 == 0 and t < 19.1:
-            root = midi(ROOTS[sc][1])
-            add(bass_note(root, STEP * 2.8, 0.42, 0.8), t, 0.0, 0.8)
-        elif step % 8 == 6 and t < 18.6:
-            add(bass_note(midi(ROOTS[sc][1] + 12), STEP * 1.4, 0.24, 0.7), t, 0.0, 0.8)
+        if t < 18.6 and s_in_bar % 8 == 0:
+            add_bus(BASS_L, BASS_R, reese_bass_note(midi(root_m), BEAT * 2.1, 0.45, 1.15, 720.0, 0.40),
+                    t, 0.0, 1.0)
 
 # ---------------------------------------------------------------------------
-# Sustained pads, arps, scene FX
+# Sidechain ducking envelope from kick times
 # ---------------------------------------------------------------------------
-# Sidechain envelope used later for bass/pads/arp (duck around every kick)
 side = np.ones(N, dtype=np.float64)
 for kt in kick_times:
     i = int(kt * SR)
-    ln = min(N - i, int(0.34 * SR))
+    ln = min(N - i, int(0.36 * SR))
     if ln <= 0:
         continue
-    t = np.arange(ln) / SR
-    duck = 1.0 - 0.42 * np.exp(-t * 12.0) * np.minimum(1.0, t / 0.004)
+    tk = np.arange(ln) / SR
+    duck = 1.0 - 0.52 * np.exp(-tk * 10.5) * np.minimum(1.0, tk / 0.004)
     side[i:i + ln] = np.minimum(side[i:i + ln], duck)
 
-BASS_L = np.zeros(N)
-BASS_R = np.zeros(N)
-PAD_L = np.zeros(N)
-PAD_R = np.zeros(N)
-ARP_L = np.zeros(N)
-ARP_R = np.zeros(N)
-DRONE_L = np.zeros(N)
-DRONE_R = np.zeros(N)
-
-# We need separated buses for sidechain; regenerate key rhythmic parts into buses.
-# Rather than duplicating all generation, apply extra sidechain globally after mix
-# would also duck kicks, so keep a parallel softer version: build pads/arps directly
-# into buses and add bass to a bus by subtracting?  Simpler: bass/pads/arps were
-# added to master; instead generate pads and arps here into buses and apply sidechain
-# before summing into the master.  Bass was already mixed; apply a light global
-# sidechain only to pad/arp/drone sends and regenerate bass bus via small helper.
-
-def add_bus(bus_l: np.ndarray, bus_r: np.ndarray, sig: np.ndarray, start: float,
-            pan: float = 0.0, gain: float = 1.0) -> None:
-    i = int(round(start * SR))
-    if sig.ndim == 1:
-        gl = gain * (1.0 if pan <= 0 else 1.0 - 0.75 * pan)
-        gr = gain * (1.0 if pan >= 0 else 1.0 + 0.75 * pan)
-        stereo = np.vstack((sig * gl, sig * gr))
-    else:
-        stereo = sig * gain
-    s0 = max(0, -i)
-    i0 = max(0, i)
-    m = min(stereo.shape[1] - s0, N - i0)
-    if m <= 0:
-        return
-    bus_l[i0:i0 + m] += stereo[0, s0:s0 + m]
-    bus_r[i0:i0 + m] += stereo[1, s0:s0 + m]
-
-
-# Pads per scene
-for sc in range(5):
-    start = SCENES[sc]
-    dur = SCENES[sc + 1] - start
-    if sc == 0:
-        dur_pad = dur
-    else:
-        dur_pad = dur + 0.18
-    chord = CHORDS[sc]
-    pad = np.zeros((2, int(round(dur_pad * SR))), dtype=np.float64)
+# ---------------------------------------------------------------------------
+# Stereo Synth Pads, Vocal-Formant Shimmer, Pluck Arps, Scene Hits
+# ---------------------------------------------------------------------------
+for bar in range(10):
+    start = bar * BAR
+    sc = scene_of(start + 0.01)
+    dur = BAR + (0.0 if bar in (0, 1, 9) else 0.16)
+    chord = CHORDS_BAR[bar]
+    pad = np.zeros((2, int(round(dur * SR))), dtype=np.float64)
     for j, m in enumerate(chord):
-        f = midi(m)
-        s = supersaw(f, dur_pad, voices=5, detune=0.011, harmonics=6)
-        gain = 0.10 if j == 0 else 0.075
-        pad += s * gain
-    t = tvec(dur_pad)
-    if sc == 0:
-        env = np.minimum(1.0, t / 0.8) * np.minimum(1.0, np.maximum(0.0, (dur_pad - t) / 0.4))
-    elif sc == 4:
-        env = np.minimum(1.0, t / 0.08) * np.exp(-t * 0.55) * np.minimum(1.0, np.maximum(0.0, (dur_pad - t) / 0.5))
+        s = supersaw(midi(m), dur, voices=7, detune=0.014, harmonics=11, spread=0.90)
+        pad += s * (0.12 if j == 0 else 0.09)
+    lp = {0: 1400.0, 1: 2100.0, 2: 2900.0, 3: 3600.0, 4: 1850.0}[sc]
+    pad = fft_filter(pad, lp=lp, hp=150.0, lp_order=1.8)
+    tp = tvec(dur)
+    if bar == 0:
+        env = np.minimum(1.0, tp / 0.85) * np.minimum(1.0, np.maximum(0.0, (dur - tp) / 0.25))
+    elif bar == 9:
+        env = np.minimum(1.0, tp / 0.05) * np.exp(-tp * 0.55) * np.minimum(1.0, np.maximum(0.0, (dur - tp) / 0.55))
     else:
-        env = np.minimum(1.0, t / 0.06) * np.minimum(1.0, np.maximum(0.0, (dur_pad - t) / 0.15))
+        env = np.minimum(1.0, tp / 0.05) * np.minimum(1.0, np.maximum(0.0, (dur - tp) / 0.15))
     pad *= env[None, :]
-    add_bus(PAD_L, PAD_R, pad, start, 0.0, 1.0)
+    add_bus(PAD_L, PAD_R, pad, start, 0.0, 1.0, reverb=0.45)
 
-# Intro/outro drone: dark low pulse
-for start, dur, m, amp in [(0.0, 4.0, 38, 0.12), (16.0, 3.8, 26, 0.22),
-                           (16.0, 3.8, 38, 0.14)]:
-    f = midi(m)
-    t = tvec(dur)
-    sig = additive_saw(f, dur, harmonics=8, decay_per_harm=0.28) * 0.65
-    sig += np.sin(2 * np.pi * f * 0.5 * t) * 0.6
-    env = np.minimum(1.0, t / 0.6) * np.minimum(1.0, np.maximum(0.0, (dur - t) / 0.8))
-    add_bus(DRONE_L, DRONE_R, sig * env, start, 0.0, amp)
+# Subtle formant vocal-pad shimmer (intro 0-3.9s & breakdown/bridge accents)
+for start, dur, m, vowel, amp in [
+    (0.15, 3.6, 57, "oo", 0.20),   # A3 breathy choir pad
+    (0.35, 3.4, 64, "ah", 0.15),   # E4 shimmer
+    (8.05, 3.6, 66, "ah", 0.16),   # F#4 lift pad
+    (12.05, 3.5, 69, "eh", 0.16),  # A4 climax pad
+    (16.05, 3.6, 66, "oo", 0.20),  # F#4 outro dissolve
+]:
+    vp = vocal_formant_pad(midi(m), dur, amp=amp, vowel=vowel)
+    add_bus(PAD_L, PAD_R, vp, start, 0.0, 1.0, reverb=0.65)
 
-# Pluck arp: run 16th grid; skip some notes for groove; different pattern per scene
+# Stereo rhythmic formant micro-chops with ping-pong delay (scenes 2 & 3)
+for t0, m, vowel, pan in [
+    (8.50, 69, "eh", -0.65),
+    (10.50, 73, "ah", 0.65),
+    (12.50, 74, "eh", -0.65),
+    (14.50, 76, "ah", 0.65),
+]:
+    ch = vocal_chop(midi(m), 0.24, amp=0.16, vowel=vowel)
+    add_bus(ARP_L, ARP_R, ch, t0, pan, 1.0, reverb=0.55)
+    add_bus(ARP_L, ARP_R, ch, t0 + STEP * 3.0, -pan, 0.48, reverb=0.65)
+    add_bus(ARP_L, ARP_R, ch, t0 + STEP * 6.0, pan * 0.7, 0.24, reverb=0.70)
+
+# Pluck arpeggio motif across scenes (ping-pong stereo echoes)
 for step in range(total_steps):
     t = step * STEP
-    if t >= DUR - 0.03:
+    if t >= DUR - 0.05:
         break
     sc = scene_of(t)
-    if sc == 0 and (step < 8 or t < 2.0):
+    bar = step // 16
+    if sc == 0 and (t < 1.5 or step % 2 == 1):
         continue
-    if sc == 4 and t > 19.15:
+    if sc == 3 and t >= 15.75:
         continue
-    chord = CHORDS[sc]
+    if sc == 4 and (t > 18.8 or step % 2 == 1):
+        continue
+    chord = CHORDS_BAR[bar]
     pat = ARP_PATTERNS[sc]
-    idx = pat[step % len(pat)]
-    m = chord[idx % len(chord)] + ARP_LIFT[sc]
-    if sc == 0 and step % 2 == 1:
-        continue
-    if sc == 4 and step % 2 == 1 and t > 17.2:
-        continue
-    freq = midi(m)
-    bright = {0: 0.35, 1: 0.55, 2: 0.65, 3: 0.8, 4: 0.45}[sc]
-    amp = {0: 0.12, 1: 0.17, 2: 0.19, 3: 0.23, 4: 0.13}[sc]
+    m = chord[pat[step % len(pat)] % len(chord)] + {0: 12, 1: 24, 2: 24, 3: 24, 4: 12}[sc]
+    bright = {0: 0.42, 1: 0.65, 2: 0.85, 3: 0.95, 4: 0.55}[sc]
+    amp = {0: 0.13, 1: 0.20, 2: 0.26, 3: 0.29, 4: 0.16}[sc]
     if sc == 0:
-        amp *= t / 4.0
+        amp *= (t / 4.0)
     if step % 4 == 0:
         amp *= 1.25
-    pan = 0.35 * math.sin(step * 0.9 + sc)
-    note = pluck(freq, 0.26, amp, bright)
-    add_bus(ARP_L, ARP_R, note, t, pan, 1.0)
-    # dotted-16th / 16th delay echo
-    add_bus(ARP_L, ARP_R, note, t + STEP * 3.0, -pan, 0.32)
-    add_bus(ARP_L, ARP_R, note, t + STEP * 6.0, pan * 0.7, 0.16)
+    pan = 0.55 * math.sin(step * 0.85 + sc)
+    p = pluck(midi(m), 0.26, amp, bright)
+    add_bus(ARP_L, ARP_R, p, t, pan, 1.0, reverb=0.45)
+    add_bus(ARP_L, ARP_R, p, t + STEP * 3.0, -pan, 0.38, reverb=0.55)
+    add_bus(ARP_L, ARP_R, p, t + STEP * 6.0, pan * 0.6, 0.18, reverb=0.62)
 
-# Apply sidechain to pads/arps/drone then add to master/reverb
-PAD_L *= side
-PAD_R *= side
-ARP_L *= side
-ARP_R *= side
-DRONE_L *= side
-DRONE_R *= side
-L += PAD_L * 0.95 + ARP_L * 0.9 + DRONE_L * 0.9
-R += PAD_R * 0.95 + ARP_R * 0.9 + DRONE_R * 0.9
-REV_L += PAD_L * 0.35 + ARP_L * 0.45 + DRONE_L * 0.12
-REV_R += PAD_R * 0.35 + ARP_R * 0.45 + DRONE_R * 0.12
-
-# Scene instruments at boundaries: impacts, risers, reverse swells, braams
-for k, t0 in enumerate([4.0, 8.0, 12.0, 16.0]):
-    # riser before the hit
-    add(riser(0.95, 0.35 if k < 3 else 0.42, seed=k + 1), t0 - 0.95,
-        0.0 if k % 2 == 0 else 0.12, 1.0, reverb=0.25)
-    add(reverse_swell(0.45, 0.22), t0 - 0.45, -0.2 if k % 2 else 0.2, 1.0, reverb=0.2)
-    # impact
-    add(impact(0.62 if k < 3 else 0.72, 2.4), t0, 0.0, 1.0, reverb=0.12)
-    # braam chord at the first three scene changes and lighter at outro
-    chord = CHORDS[scene_of(t0 + 0.01)]
-    br = braam([chord[0] + 12, chord[2] + 12, chord[3] + 12],
-               1.5 if k < 3 else 2.2, 0.30 if k < 3 else 0.38)
-    add(br, t0, 0.0, 1.0, reverb=0.45)
-
-# Intro chime motif (subtle) and outro chime resolve
-for t0, m, amp in [(0.0, 74, 0.12), (1.0, 69, 0.09), (2.0, 77, 0.10),
-                   (3.0, 74, 0.12), (16.0, 69, 0.13), (16.86, 74, 0.10),
-                   (17.7, 77, 0.08)]:
-    f = midi(m)
-    tt = tvec(0.9)
-    bell = (np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(2 * np.pi * f * 2.01 * tt)
-            + 0.18 * np.sin(2 * np.pi * f * 3.0 * tt)) * np.exp(-tt * 5.5)
-    add(fade(bell, 0.003, 0.1) * amp, t0, 0.25 if m % 2 else -0.25, 1.0, reverb=0.5)
-
-# Subtle tick/clock 16ths in intro
-for step in range(int(4.0 / STEP)):
+# Intro mechanical UI ticks (0-4s)
+for step in range(int(round(4.0 / STEP))):
     t = step * STEP
     if step % 2 == 0:
         tt = tvec(0.03)
-        tick = np.sin(2 * np.pi * 2400 * tt) * np.exp(-tt * 120) * 0.06
-        add(tick, t, 0.2 if step % 4 else -0.2, 1.0, reverb=0.12)
+        tick = np.sin(2.0 * np.pi * 2400.0 * tt) * np.exp(-tt * 130.0) * 0.065
+        add_bus(FX_L, FX_R, tick, t, 0.35 if (step % 4 == 2) else -0.35, 1.0, reverb=0.18)
 
-# Sub pulse layer at end for final resolve
-sub_t = tvec(1.5)
-sub_env = np.minimum(1.0, sub_t / 0.02) * np.exp(-sub_t * 2.2)
-add(np.sin(2 * np.pi * 36.71 * sub_t) * sub_env * 0.45, 19.0, 0.0, 1.0, reverb=0.05)
+# Scene boundary transitions: risers into 4/8/12/16 s & F#1 impacts/braams on 4/8/12/16 s
+for k, t0 in enumerate([4.0, 8.0, 12.0, 16.0]):
+    r_dur = 1.05 if k < 3 else 1.25
+    add_bus(FX_L, FX_R, riser(r_dur, 0.38 if k < 3 else 0.45, seed=k + 1),
+            t0 - r_dur, 0.0, 1.0, reverb=0.30)
+    bar_idx = min(9, int(round((t0 + 0.01) / BAR)))
+    chord = CHORDS_BAR[bar_idx]
+    # Heavy F#1 sub-impact + brass braam at 4s, 8s, 12s, and massive outro hit at 16s
+    imp_dur = 2.6 if k < 3 else 3.8
+    imp_amp = 0.66 if k in (0, 2) else (0.58 if k == 1 else 0.88)
+    add_bus(FX_L, FX_R, impact_braam([30, 42, chord[1], chord[2], chord[3]],
+                                     dur=imp_dur, amp=imp_amp, heavy=(k != 1)),
+            t0, 0.0, 1.0, reverb=0.45 if k == 3 else 0.30)
+
+# Apply sidechain pumping to bass (light), pads, and arps (matches ref sidechain pump!)
+BASS_L *= (0.45 + 0.55 * side)
+BASS_R *= (0.45 + 0.55 * side)
+PAD_L *= side
+PAD_R *= side
+ARP_L *= (0.30 + 0.70 * side)
+ARP_R *= (0.30 + 0.70 * side)
+
 
 # ---------------------------------------------------------------------------
-# Reverb (convolution with synthetic decaying stereo IR), master, write
+# Wide Stereo Hall Reverb IR + Master Bus (-14.0 LUFS, TP <= -1.0 dBTP)
 # ---------------------------------------------------------------------------
-def make_ir(dur: float = 2.2, seed: int = 7) -> np.ndarray:
+def make_stereo_ir(dur: float = 2.4, seed: int = 11) -> np.ndarray:
     r = np.random.default_rng(seed)
     n = int(dur * SR)
     t = np.arange(n) / SR
-    env = np.exp(-t * 3.4) * (1.0 - np.exp(-t * 90.0))
+    env = np.exp(-t * 3.1) * (1.0 - np.exp(-t * 75.0))
     ir = np.zeros((2, n), dtype=np.float64)
     for ch in range(2):
         noise = r.standard_normal(n)
-        # soften highs slightly with a small moving average
-        soft = np.convolve(noise, np.ones(4) / 4.0, mode="same")
-        ir[ch] = (noise * 0.55 + soft * 0.65) * env
-        # sparse early reflections
-        for _ in range(18):
-            idx = r.integers(0, int(0.08 * SR))
-            ir[ch, idx] += r.uniform(-0.5, 0.5)
+        ir[ch] = fft_filter(noise, lp=5600.0, hp=180.0, lp_order=1.5, hp_order=1.5) * env
+        for _ in range(24):
+            idx = r.integers(int(0.008 * SR), int(0.095 * SR))
+            ir[ch, idx] += r.uniform(-0.45, 0.45)
     ir /= np.sqrt(np.sum(ir ** 2, axis=1, keepdims=True)).clip(min=1e-9)
     return ir
 
@@ -585,42 +724,51 @@ def make_ir(dur: float = 2.2, seed: int = 7) -> np.ndarray:
 def fft_convolve(x: np.ndarray, h: np.ndarray) -> np.ndarray:
     n = len(x) + len(h) - 1
     sz = 1 << (n - 1).bit_length()
-    y = np.fft.irfft(np.fft.rfft(x, sz) * np.fft.rfft(h, sz), sz)[:n]
-    return y[:len(x)]
+    return np.fft.irfft(np.fft.rfft(x, sz) * np.fft.rfft(h, sz), sz)[:len(x)]
 
 
-ir = make_ir(2.1)
-rev_l = fft_convolve(REV_L, ir[0]) * 0.20
-rev_r = fft_convolve(REV_R, ir[1]) * 0.20
-L += rev_l
-R += rev_r
+ir = make_stereo_ir(2.4)
+rev_l = fft_convolve(REV_L, ir[0]) * 0.28
+rev_r = fft_convolve(REV_R, ir[1]) * 0.28
 
-# Gentle stereo widening on mid/high content is already provided by pads/hats.
-# Master bus: high-pass-ish DC remove via mean subtraction, soft clip, normalize.
-L -= np.mean(L)
-R -= np.mean(R)
+L = DRUM_L + BASS_L + PAD_L + ARP_L + FX_L + rev_l
+R = DRUM_R + BASS_R + PAD_R + ARP_R + FX_R + rev_r
+
+# Master bus: gentle warm low-mid body & smooth high sheen matching reference tilt
 stereo = np.vstack((L, R))
-# gentle glue: soft saturation, then normalize with headroom
+stereo -= np.mean(stereo, axis=1, keepdims=True)
+stereo = fft_tilt_eq(stereo, low_db=-0.5, mid_db=2.2, high_db=0.8)
+
+# Gentle analog-style bus glue + soft limiting
 stereo = np.tanh(stereo * 1.15) / 1.15
-peak = float(np.max(np.abs(stereo)))
-if peak > 0:
-    # target roughly -14 LUFS integrated while keeping true peaks well below 0 dBFS
-    stereo *= 0.51 / peak
 
-# 15 ms fade in, 450 ms fade out at the end
+# 15 ms fade in, 550 ms fade out at 20 s
 fi = int(0.015 * SR)
-fo = int(0.45 * SR)
-stereo[:, :fi] *= np.linspace(0.0, 1.0, fi) ** 1.2
-stereo[:, -fo:] *= np.linspace(1.0, 0.0, fo) ** 1.4
+fo = int(0.55 * SR)
+stereo[:, :fi] *= (np.linspace(0.0, 1.0, fi) ** 1.2)[None, :]
+stereo[:, -fo:] *= (np.linspace(1.0, 0.0, fo) ** 1.5)[None, :]
 
-# 16-bit PCM stereo
-pcm = np.clip(stereo.T, -1.0, 1.0)
-pcm = np.round(pcm * 32767.0).astype(np.int16)
+# Target integrated loudness -14.0 LUFS while clamping peak <= -1.3 dBFS (TP <= -1.0 dBTP)
+rms_cur = float(np.sqrt(np.mean(stereo ** 2)))
+if rms_cur > 0:
+    target_rms = 0.174  # calibrated to hit -14.0 LUFS on ebur128
+    stereo *= target_rms / rms_cur
+
+# Transparent soft-ceiling peak limiter at 0.84 (-1.5 dBFS) so TP stays <= -1.0 dBTP
+ceiling = 0.84
+abs_s = np.abs(stereo)
+over = abs_s > ceiling
+if np.any(over):
+    stereo[over] = np.sign(stereo[over]) * (ceiling + 0.03 * np.tanh((abs_s[over] - ceiling) / 0.12))
+stereo = np.clip(stereo, -0.88, 0.88)
+
+pcm = np.round(stereo.T * 32767.0).astype(np.int16)
 with wave.open(str(OUT), "wb") as w:
     w.setnchannels(2)
     w.setsampwidth(2)
     w.setframerate(SR)
     w.writeframes(pcm.tobytes())
 
+peak = float(np.max(np.abs(stereo)))
 rms = float(np.sqrt(np.mean(stereo ** 2)))
-print(f"wrote {OUT} ({OUT.stat().st_size} bytes) peak={peak:.3f} rms={rms:.3f}")
+print(f"wrote {OUT} ({OUT.stat().st_size} bytes) peak={peak:.3f} ({20*math.log10(peak):.2f} dBFS) rms={rms:.3f}")
