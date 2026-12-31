@@ -2898,132 +2898,6 @@ fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
         }
         return .Some("".clone())
     }
-    if body.starts_with("(P)") && body.len() > 3 {
-        let target = body[3..body.len()].clone()
-        let indirect = env_get_scalar(env, target)
-        return .Some(env_get_scalar(env, indirect))
-    }
-    if body.starts_with("(q)") && body.len() > 3 {
-        let name = body[3..body.len()].clone()
-        let value = env_get_scalar(env, name)
-        return .Some(quote_zsh_basic(value))
-    }
-    // ${name/pat/repl} and ${name//pat/repl} substitution.
-    if body.len() > 2 {
-        let first = body.byte(0)
-        let c0 = if first >= 48 && first <= 57 { true } else if (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first == 95 { true } else { false }
-        if c0 {
-            let nb = std.bytes.of_str(body)
-            let nlen: u64 = if first >= 48 && first <= 57 {
-                let q = 0
-                while q < nb.len() && nb[q] >= 48 && nb[q] <= 57 { q += 1 }
-                q
-            } else {
-                let q = 0
-                while q < nb.len() {
-                    let cc = nb[q]
-                    if !((cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc == 95) { break }
-                    q += 1
-                }
-                q
-            }
-            let slash = body.find("/") catch { _ => 0 }
-            if slash > 0 && slash == nlen {
-                let name = body[0..slash].clone()
-                let dbl = slash + 1 < body.len() && body.byte(slash + 1) == 47
-                let pstart = if dbl { slash + 2 } else { slash + 1 }
-                let rest = if pstart <= body.len() { body[pstart..body.len()].clone() } else { "" }
-                let slash2 = rest.find("/") catch { _ => rest.len() }
-                let pat_raw = rest[0..slash2].clone()
-                let repl = if slash2 < rest.len() { rest[slash2 + 1..rest.len()].clone() } else { "" }
-                let val = if is_numeric_name(name.clone()) {
-                    let idx = std.num.parse_u64(name) catch { _ => 0 }
-                    if idx > 0 && idx <= env.positional.len() { env.positional[idx - 1].clone() } else { "".clone() }
-                } else {
-                    env_get_scalar(env, name)
-                }
-                if pat_raw == "[^[:alpha:]]" {
-                    let outb = std.bytes.Bytes.new()
-                    let vb = std.bytes.of_str(val)
-                    let k: u64 = 0
-                    while k < vb.len() {
-                        let cc = vb[k]
-                        if (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) {
-                            outb.push_byte(cc)
-                        } else if repl.len() > 0 {
-                            outb.push_str(repl.clone())
-                        }
-                        k += 1
-                    }
-                    return .Some(outb.into_str_lossy())
-                }
-                if dbl {
-                    return .Some(replace_all_text(val, pat_raw, repl))
-                }
-                return .Some(val.replace(pat_raw, repl))
-            }
-        }
-    }
-    // ${"$(...)" /pat/repl}: quoted command substitution or plain value with
-    // slash pattern replacement.
-    if body.starts_with("\"") {
-        let b = std.bytes.of_str(body)
-        let n = b.len()
-        let end: u64 = 1
-        let found = false
-        let j: u64 = 1
-        while j < n {
-            if b[j] == 92 && j + 1 < n {
-                j += 2
-                continue
-            }
-            if b[j] == 34 {
-                end = j
-                found = true
-                break
-            }
-            j += 1
-        }
-        if found && end + 1 < n && b[end + 1] == 47 {
-            let val_expr = body[1..end].clone()
-            let eval_val = if val_expr.starts_with("$(") && val_expr.ends_with(")") && val_expr.len() >= 3 {
-                let inner = val_expr[2..val_expr.len() - 1].clone()
-                run_cmdsub_capture(mut env, inner, false)
-            } else {
-                val_expr.clone()
-            }
-            let rest = body[end + 2..n].clone()
-            let slash2 = rest.find("/") catch { _ => {
-                return .None
-            } }
-            let pat_raw = rest[0..slash2].clone()
-            let repl = rest[slash2 + 1..rest.len()].clone()
-            let pat = decode_ansi_pattern(pat_raw)
-            return .Some(replace_all_text(eval_val, pat, repl))
-        }
-        if found {
-            let val_expr = body[1..end].clone()
-            let eval_val = if val_expr.starts_with("$(") && val_expr.ends_with(")") && val_expr.len() >= 3 {
-                let inner = val_expr[2..val_expr.len() - 1].clone()
-                run_cmdsub_capture(mut env, inner, false)
-            } else if val_expr.starts_with("$") && val_expr.len() > 1 {
-                env_get_scalar(env, val_expr[1..val_expr.len()].clone())
-            } else {
-                val_expr.clone()
-            }
-            let rest = if end + 1 < n { body[end + 1..n].clone() } else { "".clone() }
-            if rest.len() == 0 { return .Some(eval_val) }
-            if rest.starts_with("%") || rest.starts_with("#") {
-                let tn = next_sub_var_n(mut env)
-                let tname = "__zshb_qtmp_${tn}"
-                env.vars.insert(tname.clone(), core.Variable.Scalar { value: eval_val, exported: false, readonly: false })
-                let w2 = core.Word { parts: [core.WordPart.Param { body: "${tname}${rest}", quote: core.QuoteKind.Double }] }
-                let vals = expand.expand_word_mut(mut env, w2) catch { _ => Vec.new<str>() }
-                let _ = env.vars.remove(tname)
-                return .Some(vals.get_cloned(0) ?? "".clone())
-            }
-        }
-    }
     .None
 }
 
@@ -3208,6 +3082,81 @@ fn strip_outer_double_quotes(s: str) -> str {
 /// Execute every command substitution in a word and replace it with the
 /// captured output: quoted substitutions become one literal, unquoted ones
 /// become a temporary array so IFS splitting follows normal array placement.
+/// Expand command substitutions embedded inside a ${...} body before the
+/// pure expand package evaluates it.
+fn preprocess_cmdsubs_in_body(mut env: core.Env, body: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if !body.contains("$(") && !body.contains("`") {
+        return body.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(body.len())
+    let i: u64 = 0
+    while i < body.len() {
+        let b = body.byte(i)
+        if b == 92 && i + 1 < body.len() {
+            out.push_byte(b)
+            out.push_byte(body.byte(i + 1))
+            i += 2
+            continue
+        }
+        if b == 39 {
+            let j = i + 1
+            while j < body.len() && body.byte(j) != 39 { j += 1 }
+            if j < body.len() { j += 1 }
+            out.push_str(slice_body(body.clone(), i, j))
+            i = j
+            continue
+        }
+        if b == 36 && i + 1 < body.len() && body.byte(i + 1) == 40
+            && !(i + 2 < body.len() && body.byte(i + 2) == 40) {
+            let depth: i64 = 1
+            let j = i + 2
+            let quote: u8 = 0
+            while j < body.len() {
+                let c = body.byte(j)
+                if quote == 0 {
+                    if c == 39 { quote = 39 }
+                    else if c == 34 { quote = 34 }
+                    else if c == 92 && j + 1 < body.len() { j += 2; continue }
+                    else if c == 40 { depth += 1 }
+                    else if c == 41 {
+                        depth -= 1
+                        if depth == 0 { break }
+                    }
+                } else if c == quote {
+                    quote = 0
+                } else if quote == 34 && c == 92 && j + 1 < body.len() {
+                    j += 2
+                    continue
+                }
+                j += 1
+            }
+            let inner = slice_body(body.clone(), i + 2, j)
+            let val = run_cmdsub_capture(mut env, inner, false)
+            out.push_str(val)
+            i = if j < body.len() { j + 1 } else { j }
+            continue
+        }
+        if b == 96 {
+            let j = i + 1
+            while j < body.len() && body.byte(j) != 96 { j += 1 }
+            let inner = slice_body(body.clone(), i + 1, j)
+            let val = run_cmdsub_capture(mut env, inner, true)
+            out.push_str(val)
+            i = if j < body.len() { j + 1 } else { j }
+            continue
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+fn slice_body(s: str, a: u64, b: u64) -> str {
+    if a >= b { return "" }
+    if b > s.len() { return s[a..s.len()].clone() }
+    s[a..b].clone()
+}
+
 fn prep_word(mut env: core.Env, w: core.Word, split_cmdsub: bool) -> (core.Word, Vec<str>, bool)
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
@@ -3293,9 +3242,10 @@ fn prep_word(mut env: core.Env, w: core.Word, split_cmdsub: bool) -> (core.Word,
                     handled = true
                 }
                 if !handled {
-                    match prep_special_param(mut env, body.clone()) {
+                    let body2 = preprocess_cmdsubs_in_body(mut env, body.clone())
+                    match prep_special_param(mut env, body2.clone()) {
                         .Some(lit) => parts.push(core.WordPart.Lit { text: lit, quote: core.QuoteKind.Single }),
-                        .None => parts.push(core.WordPart.Param { body, quote }),
+                        .None => parts.push(core.WordPart.Param { body: body2, quote }),
                     }
                 }
             }
@@ -3527,19 +3477,6 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
             _ => {}
         }
     }
-    // `${=x}` forces IFS word splitting for this expansion only.
-    if w.parts.len() == 1 {
-        match w.parts.get_cloned(0) {
-            .Some(core.WordPart.Param { body, .. }) => {
-                if body.starts_with("=") && body.len() > 1 {
-                    let name = body[1..body.len()].clone()
-                    let raw = env_get_scalar(env, name)
-                    return split_ifs(env, raw)
-                }
-            }
-            _ => {}
-        }
-    }
 
     for part in w.parts.clone() {
         match part {
@@ -3592,7 +3529,7 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
             })
             return Vec.new<str>()
         }
-        if e.message.contains("parameter not set") || e.message.contains("parameter null") || e.message.contains("parameter not set") {
+        if e.message.contains("parameter not set") || e.message.contains("parameter null") {
             env.vars.insert("__zshb_expand_err", core.Variable.Scalar {
                 value: e.message.clone(), exported: false, readonly: false,
             })
@@ -3601,7 +3538,14 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
             })
             return Vec.new<str>()
         }
-        expand_word_simple(mut env, pw)
+        let needle = zshb_render_word_raw(clone_word(w.clone()))
+        env.vars.insert("__zshb_expand_err", core.Variable.Scalar {
+            value: e.message.clone(), exported: false, readonly: false,
+        })
+        env.vars.insert("__zshb_expand_needle", core.Variable.Scalar {
+            value: needle, exported: false, readonly: false,
+        })
+        return Vec.new<str>()
     } }
     for tname in temps {
         let _ = env.vars.remove(tname)
@@ -3814,6 +3758,302 @@ fn array_literal_inner(w: core.Word) -> Option<str> {
     }
 }
 
+/// One parsed array-literal entry, possibly `[key]=value`/`[key]+=value`.
+pub struct ArrayKeyVal {
+    pub has_key: bool
+    pub key: str
+    pub append_elem: bool
+    pub value: str
+}
+
+fn zshb_is_lit_space(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+/// Split the raw text inside `(...)` into shell-like words without expanding.
+fn zshb_split_literal_words(inner: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    let n = inner.len()
+    while i < n {
+        while i < n && zshb_is_lit_space(inner.byte(i)) { i += 1 }
+        if i >= n { break }
+        let buf = std.bytes.Bytes.new()
+        let in_dq = false
+        let in_sq = false
+        let paren: i64 = 0
+        let brace: i64 = 0
+        while i < n {
+            let b = inner.byte(i)
+            if in_sq {
+                buf.push_byte(b)
+                i += 1
+                if b == 39 { in_sq = false }
+                continue
+            }
+            if in_dq {
+                buf.push_byte(b)
+                i += 1
+                if b == 92 && i < n { buf.push_byte(inner.byte(i)); i += 1; continue }
+                if b == 34 { in_dq = false }
+                continue
+            }
+            if b == 92 && i + 1 < n {
+                buf.push_byte(b); buf.push_byte(inner.byte(i + 1)); i += 2; continue
+            }
+            if b == 39 { in_sq = true; buf.push_byte(b); i += 1; continue }
+            if b == 34 { in_dq = true; buf.push_byte(b); i += 1; continue }
+            if b == 36 && i + 1 < n && inner.byte(i + 1) == 39 {
+                // $'...' ANSI-C quote
+                buf.push_byte(36); buf.push_byte(39); i += 2
+                while i < n {
+                    let cb = inner.byte(i)
+                    buf.push_byte(cb); i += 1
+                    if cb == 92 && i < n { buf.push_byte(inner.byte(i)); i += 1; continue }
+                    if cb == 39 { break }
+                }
+                continue
+            }
+            if b == 40 { paren += 1; buf.push_byte(b); i += 1; continue }
+            if b == 41 { if paren > 0 { paren -= 1 }; buf.push_byte(b); i += 1; continue }
+            if b == 123 { brace += 1; buf.push_byte(b); i += 1; continue }
+            if b == 125 { if brace > 0 { brace -= 1 }; buf.push_byte(b); i += 1; continue }
+            if zshb_is_lit_space(b) && paren == 0 && brace == 0 { break }
+            buf.push_byte(b); i += 1
+        }
+        out.push(std.text.from_utf8_lossy(buf.view_of()))
+    }
+    out
+}
+
+/// If raw is `[key]=value` or `[key]+=value`, return (key, append, value).
+fn zshb_parse_keyval_word(raw: str) -> Option<(str, bool, str)> {
+    if raw.len() < 3 || raw.byte(0) != 91 { return .None }
+    let n = raw.len()
+    let mut_i: u64 = 1
+    let depth: i64 = 1
+    let in_sq = false
+    let in_dq = false
+    while mut_i < n {
+        let b = raw.byte(mut_i)
+        if in_sq {
+            if b == 39 { in_sq = false }
+            mut_i += 1
+            continue
+        }
+        if in_dq {
+            if b == 92 && mut_i + 1 < n { mut_i += 2; continue }
+            if b == 34 { in_dq = false }
+            mut_i += 1
+            continue
+        }
+        if b == 92 && mut_i + 1 < n { mut_i += 2; continue }
+        if b == 39 { in_sq = true; mut_i += 1; continue }
+        if b == 34 { in_dq = true; mut_i += 1; continue }
+        if b == 91 { depth += 1 }
+        else if b == 93 {
+            depth -= 1
+            if depth == 0 { break }
+        }
+        mut_i += 1
+    }
+    if depth != 0 { return .None }
+    let key = zshb_slice_text(raw.clone(), 1, mut_i)
+    let rest = zshb_slice_text(raw.clone(), mut_i + 1, n)
+    if rest.starts_with("+=") {
+        return .Some((key, true, zshb_slice_text(rest, 2, rest.len())))
+    }
+    if rest.starts_with("=") {
+        return .Some((key, false, zshb_slice_text(rest, 1, rest.len())))
+    }
+    .None
+}
+
+fn zshb_has_keyval_syntax(inner: str) -> bool {
+    for raw in zshb_split_literal_words(inner.clone()) {
+        match zshb_parse_keyval_word(raw) {
+            .Some(_) => return true,
+            .None => {}
+        }
+    }
+    false
+}
+
+/// Expand one shell word text to a single string without filename generation.
+fn zshb_expand_word_text_str(mut env: core.Env, raw: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    if raw.len() == 0 { return "" }
+    let src = "__zshb_lit ${raw}"
+    let script = syntax.parse(src) catch { _ => return raw.clone() }
+    for cmd in script.commands {
+        match cmd {
+            .Simple(sc) => {
+                if sc.args.len() >= 2 {
+                    let w = sc.args.get_cloned(1) ?? core.Word { parts: [] }
+                    return exec_expand_str(mut env, w)
+                }
+            }
+            _ => {}
+        }
+    }
+    raw.clone()
+}
+
+/// Parse an array literal into entries, expanding keys/values appropriately.
+fn parse_array_literal_entries(mut env: core.Env, inner: str) -> (Vec<ArrayKeyVal>, bool)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+{
+    let out: Vec<ArrayKeyVal> = Vec.new<ArrayKeyVal>()
+    let has_kv = false
+    for raw in zshb_split_literal_words(inner.clone()) {
+        match zshb_parse_keyval_word(raw.clone()) {
+            .Some(kv) => {
+                has_kv = true
+                let key_exp = zshb_expand_word_text_str(mut env, kv.0.clone())
+                let val_exp = zshb_expand_word_text_str(mut env, kv.2.clone())
+                out.push(ArrayKeyVal { has_key: true, key: key_exp, append_elem: kv.1, value: val_exp })
+            }
+            .None => {
+                let elems = parse_array_elements(mut env, raw.clone())
+                if elems.len() == 0 && raw.len() > 0 {
+                    // empty quoted element still counts as one field when
+                    // produced by '' etc.; parse_array_elements handles it.
+                }
+                for e in elems {
+                    out.push(ArrayKeyVal { has_key: false, key: "", append_elem: false, value: e.clone() })
+                }
+            }
+        }
+    }
+    (out, has_kv)
+}
+
+/// Assign parsed array entries into an indexed or associative array.
+/// Returns an empty string on success or the diagnostic message.
+pub fn zshb_assign_keyvals(mut env: core.Env, base: str, overall_append: bool, entries: Vec<ArrayKeyVal>, assoc_mode: bool, array_mode: bool, export_flag: bool, readonly_flag: bool, local_flag: bool) -> str {
+    if env.is_readonly(base.clone()) {
+        return "read-only variable: ${base}"
+    }
+    let existing_is_assoc = match env.vars.lookup(base.clone()) {
+        .Some(core.Variable.Assoc { .. }) => true,
+        _ => false,
+    }
+    let existing_is_array = match env.vars.lookup(base.clone()) {
+        .Some(core.Variable.Array { .. }) => true,
+        _ => false,
+    }
+    let as_assoc = assoc_mode || (existing_is_assoc && !array_mode)
+    if as_assoc {
+        let any_plain = false
+        for e in entries.clone() { if !e.has_key { any_plain = true } }
+        if any_plain {
+            return "bad [key]=value syntax for associative array"
+        }
+        let map: Map<str, str> = if overall_append && existing_is_assoc {
+            match env.vars.lookup(base.clone()) {
+                .Some(core.Variable.Assoc { entries: old, .. }) => old.clone(),
+                _ => Map.new<str, str>(),
+            }
+        } else { Map.new<str, str>() }
+        for e in entries {
+            let old = map.lookup(e.key.clone()) ?? ""
+            let nv = if e.append_elem { "${old}${e.value}" } else { e.value.clone() }
+            map.insert(e.key.clone(), nv)
+        }
+        env.vars.insert(base.clone(), core.Variable.Assoc {
+            entries: map, exported: export_flag, readonly: readonly_flag,
+        })
+        let old_attrs = zshb_attr_raw(env, base.clone())
+        let attrs = zshb_attr_merge(old_attrs.clone(), if local_flag { "Al" } else { "A" })
+        zshb_attr_set(mut env, base, attrs)
+        return ""
+    }
+    // indexed array
+    let ksh = env.option_enabled("KSH_ARRAYS")
+    let zero_opt = env.option_enabled("KSH_ZERO_SUBSCRIPT")
+    let vals: Vec<str> = Vec.new<str>()
+    if overall_append {
+        match env.vars.lookup(base.clone()) {
+            .Some(core.Variable.Array { values: old, .. }) => {
+                for v in old.clone() { vals.push(v.clone()) }
+            }
+            .Some(core.Variable.Scalar { value: old, .. }) => { if old.len() > 0 { vals.push(old.clone()) } }
+            _ => {}
+        }
+    }
+    let cur: i64 = if overall_append { vals.len().to_i64() } else { 0 }
+    let mut_cur = cur
+    for e in entries {
+        let mut_idx0: i64 = mut_cur
+        if e.has_key {
+            let rawidx = expand.eval_arith_mut(mut env, e.key.clone()) catch { _ => zshb_eval_sub(mut env, e.key.clone()) }
+            if ksh {
+                mut_idx0 = rawidx
+            } else {
+                let raw1 = rawidx
+                if raw1 == 0 && zero_opt { raw1 = 1 }
+                if raw1 < 0 {
+                    mut_idx0 = vals.len().to_i64() + raw1
+                } else if raw1 > 0 {
+                    mut_idx0 = raw1 - 1
+                } else {
+                    mut_idx0 = 0
+                }
+            }
+        }
+        if mut_idx0 < 0 { mut_idx0 = 0 }
+        while vals.len().to_i64() <= mut_idx0 { vals.push("".clone()) }
+        if e.has_key && e.append_elem {
+            let old = vals.get_cloned(mut_idx0.to_u64()) ?? ""
+            vals[mut_idx0.to_u64()] = "${old}${e.value}"
+        } else {
+            vals[mut_idx0.to_u64()] = e.value.clone()
+        }
+        mut_cur = mut_idx0 + 1
+    }
+    env.vars.insert(base.clone(), core.Variable.Array {
+        values: vals, exported: export_flag, readonly: readonly_flag,
+    })
+    let old_attrs = zshb_attr_raw(env, base.clone())
+    let attrs = zshb_attr_merge(old_attrs.clone(), if local_flag { "al" } else { "a" })
+    zshb_attr_set(mut env, base, attrs)
+    ""
+}
+
+fn zshb_attr_merge(old: str, need: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < need.len() {
+        let b = need.byte(i)
+        if b != 97 && b != 65 {
+            if !zshb_str_has_byte(old.clone(), b) { out.push_byte(b) }
+        }
+        i += 1
+    }
+    // put type letter first
+    let k: u64 = 0
+    while k < need.len() {
+        let b = need.byte(k)
+        if b == 97 || b == 65 { out.push_byte(b); break }
+        k += 1
+    }
+    let j: u64 = 0
+    while j < old.len() {
+        let b = old.byte(j)
+        if b != 97 && b != 65 && !zshb_str_has_byte(need.clone(), b) { out.push_byte(b) }
+        j += 1
+    }
+    // keep l if requested in need
+    let m: u64 = 0
+    while m < need.len() {
+        let b = need.byte(m)
+        if b != 97 && b != 65 && zshb_str_has_byte(need.clone(), b) { out.push_byte(b) }
+        m += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
 /// Parse array element tokens through the real word parser/expander using a
 /// synthetic command, so quotes and `$` expansions keep their meaning.
 fn parse_array_elements(mut env: core.Env, inner: str) -> Vec<str>
@@ -3889,9 +4129,21 @@ fn zshb_assign_needle(raw_name: str, w: core.Word) -> str {
         raw_name.clone()
     }
     if stripped.contains("[") { return stripped.clone() }
-    match array_literal_inner(clone_word(w)) {
+    match array_literal_inner(clone_word(w.clone())) {
         .Some(_) => "${stripped}=(",
-        .None => if raw_name.ends_with("+") { "${stripped}+=" } else { "${stripped}=" },
+        .None => {
+            if w.parts.len() == 1 {
+                match (w.parts.get_cloned(0) ?? core.WordPart.Lit { text: "", quote: .Unquoted }) {
+                    .Lit { text, quote } => {
+                        if quote == core.QuoteKind.Unquoted && !text.contains("$") && text.len() > 0 && !raw_name.ends_with("+") {
+                            return "${stripped}=${text}"
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if raw_name.ends_with("+") { "${stripped}+=" } else { "${stripped}=" }
+        },
     }
 }
 
@@ -3938,7 +4190,9 @@ fn zshb_scalar_index_assign(mut env: core.Env, old: str, sub: str, append: bool,
             return "${zshb_slice_text(old.clone(), 0, l0)}${repl}${zshb_slice_text(old.clone(), h0, old.len())}"
         }
         .None => {
-            let idx = zshb_eval_sub(mut env, sub)
+            let idx0 = zshb_eval_sub(mut env, sub)
+            let zero_opt = env.option_enabled("KSH_ZERO_SUBSCRIPT")
+            let idx = if idx0 == 0 && zero_opt { 1 } else { idx0 }
             let pos1 = if idx < 0 { len + 1 + idx } else { idx }
             if pos1 < 1 {
                 return "${rhs}${old}"
@@ -4124,7 +4378,12 @@ fn zshb_array_index_assign(mut env: core.Env, base: str, sub: str, append: bool,
             }
         }
         .None => {
-            let idx = zshb_eval_sub(mut env, sub)
+            let idx_raw = zshb_eval_sub(mut env, sub)
+            let zero_opt = env.option_enabled("KSH_ZERO_SUBSCRIPT")
+            if !ksh && idx_raw == 0 && !zero_opt {
+                return zshb_assign_fail(env, needle, "${base}: assignment to invalid subscript range")
+            }
+            let idx = if !ksh && idx_raw == 0 && zero_opt { 1 } else { idx_raw }
             if ksh {
                 let zero: i64 = if idx >= 0 { idx } else { old_len + idx }
                 if append {
@@ -4207,19 +4466,23 @@ fn zshb_assoc_index_assign(mut env: core.Env, base: str, sub: str, append: bool,
     if env.is_readonly(base.clone()) {
         return zshb_assign_fail(env, needle, "read-only variable: ${base}")
     }
-    let is_slice = is_lit || sub.starts_with("(") || sub.contains(",")
+    let sub_t = sub.trim()
+    let is_slice = is_lit || sub_t.contains(",") || sub_t == "*" || sub_t == "@" ||
+        sub_t.starts_with("(i") || sub_t.starts_with("(I") || sub_t.starts_with("(r") ||
+        sub_t.starts_with("(R") || sub_t.starts_with("(K") || sub_t.starts_with("(k")
     if is_slice {
         return zshb_assign_fail(env, needle, "${base}: attempt to set slice of associative array")
     }
+    let key_clean = expand.expand_subscript_key(mut env, sub)
     let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
         .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
         _ => Map.new<str, str>(),
     }
     let exported = env.is_exported(base.clone())
     let readonly = env.is_readonly(base.clone())
-    let old_val = entries.lookup(sub.clone()) ?? ""
+    let old_val = entries.lookup(key_clean.clone()) ?? ""
     let new_val = if append { "${old_val}${scalar_val}" } else { scalar_val.clone() }
-    entries.insert(sub.clone(), new_val)
+    entries.insert(key_clean.clone(), new_val)
     env.vars.insert(base.clone(), core.Variable.Assoc {
         entries: entries.clone(), exported: exported, readonly: readonly,
     })
@@ -4366,6 +4629,14 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
                 .Some(core.Variable.Scalar { value, .. }) => value.clone(),
                 _ => "".clone(),
             }
+            let sub_t = sub.trim()
+            if !sub_t.contains(",") {
+                let idx_raw = zshb_eval_sub(mut env, sub_t.clone())
+                let zero_opt = env.option_enabled("KSH_ZERO_SUBSCRIPT")
+                if idx_raw == 0 && !zero_opt {
+                    return zshb_assign_fail(env, needle, "${base}: assignment to invalid subscript range")
+                }
+            }
             let newval = zshb_scalar_index_assign(mut env, old, sub, append, scalar_val)
             let attr_l = zshb_attr_has(env, base.clone(), "l")
             zshb_store_scalar(mut env, base, newval, if attr_l { "l" } else { "" })
@@ -4389,6 +4660,16 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
     }
     let lit_inner = array_literal_inner(clone_word(w))
     let is_lit = match lit_inner { .Some(_) => true, .None => false }
+    if is_lit {
+        let inner_kv = match array_literal_inner(clone_word(w)) { .Some(v) => v, .None => "" }
+        if zshb_has_keyval_syntax(inner_kv.clone()) {
+            let parsed = parse_array_literal_entries(mut env, inner_kv.clone())
+            let is_assoc_ex = match env.vars.lookup(name.clone()) { .Some(core.Variable.Assoc { .. }) => true, _ => false }
+            let msg = zshb_assign_keyvals(mut env, name.clone(), append, parsed.0, is_assoc_ex, false, env.is_exported(name.clone()), env.is_readonly(name.clone()), zshb_attr_has(env, name.clone(), "l"))
+            if msg.len() > 0 { return zshb_assign_fail(env, needle, msg) }
+            return 0
+        }
+    }
     let elems: Vec<str> = match lit_inner {
         .Some(inner) => parse_array_elements(mut env, inner),
         .None => Vec.new<str>(),
@@ -4498,11 +4779,23 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
                 .Some(core.Variable.Scalar { value, .. }) => parse_decimal_string(value),
                 _ => 0,
             }
-            let rhs = zshb_eval_sub(mut env, scalar_val)
+            let sv = scalar_val.trim()
+            let rhs = if sv.starts_with("0x") || sv.starts_with("0X") || sv.starts_with("-0x") || sv.starts_with("-0X") {
+                let neg = sv.starts_with("-")
+                let dig = if neg { zshb_slice_text(sv.clone(), 3, sv.len()) } else { zshb_slice_text(sv.clone(), 2, sv.len()) }
+                let mut_h: i64 = 0
+                let ii: u64 = 0
+                while ii < dig.len() {
+                    let bb = dig.byte(ii)
+                    let dv: i64 = if bb >= 48 && bb <= 57 { (bb - 48).to_i64() } else if bb >= 65 && bb <= 70 { (bb - 55).to_i64() } else if bb >= 97 && bb <= 102 { (bb - 87).to_i64() } else { 0 }
+                    mut_h = mut_h * 16 + dv
+                    ii += 1
+                }
+                if neg { 0 - mut_h } else { mut_h }
+            } else { zshb_eval_sub(mut env, scalar_val) }
             let res = if append { old + rhs } else { rhs }
-            let local_l = zshb_attr_has(env, name.clone(), "l")
-            let attrs = "i"
-            if local_l { attrs.push("l") }
+            let old_attrs = zshb_attr_raw(env, name.clone())
+            let attrs = if old_attrs.len() > 0 { old_attrs } else { "i".clone() }
             zshb_store_scalar(mut env, name, "${res}", attrs)
             return 0
         }
@@ -4513,11 +4806,11 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
             }
             let rhs = zshb_float_eval(env, scalar_val)
             let res = if append { old + rhs } else { rhs }
-            let stored = zshb_format_e(res)
-            let local_l = zshb_attr_has(env, name.clone(), "l")
-            let attrs = if is_f { "F" } else { "E" }
-            let mut_a = attrs.clone()
-            if local_l { mut_a.push("l") }
+            let stored = zshb_format_g(res)
+            let attrs_old = zshb_attr_raw(env, name.clone())
+            let attrs0 = if zshb_str_has_byte(attrs_old.clone(), 69) || zshb_str_has_byte(attrs_old.clone(), 70) { attrs_old.clone() } else { if is_f { "F" } else { "E" } }
+            let mut_a = attrs0.clone()
+            if !zshb_str_has_byte(mut_a.clone(), 108) && zshb_attr_has(env, name.clone(), "l") { mut_a.push("l") }
             zshb_store_scalar(mut env, name, stored, mut_a)
             return 0
         }
@@ -4533,8 +4826,10 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
         } else {
             scalar_val.clone()
         }
-        let local_l = zshb_attr_has(env, name.clone(), "l")
-        zshb_store_scalar(mut env, name, new_val, if local_l { "l" } else { "" })
+        let prev_attrs = zshb_attr_raw(env, name.clone())
+        let mut_keep = prev_attrs.clone()
+        if ex_kind == 2 { mut_keep = if zshb_attr_has(env, name.clone(), "l") { "l" } else { "" } }
+        zshb_store_scalar(mut env, name, new_val, mut_keep)
         return 0
     }
     0
@@ -4596,14 +4891,22 @@ fn scope_record_locals(mut env: core.Env, args: Vec<str>) needs { std.sys.Env, s
     let list = env_get_scalar(env, marker.clone())
     for a in args {
         if a.starts_with("-") { continue }
-        let nm = if a.contains("=") {
+        let raw_nm = if a.contains("=") {
             let eq = a.find("=") catch { _ => 0 }
             a[0..eq].clone()
         } else {
             a.clone()
         }
+        let mut_nm = raw_nm
+        if mut_nm.ends_with("+") { mut_nm = zshb_slice_text(mut_nm.clone(), 0, mut_nm.len() - 1) }
+        let lb = mut_nm.find("[") catch { _ => 0 }
+        let nm = if lb > 0 { zshb_slice_text(mut_nm.clone(), 0, lb) } else { mut_nm }
         if nm.len() == 0 { continue }
-        if !list.contains(nm.clone()) {
+        let present = false
+        for tok in list.split(" ") {
+            if tok == nm { present = true; break }
+        }
+        if !present {
             if list.len() > 0 { list.push(" ") }
             list.push(nm)
         }
@@ -6341,6 +6644,23 @@ fn redir_target_paths(mut env: core.Env, w: core.Word) -> Vec<str>
     paths
 }
 
+fn zshb_emit_plan_error(env: core.Env, msg: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let cap_err = env_get_scalar(env, "__zshb_cap_err")
+    let stderr_file = env_get_scalar(env, "__zshb_stderr_file")
+    let sink = if cap_err == "__parent_out__" || cap_err == "__zshb_stdout__" {
+        RedirSink.ParentOut
+    } else if cap_err == "__parent_err__" {
+        RedirSink.ParentErr
+    } else if cap_err.len() > 0 {
+        RedirSink.File { path: cap_err, append: true }
+    } else if stderr_file.len() > 0 {
+        RedirSink.File { path: stderr_file, append: true }
+    } else {
+        RedirSink.ParentErr
+    }
+    emit_stream(sink, msg)
+}
+
 fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     // Inside a command substitution or redirected compound command every
     // command's default stdout/stderr/stdin come from the active wrapper;
@@ -6713,7 +7033,7 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     let plan = make_redir_plan(mut env, redirs)
     if plan.had_error {
         if plan.error_msg.len() > 0 {
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
+            zshb_emit_plan_error(env, plan.error_msg.clone())
         }
         return er(1)
     }
@@ -7006,7 +7326,7 @@ fn run_external(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str,
     let plan = make_redir_plan(mut env, redirs)
     if plan.had_error {
         if plan.error_msg.len() > 0 {
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
+            zshb_emit_plan_error(env, plan.error_msg.clone())
         }
         return er(1)
     }
@@ -7201,22 +7521,26 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
         let plan = make_redir_plan(mut env, redirs)
         if plan.had_error {
             if plan.error_msg.len() > 0 {
-                std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
+                zshb_emit_plan_error(env, plan.error_msg.clone())
             }
             if env.option_enabled("POSIX_BUILTINS") && zshb_is_special_builtin(name.clone()) {
                 return er_exit(1)
             }
             return er(1)
         }
-        if (name == "typeset" || name == "declare") && zshb_decl_has_p(args.clone()) {
-            let printed = builtin_typeset_p(env, args.clone())
-            emit_stream(plan.out, printed)
-            emit_stream(plan.err, "")
-            return er(0)
+        let has_x = {
+            let found = false
+            for aa in args.clone() {
+                if aa.len() >= 2 && aa.byte(0) == 45 {
+                    let jj: u64 = 1
+                    while jj < aa.len() { if aa.byte(jj) == 120 { found = true; break }; jj += 1 }
+                }
+            }
+            found
         }
         if name == "local" {
             scope_record_locals(mut env, args.clone())
-        } else if zshb_scope_depth_raw(env) > 0 && !zshb_decl_has_g(args.clone()) {
+        } else if zshb_scope_depth_raw(env) > 0 && !zshb_decl_has_g(args.clone()) && !has_x {
             scope_record_locals(mut env, args.clone())
         }
         let lits: Vec<DeclLit> = Vec.new<DeclLit>()
@@ -7226,16 +7550,39 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
             let nm = if append {
                 zshb_slice_text(raw.clone(), 0, raw.len() - 1)
             } else { raw.clone() }
-            let elems: Vec<str> = match array_literal_inner(clone_word(a.1)) {
-                .Some(inner) => parse_array_elements(mut env, inner),
+            let elems: Vec<str> = Vec.new<str>()
+            let entries: Vec<ArrayKeyVal> = Vec.new<ArrayKeyVal>()
+            let has_kv = false
+            match array_literal_inner(clone_word(a.1)) {
+                .Some(inner) => {
+                    if zshb_has_keyval_syntax(inner.clone()) {
+                        let parsed = parse_array_literal_entries(mut env, inner.clone())
+                        for e in parsed.0.clone() { entries.push(e.clone()) }
+                        has_kv = true
+                    } else {
+                        let vals = parse_array_elements(mut env, inner.clone())
+                        for v in vals { elems.push(v.clone()) }
+                    }
+                }
                 .None => {
                     let one = exec_expand_str(mut env, clone_word(a.1))
-                    let v: Vec<str> = Vec.new<str>()
-                    if one.len() > 0 { v.push(one) }
-                    v
+                    if one.len() > 0 { elems.push(one.clone()) }
                 }
             }
-            lits.push(DeclLit { name: nm, values: elems, append: append })
+            lits.push(DeclLit { name: nm, values: elems, append: append, entries: entries, has_keyval: has_kv })
+        }
+        if name == "local" || (zshb_scope_depth_raw(env) > 0 && !zshb_decl_has_g(args.clone())) {
+            let lit_args: Vec<str> = Vec.new<str>()
+            for lit in lits.clone() {
+                let lname = lit.name.clone()
+                if lname.contains("[") && lname.ends_with("]") {
+                    let lb = lname.find("[") catch { _ => 0 }
+                    lit_args.push(zshb_slice_text(lname, 0, lb))
+                } else {
+                    lit_args.push(lname)
+                }
+            }
+            if lit_args.len() > 0 { scope_record_locals(mut env, lit_args) }
         }
         let cmd = if name == "integer" { DeclareCmd.Integer }
             else if name == "float" { DeclareCmd.Float }
@@ -7265,7 +7612,7 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     let plan = make_redir_plan(mut env, redirs)
     if plan.had_error {
         if plan.error_msg.len() > 0 {
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
+            zshb_emit_plan_error(env, plan.error_msg.clone())
         }
         zshb_restore_names(mut env, prefix_names, saved_env)
         if env.option_enabled("POSIX_BUILTINS") && zshb_is_special_builtin(name.clone()) {
@@ -7578,7 +7925,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     let plan = make_redir_plan(mut env, sc.redirs)
     if plan.had_error {
         if plan.error_msg.len() > 0 {
-            std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
+            zshb_emit_plan_error(env, plan.error_msg.clone())
         }
         return (Vec.new<u8>(), er(1))
     }
@@ -8515,6 +8862,24 @@ pub fn zshb_builtin_unfunction(mut env: core.Env, args: Vec<str>, mut out: str, 
     if mut_st != 0 { er(1) } else { er(0) }
 }
 
+fn zshb_param_is_simple(body: str) -> bool {
+    if body.len() == 0 { return false }
+    let b0 = body.byte(0)
+    if body.len() == 1 && (b0 == 63 || b0 == 35 || b0 == 64 || b0 == 42 || b0 == 33 || b0 == 36 || b0 == 45 || b0 == 48) {
+        return true
+    }
+    let ok0 = (b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122) || b0 == 95 || (b0 >= 48 && b0 <= 57)
+    if !ok0 { return false }
+    let ii: u64 = 1
+    while ii < body.len() {
+        let bb = body.byte(ii)
+        let ok = (bb >= 48 && bb <= 57) || (bb >= 65 && bb <= 90) || (bb >= 97 && bb <= 122) || bb == 95
+        if !ok { return false }
+        ii += 1
+    }
+    true
+}
+
 fn zshb_render_word(w: core.Word) -> str {
     let out = std.bytes.Bytes.new()
     for p in w.parts {
@@ -8545,9 +8910,9 @@ fn zshb_render_word(w: core.Word) -> str {
             },
             .Param { body, quote: _ } => {
                 out.push_byte(36)
-                out.push_byte(123)
+                if !zshb_param_is_simple(body.clone()) { out.push_byte(123) }
                 out.push_str(body)
-                out.push_byte(125)
+                if !zshb_param_is_simple(body.clone()) { out.push_byte(125) }
             },
             .Arith { body } => {
                 out.push_str("$((")
@@ -8586,9 +8951,9 @@ fn zshb_render_word_raw(w: core.Word) -> str {
             },
             .Param { body, .. } => {
                 out.push_byte(36)
-                out.push_byte(123)
+                if !zshb_param_is_simple(body.clone()) { out.push_byte(123) }
                 out.push_str(body)
-                out.push_byte(125)
+                if !zshb_param_is_simple(body.clone()) { out.push_byte(125) }
             },
             .Arith { body } => {
                 out.push_str("$((")

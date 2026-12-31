@@ -818,6 +818,11 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
                 out = l.lex_cmdsub_paren(move out)?
                 continue
             }
+            // An assignment name immediately followed by `(` begins an array
+            // literal (`a=(...)`, `a+=(...)`); leave the paren to the parser.
+            if b == 40 && out.len() > 0 && out.byte(out.len() - 1) == 61 {
+                break
+            }
             // zsh glob qualifiers such as *(N) are attached to the word.
             // Empty () is left as operators so function definitions parse.
             if b == 40 && l.peek_at(1) != 41 {
@@ -1168,15 +1173,21 @@ fn is_assignment_word(s: str) -> bool {
             return i > 0
         }
         if b == 91 {
-            // array subscript assignment like a[0]=x or a+=(...)
-            // scan to ]
+            // array subscript assignment like a[0]=x or a[\]]=x
             let j = i + 1
+            let depth: u64 = 1
             loop {
                 if j >= n { return false }
-                if s.byte(j) == 93 {
-                    if j + 1 < n && s.byte(j + 1) == 61 { return true }
-                    if j + 2 < n && s.byte(j + 1) == 43 && s.byte(j + 2) == 61 { return true }
-                    return false
+                let cj = s.byte(j)
+                if cj == 92 && j + 1 < n { j = j + 2; continue }
+                if cj == 91 { depth += 1 }
+                else if cj == 93 {
+                    depth -= 1
+                    if depth == 0 {
+                        if j + 1 < n && s.byte(j + 1) == 61 { return true }
+                        if j + 2 < n && s.byte(j + 1) == 43 && s.byte(j + 2) == 61 { return true }
+                        return false
+                    }
                 }
                 j = j + 1
             }

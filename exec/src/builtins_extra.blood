@@ -2465,6 +2465,8 @@ pub struct DeclLit {
     pub name: str
     pub values: Vec<str>
     pub append: bool
+    pub entries: Vec<ArrayKeyVal>
+    pub has_keyval: bool
 }
 
 priv struct Existing {
@@ -2523,7 +2525,7 @@ pub fn zshb_attr_raw(env: core.Env, name: str) -> str {
     }
 }
 
-fn zshb_str_has_byte(s: str, b: u8) -> bool {
+pub fn zshb_str_has_byte(s: str, b: u8) -> bool {
     let i: u64 = 0
     while i < s.len() {
         if s.byte(i) == b { return true }
@@ -2576,6 +2578,28 @@ pub fn zshb_attr_add(mut env: core.Env, name: str, attrs: str) {
 pub fn zshb_attr_clear(mut env: core.Env, name: str) {
     let _ = env.vars.remove(zshb_attr_key(name))
 }
+pub fn zshb_meta_key(name: str, key: str) -> str {
+    "__zshb_meta_${name}_${key}"
+}
+
+pub fn zshb_meta_get(env: core.Env, name: str, key: str) -> str {
+    match env.get_scalar(zshb_meta_key(name, key)) { .Some(v) => v, .None => "" }
+}
+
+pub fn zshb_meta_set(mut env: core.Env, name: str, key: str, value: str) {
+    if value.len() == 0 {
+        let _ = env.vars.remove(zshb_meta_key(name, key))
+        return
+    }
+    env.vars.insert(zshb_meta_key(name, key), core.Variable.Scalar { value: value.clone(), exported: false, readonly: false })
+}
+
+fn zshb_meta_i64(env: core.Env, name: str, key: str, fallback: i64) -> i64 {
+    let s = zshb_meta_get(env, name, key)
+    if s.len() == 0 { return fallback }
+    parse_decimal(s)
+}
+
 
 fn zshb_in_function(env: core.Env) -> bool {
     match env.vars.lookup("__zshb_depth") {
@@ -2885,16 +2909,44 @@ fn declare_error(msg: str) -> DeclareResult {
 fn render_scalar_value(v: str) -> str {
     if v.len() == 0 { return "''" }
     let safe = true
+    let need_ansi = false
     let i: u64 = 0
     while i < v.len() {
         let c = v.byte(i)
         let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
             || c == 95 || c == 45 || c == 46 || c == 47 || c == 58 || c == 43
-        if !ok { safe = false; break }
+        if !ok { safe = false }
+        if c < 32 || c == 127 { need_ansi = true }
         i += 1
     }
     if safe { return v.clone() }
     let out = std.bytes.Bytes.new()
+    if need_ansi {
+        out.push_str("$'")
+        let j: u64 = 0
+        while j < v.len() {
+            let b = v.byte(j)
+            if b == 0 { out.push_str("\\C-@") }
+            else if b == 10 { out.push_str("\\n") }
+            else if b == 9 { out.push_str("\\t") }
+            else if b == 13 { out.push_str("\\r") }
+            else if b == 7 { out.push_str("\\a") }
+            else if b == 8 { out.push_str("\\b") }
+            else if b == 12 { out.push_str("\\f") }
+            else if b == 11 { out.push_str("\\v") }
+            else if b == 27 { out.push_str("\\e") }
+            else if b == 39 { out.push_str("\\'") }
+            else if b == 92 { out.push_str("\\\\") }
+            else if b < 32 || b == 127 {
+                out.push_str("\\C-")
+                let up = if b == 127 { 63 } else if b >= 1 && b <= 26 { 64 + b } else { 63 }
+                out.push_byte(up)
+            } else { out.push_byte(b) }
+            j += 1
+        }
+        out.push_str("'")
+        return out.into_str_lossy()
+    }
     out.push_str("'")
     let j: u64 = 0
     while j < v.len() {
@@ -2906,61 +2958,218 @@ fn render_scalar_value(v: str) -> str {
     out.into_str_lossy()
 }
 
-pub fn render_typeset_line(env: core.Env, name: str) -> str {
-    let attrs = zshb_attr_raw(env, name.clone())
-    let has = faux_attr_has(attrs.clone(), "A")
-    let has_a = faux_attr_has(attrs.clone(), "a")
-    let has_u = faux_attr_has(attrs.clone(), "U")
-    let has_i = faux_attr_has(attrs.clone(), "i")
-    let has_e = faux_attr_has(attrs.clone(), "E")
-    let has_f = faux_attr_has(attrs.clone(), "F")
-    let flags = "typeset"
-    if has { flags.push(" -A") }
-    if has_a {
-        if has_u { flags.push(" -aU") } else { flags.push(" -a") }
+fn zshb_sort_strs(v: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for x in v { out.push(x.clone()) }
+    let i: u64 = 1
+    while i < out.len() {
+        let cur = out.get_cloned(i) ?? ""
+        let j = i
+        while j > 0 {
+            let prev = out.get_cloned(j - 1) ?? ""
+            let cmp: i64 = if prev < cur { -1 } else if prev > cur { 1 } else { 0 }
+            if cmp <= 0 { break }
+            out[j] = prev
+            j -= 1
+        }
+        out[j] = cur
+        i += 1
     }
-    if has_i { flags.push(" -i") }
-    if has_e { flags.push(" -E") }
-    if has_f { flags.push(" -F") }
+    out
+}
+
+fn render_p_array_values(values: Vec<str>) -> str {
+    let body = ""
+    let i: u64 = 0
+    while i < values.len() {
+        if i > 0 { body.push(" ") }
+        body.push(render_scalar_value(values.get_cloned(i) ?? ""))
+        i += 1
+    }
+    body
+}
+
+fn render_p_assoc_values(env: core.Env, entries: Map<str, str>, p1: bool) -> str {
+    let keys = zshb_sort_strs(entries.keys())
+    if p1 {
+        if keys.len() == 0 { return "()".clone() }
+        let out = "(\n"
+        for k in keys {
+            out.push("  [")
+            out.push(render_scalar_value(k.clone()))
+            out.push("]=")
+            out.push(render_scalar_value(entries.lookup(k.clone()) ?? ""))
+            out.push("\n")
+        }
+        out.push(")")
+        return out
+    }
+    if keys.len() == 0 { return "()".clone() }
+    let body = ""
+    let first = true
+    for k in keys {
+        if !first { body.push(" ") }
+        first = false
+        body.push("[")
+        body.push(render_scalar_value(k.clone()))
+        body.push("]=")
+        body.push(render_scalar_value(entries.lookup(k.clone()) ?? ""))
+    }
+    "( ${body} )"
+}
+
+fn render_p_array_values_p1(values: Vec<str>) -> str {
+    if values.len() == 0 { return "()".clone() }
+    let out = "(\n"
+    for v in values {
+        out.push("  ")
+        out.push(render_scalar_value(v))
+        out.push("\n")
+    }
+    out.push(")")
+    out
+}
+
+fn render_p_scalar_stored(env: core.Env, name: str, raw: str) -> str {
+    let attrs = zshb_attr_raw(env, name.clone())
+    if faux_attr_has(attrs.clone(), "E") || faux_attr_has(attrs.clone(), "F") {
+        return render_scalar_value(expand.format_float_stored(env, name, raw.clone()))
+    }
+    render_scalar_value(raw)
+}
+
+fn render_assign_form(env: core.Env, name: str, p1: bool) -> str {
     match env.vars.lookup(name.clone()) {
         .Some(v) => match v {
-            .Scalar { value, .. } => "${flags} ${name}=${render_scalar_value(value.clone())}\n",
+            .Scalar { value, .. } => "${name}=${render_p_scalar_stored(env, name, value)}",
             .Array { values, .. } => {
-                let body = std.bytes.Bytes.new()
-                let i: u64 = 0
-                while i < values.len() {
-                    if i > 0 { body.push_str(" ") }
-                    body.push_str(render_scalar_value(values[i].clone()))
-                    i += 1
+                let body = if p1 { render_p_array_values_p1(values.clone()) } else {
+                    if values.len() == 0 { "()".clone() } else { "( ${render_p_array_values(values.clone())} )" }
                 }
-                let text = body.into_str_lossy()
-                if text.len() == 0 {
-                    "${flags} ${name}=( )\n"
-                } else {
-                    "${flags} ${name}=( ${text} )\n"
-                }
+                "${name}=${body}"
             }
-            .Assoc { entries, .. } => {
-                let body = std.bytes.Bytes.new()
-                let first = true
-                for k in entries.keys() {
-                    if !first { body.push_str(" ") }
-                    first = false
-                    body.push_str("[")
-                    body.push_str(k.clone())
-                    body.push_str("]=")
-                    body.push_str(render_scalar_value(entries.lookup(k.clone()) ?? ""))
-                }
-                let text = body.into_str_lossy()
-                if text.len() == 0 {
-                    "${flags} ${name}=( )\n"
-                } else {
-                    "${flags} ${name}=( ${text} )\n"
-                }
-            }
+            .Assoc { entries, .. } => "${name}=${render_p_assoc_values(env, entries.clone(), p1)}",
         },
-        .None => "${flags} ${name}\n",
+        .None => "${name}".clone(),
     }
+}
+
+pub fn render_typeset_line(env: core.Env, name: str) -> str {
+    render_typeset_line_p1(env, name, false)
+}
+
+pub fn render_typeset_line_p1(env: core.Env, name: str, p1: bool) -> str {
+    let attrs = zshb_attr_raw(env, name.clone())
+    let mut_local = faux_attr_has(attrs.clone(), "l")
+    if mut_local {
+        let ld = zshb_meta_i64(env, name.clone(), "ldepth", 0)
+        if ld > 0 {
+            let cur_d = match env.get_scalar("__zshb_depth") { .Some(v) => parse_decimal(v), .None => 0 }
+            if ld < cur_d { let _ = mut_local; }
+        }
+    }
+    let cur_d0 = match env.get_scalar("__zshb_depth") { .Some(v) => parse_decimal(v), .None => 0 }
+    let ld0 = zshb_meta_i64(env, name.clone(), "ldepth", 0)
+    let local_attr = mut_local && !(ld0 > 0 && ld0 < cur_d0)
+    let is_exp = env.is_exported(name.clone()) || faux_attr_has(attrs.clone(), "x")
+    let is_ro = env.is_readonly(name.clone()) || faux_attr_has(attrs.clone(), "r")
+    let mut_out = if is_exp && !is_ro { "export" } else { "typeset" }
+    if mut_out == "typeset" && !local_attr { mut_out.push(" -g") }
+    let letters = ""
+    if faux_attr_has(attrs.clone(), "A") { letters.push("A") }
+    else if faux_attr_has(attrs.clone(), "a") { letters.push("a") }
+    if is_ro { letters.push("r") }
+    if is_exp && mut_out != "export" { letters.push("x") }
+    if faux_attr_has(attrs.clone(), "i") {
+        letters.push("i")
+        let base = zshb_meta_i64(env, name.clone(), "base", 10)
+        if base != 10 { letters.push("${base}") }
+    }
+    if faux_attr_has(attrs.clone(), "E") { letters.push("E") }
+    if faux_attr_has(attrs.clone(), "F") { letters.push("F") }
+    if faux_attr_has(attrs.clone(), "L") {
+        letters.push("L")
+        let w = zshb_meta_i64(env, name.clone(), "wid", 0)
+        if w > 0 { letters.push("${w}") }
+    }
+    if faux_attr_has(attrs.clone(), "R") {
+        letters.push("R")
+        let w = zshb_meta_i64(env, name.clone(), "wid", 0)
+        if w > 0 { letters.push("${w}") }
+    }
+    if faux_attr_has(attrs.clone(), "Z") {
+        letters.push("Z")
+        let w = zshb_meta_i64(env, name.clone(), "wid", 0)
+        if w > 0 { letters.push("${w}") }
+    }
+    if faux_attr_has(attrs.clone(), "p") { letters.push("u") }
+    if faux_attr_has(attrs.clone(), "d") { letters.push("l") }
+    if faux_attr_has(attrs.clone(), "U") { letters.push("U") }
+    if faux_attr_has(attrs.clone(), "t") { letters.push("t") }
+    if faux_attr_has(attrs.clone(), "T") { letters.push("T") }
+    if faux_attr_has(attrs.clone(), "h") { letters.push("h") }
+    if faux_attr_has(attrs.clone(), "H") { letters.push("H") }
+    if letters.len() > 0 {
+        mut_out.push(" -")
+        mut_out.push(letters)
+    }
+    mut_out.push(" ")
+    mut_out.push(render_assign_form(env, name, p1))
+    mut_out.push("\n")
+    mut_out
+}
+
+pub fn render_typeset_assign_line(env: core.Env, name: str) -> str {
+    let s = render_assign_form(env, name, false)
+    "${s}\n"
+}
+
+pub fn render_typeset_plus_line(env: core.Env, name: str) -> str {
+    let attrs = zshb_attr_raw(env, name.clone())
+    let words: Vec<str> = Vec.new<str>()
+    let has_type = faux_attr_has(attrs.clone(), "A") || faux_attr_has(attrs.clone(), "a") ||
+        faux_attr_has(attrs.clone(), "i") || faux_attr_has(attrs.clone(), "E") ||
+        faux_attr_has(attrs.clone(), "F")
+    if faux_attr_has(attrs.clone(), "A") { words.push("association") }
+    else if faux_attr_has(attrs.clone(), "a") { words.push("array") }
+    else if faux_attr_has(attrs.clone(), "i") {
+        words.push("integer")
+        let base = zshb_meta_i64(env, name.clone(), "base", 10)
+        if base != 10 { words.push("${base}") }
+    } else if faux_attr_has(attrs.clone(), "E") || faux_attr_has(attrs.clone(), "F") {
+        words.push("float")
+    }
+    if faux_attr_has(attrs.clone(), "l") { words.push("local") }
+    let w = zshb_meta_i64(env, name.clone(), "wid", 0)
+    if faux_attr_has(attrs.clone(), "L") {
+        words.push("left justified")
+        if w > 0 { words.push("${w}") }
+    }
+    if faux_attr_has(attrs.clone(), "R") {
+        words.push("right justified")
+        if w > 0 { words.push("${w}") }
+    }
+    if faux_attr_has(attrs.clone(), "Z") {
+        words.push("right justified")
+        if w > 0 { words.push("${w}") }
+    }
+    if faux_attr_has(attrs.clone(), "d") { words.push("lowercase") }
+    if faux_attr_has(attrs.clone(), "p") { words.push("uppercase") }
+    if faux_attr_has(attrs.clone(), "U") { words.push("unique") }
+    if faux_attr_has(attrs.clone(), "t") { words.push("tagged") }
+    if faux_attr_has(attrs.clone(), "T") { words.push("tied") }
+    if env.is_readonly(name.clone()) || faux_attr_has(attrs.clone(), "r") { words.push("readonly") }
+    if faux_attr_has(attrs.clone(), "h") { words.push("hidden") }
+    if faux_attr_has(attrs.clone(), "H") { words.push("hideval") }
+    words.push(name.clone())
+    let out = ""
+    let i: u64 = 0
+    while i < words.len() {
+        if i > 0 { out.push(" ") }
+        out.push(words.get_cloned(i) ?? "")
+        i += 1
+    }
+    out
 }
 
 fn faux_attr_has(attrs: str, code: str) -> bool {
@@ -2972,21 +3181,33 @@ fn decl_scalar_set(mut env: core.Env, name: str, value: str, exported: bool, rea
     env.vars.insert(name.clone(), core.Variable.Scalar {
         value: value.clone(), exported: exported, readonly: readonly,
     })
-    zshb_attr_set(mut env, name, attrs)
+    zshb_attr_set(mut env, name.clone(), attrs.clone())
+    if zshb_str_has_byte(attrs, 108) {
+        let d = match env.get_scalar("__zshb_depth") { .Some(v) => v, .None => "0" }
+        zshb_meta_set(mut env, name, "ldepth", d)
+    }
 }
 
 fn decl_array_set(mut env: core.Env, name: str, values: Vec<str>, exported: bool, readonly: bool, attrs: str) {
     env.vars.insert(name.clone(), core.Variable.Array {
         values: values.clone(), exported: exported, readonly: readonly,
     })
-    zshb_attr_set(mut env, name, attrs)
+    zshb_attr_set(mut env, name.clone(), attrs.clone())
+    if zshb_str_has_byte(attrs, 108) {
+        let d = match env.get_scalar("__zshb_depth") { .Some(v) => v, .None => "0" }
+        zshb_meta_set(mut env, name, "ldepth", d)
+    }
 }
 
 fn decl_assoc_set(mut env: core.Env, name: str, entries: Map<str, str>, exported: bool, readonly: bool, attrs: str) {
     env.vars.insert(name.clone(), core.Variable.Assoc {
         entries: entries.clone(), exported: exported, readonly: readonly,
     })
-    zshb_attr_set(mut env, name, attrs)
+    zshb_attr_set(mut env, name.clone(), attrs.clone())
+    if zshb_str_has_byte(attrs, 108) {
+        let d = match env.get_scalar("__zshb_depth") { .Some(v) => v, .None => "0" }
+        zshb_meta_set(mut env, name, "ldepth", d)
+    }
 }
 
 fn dedupe_decl_values(values: Vec<str>) -> Vec<str> {
@@ -3001,9 +3222,93 @@ fn dedupe_decl_values(values: Vec<str>) -> Vec<str> {
     out
 }
 
-/// Shared declaration engine used by `typeset`/`declare`/`local`/`export`/
-/// `readonly` and the `integer`/`float` builtins. `lits` carries array-literal
-/// operands parsed into SimpleCmd.assigns.
+fn zshb_all_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 48 || b > 57 { return false }
+        i += 1
+    }
+    true
+}
+
+fn zshb_decl_prefix(env: core.Env, needle: str) -> str {
+    match env.get_scalar("__zshb_eval_src") {
+        .Some(src) => {
+            if src.len() == 0 { return "(eval):1: " }
+            let lines = src.lines()
+            let i: u64 = 0
+            while i < lines.len() {
+                if needle.len() > 0 && (lines.get_cloned(i) ?? "").contains(needle.clone()) {
+                    return "(eval):${i + 1}: "
+                }
+                i += 1
+            }
+            "(eval):1: "
+        }
+        .None => "(eval):1: ",
+    }
+}
+
+fn zshb_update_attrs(mut env: core.Env, name: str, base_attrs: str, want_unique: bool, want_lower: bool, want_upper: bool, want_hide: bool, want_hideval: bool, want_tag: bool, want_tied: bool, want_export: bool, want_readonly: bool, local_here: bool, clear_unique: bool, clear_lower: bool, clear_upper: bool, clear_hide: bool, clear_hideval: bool, clear_tag: bool, clear_export: bool, clear_readonly: bool) -> str {
+    let out = ""
+    let i: u64 = 0
+    // preserve existing flags with removals
+    while i < base_attrs.len() {
+        let b = base_attrs.byte(i)
+        if b == 85 && (want_unique || clear_unique) { i += 1; continue }
+        if b == 100 && (want_lower || clear_lower) { i += 1; continue }
+        if b == 112 && (want_upper || clear_upper) { i += 1; continue }
+        if b == 104 && (want_hide || clear_hide) { i += 1; continue }
+        if b == 72 && (want_hideval || clear_hideval) { i += 1; continue }
+        if b == 116 && (want_tag || clear_tag) { i += 1; continue }
+        if b == 120 && (want_export || clear_export) { i += 1; continue }
+        if b == 114 && (want_readonly || clear_readonly) { i += 1; continue }
+        out.push_byte(b)
+        i += 1
+    }
+    if want_unique && !zshb_str_has_byte(out.clone(), 85) { out.push_byte(85) }
+    if want_lower && !zshb_str_has_byte(out.clone(), 100) { out.push_byte(100) }
+    if want_upper && !zshb_str_has_byte(out.clone(), 112) { out.push_byte(112) }
+    if want_hide && !zshb_str_has_byte(out.clone(), 104) { out.push_byte(104) }
+    if want_hideval && !zshb_str_has_byte(out.clone(), 72) { out.push_byte(72) }
+    if want_tag && !zshb_str_has_byte(out.clone(), 116) { out.push_byte(116) }
+    if want_tied && !zshb_str_has_byte(out.clone(), 84) { out.push_byte(84) }
+    if want_export && !zshb_str_has_byte(out.clone(), 120) { out.push_byte(120) }
+    if want_readonly && !zshb_str_has_byte(out.clone(), 114) { out.push_byte(114) }
+    if local_here && !zshb_str_has_byte(out.clone(), 108) { out.push_byte(108) }
+    out
+}
+
+fn zshb_attrs_without(attrs: str, remove: u8) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < attrs.len() {
+        let b = attrs.byte(i)
+        if b != remove { out.push_byte(b) }
+        i += 1
+    }
+    out
+}
+
+fn zshb_parse_int_operand(text: str) -> i64 {
+    let t = text.trim()
+    if t.contains(".") {
+        let scaled = zshb_float_parse(t.clone())
+        return scaled / 1000000000
+    }
+    parse_decimal(t.clone())
+}
+
+fn zshb_apply_width_flags(attrs: str, wl: bool, wr: bool, wz: bool) -> str {
+    let out = attrs.clone()
+    if wl && !zshb_str_has_byte(out.clone(), 76) { out.push_byte(76) }
+    if wr && !zshb_str_has_byte(out.clone(), 82) { out.push_byte(82) }
+    if wz && !zshb_str_has_byte(out.clone(), 90) { out.push_byte(90) }
+    out
+}
+
 pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, lits: Vec<DeclLit>) -> DeclareResult {
     let base_export = cmd is .Export
     let base_readonly = cmd is .Readonly
@@ -3016,8 +3321,33 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
     let want_f = false
     let want_unique = false
     let want_print = false
+    let want_p1 = false
+    let want_m = false
+    let plus_m = false
+    let want_hide = false
+    let want_hideval = false
+    let want_tag = false
+    let want_lower = false
+    let want_upper = false
+    let want_left = false
+    let want_right = false
+    let want_zero = false
+    let want_func = false
+    let want_global = false
+    let want_tied = false
     let clear_readonly = false
     let clear_export = false
+    let clear_unique = false
+    let clear_lower = false
+    let clear_upper = false
+    let clear_hide = false
+    let clear_hideval = false
+    let clear_tag = false
+    let opt_base: i64 = 10
+    let opt_prec: i64 = 0
+    let opt_prec_set = false
+    let opt_width: i64 = 0
+    let opt_width_set = false
     let i: u64 = 0
     let opts_done = false
     while i < args.len() {
@@ -3028,6 +3358,11 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             i += 1
             break
         }
+        if a == "+" {
+            plus_m = true
+            i += 1
+            continue
+        }
         if a.len() >= 2 && a.byte(0) == 43 {
             let j: u64 = 1
             while j < a.len() {
@@ -3037,7 +3372,14 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
                 else if ch == 105 { want_int = false }
                 else if ch == 69 { want_e = false }
                 else if ch == 70 { want_f = false }
-                else if ch == 85 { want_unique = false }
+                else if ch == 85 { clear_unique = true }
+                else if ch == 109 { plus_m = true; want_m = false }
+                else if ch == 103 { want_global = false }
+                else if ch == 104 { clear_hide = true }
+                else if ch == 72 { clear_hideval = true }
+                else if ch == 116 { clear_tag = true }
+                else if ch == 108 { clear_lower = true }
+                else if ch == 117 { clear_upper = true }
                 j += 1
             }
             i += 1
@@ -3045,20 +3387,47 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
         }
         if a.len() >= 2 && a.byte(0) == 45 {
             let j: u64 = 1
+            let pending: u8 = 0
             while j < a.len() {
                 let ch = a.byte(j)
-                if ch == 97 { want_array = true }
-                else if ch == 65 { want_assoc = true }
+                if ch == 97 { want_array = true; want_assoc = false }
+                else if ch == 65 { want_assoc = true; want_array = false }
                 else if ch == 120 { want_export = true }
                 else if ch == 114 { want_readonly = true }
-                else if ch == 105 { want_int = true }
-                else if ch == 69 { want_e = true; want_f = false }
-                else if ch == 70 { want_f = true; want_e = false }
                 else if ch == 85 { want_unique = true }
-                else if ch == 112 { want_print = true }
-                else if ch == 103 {
-                    // -g global (flat env already global)
-                } else {
+                else if ch == 112 {
+                    want_print = true
+                    if j + 1 < a.len() && a.byte(j + 1) == 49 { want_p1 = true; j += 1 }
+                }
+                else if ch == 109 { want_m = true }
+                else if ch == 103 { want_global = true }
+                else if ch == 104 { want_hide = true }
+                else if ch == 72 { want_hideval = true }
+                else if ch == 116 { want_tag = true }
+                else if ch == 84 { want_tied = true }
+                else if ch == 102 { want_func = true }
+                else if ch == 108 { want_lower = true }
+                else if ch == 117 { want_upper = true }
+                else if ch == 105 || ch == 69 || ch == 70 || ch == 76 || ch == 82 || ch == 90 {
+                    if ch == 105 { want_int = true }
+                    else if ch == 69 { want_e = true; want_f = false }
+                    else if ch == 70 { want_f = true; want_e = false }
+                    else if ch == 76 { want_left = true }
+                    else if ch == 82 { want_right = true }
+                    else if ch == 90 { want_zero = true }
+                    let k = j + 1
+                    while k < a.len() && a.byte(k) >= 48 && a.byte(k) <= 57 { k += 1 }
+                    if k > j + 1 {
+                        let num = parse_decimal(substr(a, j + 1, k))
+                        if ch == 105 { opt_base = num }
+                        else if ch == 69 || ch == 70 { opt_prec = num; opt_prec_set = true }
+                        else { opt_width = num; opt_width_set = true }
+                        j = k - 1
+                    } else {
+                        pending = ch
+                    }
+                }
+                else {
                     let msg = std.bytes.Bytes.new()
                     msg.push_str("bad option: -")
                     msg.push_byte(ch)
@@ -3067,145 +3436,177 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
                 j += 1
             }
             i += 1
+            if pending != 0 && i < args.len() && zshb_all_digits(args[i].clone()) {
+                let num = parse_decimal(args[i].clone())
+                if pending == 105 { opt_base = num }
+                else if pending == 69 || pending == 70 { opt_prec = num; opt_prec_set = true }
+                else { opt_width = num; opt_width_set = true }
+                i += 1
+            }
             continue
         }
         break
     }
     let oi = i
-    if want_print {
+    let local_here = (cmd is .Local) || ((cmd is .Typeset || cmd is .Integer || cmd is .Float) && zshb_in_function(env) && !want_global && !want_export)
+    // Printing modes (-p, -m, +m)
+    if want_print || want_m || plus_m {
         let out = ""
-        let k = oi
-        while k < args.len() {
-            let nm = args[k].clone()
-            k += 1
-            if env.vars.contains(nm.clone()) || zshb_attr_raw(env, nm.clone()).len() > 0 {
-                out.push(render_typeset_line(env, nm))
+        let names: Vec<str> = Vec.new<str>()
+        if oi >= args.len() {
+            for nm in env.variable_names() {
+                if nm.starts_with("__zshb") || nm.starts_with("__") { continue }
+                names.push(nm.clone())
+            }
+        } else if want_m || plus_m {
+            let pats: Vec<str> = Vec.new<str>()
+            let k = oi
+            while k < args.len() { pats.push(args[k].clone()); k += 1 }
+            for nm in env.variable_names() {
+                if nm.starts_with("__zshb") || nm.starts_with("__") { continue }
+                for pat in pats.clone() {
+                    if expand.glob_match(pat.clone(), nm.clone()) {
+                        names.push(nm.clone())
+                        break
+                    }
+                }
+            }
+        } else {
+            let k = oi
+            let missing = ""
+            while k < args.len() {
+                let nm = args[k].clone()
+                k += 1
+                if env.vars.contains(nm.clone()) || zshb_attr_raw(env, nm.clone()).len() > 0 {
+                    names.push(nm.clone())
+                } else {
+                    if missing.len() == 0 { missing = nm.clone() }
+                }
+            }
+            for nm in names.clone() {
+                if plus_m {
+                    out.push(render_typeset_plus_line(env, nm))
+                    out.push("\n")
+                } else if want_print {
+                    out.push(render_typeset_line_p1(env, nm, want_p1))
+                } else {
+                    out.push(render_typeset_assign_line(env, nm))
+                }
+            }
+            if missing.len() > 0 {
+                let fn_name = match env.get_scalar("__zshb_fnname") { .Some(v) => v, .None => "" }
+                let msg = if zshb_in_function(env) && fn_name.len() > 0 {
+                    "${fn_name}:typeset: no such variable: ${missing}"
+                } else {
+                    "${zshb_decl_prefix(env, missing)}no such variable: ${missing}"
+                }
+                return DeclareResult { status: 1, message: msg, out: out }
+            }
+            return DeclareResult { status: 0, message: "", out: out }
+        }
+        for nm in names {
+            if plus_m {
+                out.push(render_typeset_plus_line(env, nm))
+                out.push("\n")
+            } else if want_print {
+                out.push(render_typeset_line_p1(env, nm, want_p1))
+            } else {
+                out.push(render_typeset_assign_line(env, nm))
             }
         }
         return DeclareResult { status: 0, message: "", out: out }
     }
-    let local_here = (cmd is .Local) || zshb_in_function(env)
     let first_error = ""
-    // Operand tokens in args.
-    let k = oi
-    while k < args.len() {
-        let tok = args[k].clone()
-        k += 1
-        let plus_eq = tok.find("+=") catch { NotFound { .. } => 0 }
-        let eq = tok.find("=") catch { NotFound { .. } => 0 }
-        let is_append = plus_eq > 0
-        let is_assign = eq > 0
-        let name: str = ""
-        let value: str = ""
-        if is_append {
-            name = substr(tok, 0, plus_eq)
-            value = substr(tok, plus_eq + 2, tok.len())
-        } else if is_assign {
-            name = substr(tok, 0, eq)
-            value = substr(tok, eq + 1, tok.len())
-        } else {
-            name = tok
-            value = ""
-        }
-        if !valid_identifier(name) {
-            first_error = "not an identifier"
-            continue
-        }
-        let ex = inspect_var(env, name.clone())
-        if (is_assign || is_append) && ex.exists && ex.readonly {
-            first_error = "read-only variable"
-            continue
-        }
-        let export_flag = if clear_export { false } else { ex.exported || want_export || base_export }
-        let readonly_flag = if clear_readonly { false } else { ex.readonly || want_readonly || base_readonly }
-        if want_assoc {
-            let entries = Map.new<str, str>()
-            if is_assign && value.len() > 0 {
-                // `typeset -A name=value` is not a pair list in zsh; keep empty.
-                let _ = value
-            }
-            let attrs = "A"
-            if want_unique { attrs.push("U") }
-            if local_here { attrs.push("l") }
-            decl_assoc_set(mut env, name, entries, export_flag, readonly_flag, attrs)
-            continue
-        }
-        if want_array {
-            let vals: Vec<str> = Vec.new<str>()
-            if is_assign && value.len() > 0 {
-                vals.push(value.clone())
-            }
-            if want_unique { vals = dedupe_decl_values(vals) }
-            let attrs = "a"
-            if want_unique { attrs.push("U") }
-            if local_here { attrs.push("l") }
-            decl_array_set(mut env, name, vals, export_flag, readonly_flag, attrs)
-            continue
-        }
-        let ex_attrs = zshb_attr_raw(env, name.clone())
-        let numeric_int = want_int || faux_attr_has(ex_attrs.clone(), "i")
-        let numeric_e = want_e || faux_attr_has(ex_attrs.clone(), "E")
-        let numeric_f = want_f || faux_attr_has(ex_attrs.clone(), "F")
-        if numeric_int {
-            let old: i64 = if ex.exists && !ex.is_array && ex.values.len() > 0 {
-                parse_decimal(ex.values[0].clone())
-            } else { 0 }
-            let rhs: i64 = if is_assign { expand.eval_arith_mut(mut env, value.clone()) catch { _ => 0 } } else { 0 }
-            let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if ex.exists { old } else { 0 }
-            let attrs = "i"
-            if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
-            if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
-            decl_scalar_set(mut env, name, "${res}", export_flag, readonly_flag, attrs)
-            continue
-        }
-        if numeric_e || numeric_f {
-            let old: i64 = if ex.exists && !ex.is_array && ex.values.len() > 0 {
-                zshb_float_parse(ex.values[0].clone())
-            } else { 0 }
-            let rhs: i64 = if is_assign { zshb_float_eval(env, value.clone()) } else { 0 }
-            let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if ex.exists { old } else { 0 }
-            let stored = if numeric_f { zshb_format_f(res) } else { zshb_format_e(res) }
-            let attrs = if numeric_f { "F" } else { "E" }
-            if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
-            if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
-            decl_scalar_set(mut env, name, stored, export_flag, readonly_flag, attrs)
-            continue
-        }
-        let new_value: str = ""
-        if is_append {
-            let old = if ex.exists && !ex.is_array && ex.values.len() > 0 { ex.values[0].clone() } else { "" }
-            new_value = "${old}${value}"
-        } else if is_assign {
-            new_value = value
-        } else if ex.exists && !ex.is_array {
-            new_value = ex.values[0].clone()
-        } else {
-            new_value = ""
-        }
-        let attrs = ""
-        if ex_attrs.len() > 0 && faux_attr_has(ex_attrs.clone(), "l") { attrs.push("l") }
-        if local_here && !faux_attr_has(attrs.clone(), "l") { attrs.push("l") }
-        if want_unique { attrs.push("U") }
-        decl_scalar_set(mut env, name, new_value, export_flag, readonly_flag, attrs)
-    }
-    // Pre-expanded array-literal operands.
+    let first_needle = ""
+    // Array-literal operands (processed first so later element assignments see them)
     for lit in lits {
-        let name = lit.name.clone()
-        if !valid_identifier(name.clone()) {
+        let lit_name = lit.name.clone()
+        let append = lit.append
+        let has_sub = lit_name.contains("[") && lit_name.ends_with("]")
+        let base = if has_sub {
+            let lb = lit_name.find("[") catch { _ => 0 }
+            substr(lit_name, 0, lb)
+        } else { lit_name.clone() }
+        let sub = if has_sub {
+            let lb = lit_name.find("[") catch { _ => 0 }
+            substr(lit_name, lb + 1, lit_name.len() - 1)
+        } else { "" }
+        if !valid_identifier(base.clone()) {
             first_error = "not an identifier"
             continue
         }
-        let ex = inspect_var(env, name.clone())
+        let ex = inspect_var(env, base.clone())
         if ex.exists && ex.readonly {
-            first_error = "read-only variable"
+            first_error = "${base}: read-only variable"
             continue
         }
         let export_flag = if clear_export { false } else { ex.exported || want_export || base_export }
         let readonly_flag = if clear_readonly { false } else { ex.readonly || want_readonly || base_readonly }
-        if want_assoc || faux_attr_has(zshb_attr_raw(env, name.clone()), "A") {
+        if has_sub {
+            let is_assoc_ex = faux_attr_has(zshb_attr_raw(env, base.clone()), "A")
+            if want_assoc || is_assoc_ex {
+                let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
+                    .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+                    _ => Map.new<str, str>(),
+                }
+                let key = expand.expand_subscript_key(mut env, sub.clone())
+                if lit.has_keyval {
+                    for e in lit.entries.clone() { entries.insert(e.key.clone(), e.value.clone()) }
+                } else {
+                    let j: u64 = 0
+                    while j + 1 < lit.values.len() { entries.insert(lit.values[j].clone(), lit.values[j + 1].clone()); j += 2 }
+                }
+                let attrs = zshb_update_attrs(mut env, base.clone(), zshb_attr_raw(env, base.clone()), want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+                let attrs2 = if zshb_str_has_byte(attrs.clone(), 65) { attrs } else { "A${attrs}" }
+                decl_assoc_set(mut env, base, entries, export_flag, readonly_flag, attrs2)
+                continue
+            }
+            let vals: Vec<str> = match env.vars.lookup(base.clone()) {
+                .Some(core.Variable.Array { values, .. }) => values.clone(),
+                .Some(core.Variable.Scalar { value, .. }) => { let v1: Vec<str> = [value.clone()]; v1 },
+                _ => Vec.new<str>(),
+            }
+            let (lo_t, hi_t) = match expand.split_comma_range_pub(sub.clone()) {
+                .Some(pair) => pair,
+                .None => (sub.clone(), sub.clone()),
+            }
+            let ksh = env.option_enabled("KSH_ARRAYS")
+            let lo_r = expand.eval_arith_mut(mut env, lo_t.clone()) catch { _ => parse_decimal(lo_t) }
+            let hi_r = expand.eval_arith_mut(mut env, hi_t.clone()) catch { _ => parse_decimal(hi_t) }
+            let n = vals.len().to_i64()
+            let mut_a: i64 = if ksh { lo_r } else { lo_r - 1 }
+            let mut_b: i64 = if ksh { hi_r } else { hi_r - 1 }
+            if mut_a < 0 { mut_a = 0 }
+            if mut_b >= n { mut_b = n - 1 }
+            let outv: Vec<str> = Vec.new<str>()
+            let k: i64 = 0
+            while k < mut_a && k < n { outv.push(vals.get_cloned(k.to_u64()) ?? ""); k += 1 }
+            if append {
+                let k2 = mut_a
+                while k2 <= mut_b && k2 < n { outv.push(vals.get_cloned(k2.to_u64()) ?? ""); k2 += 1 }
+            } else {
+                for v in lit.values.clone() { outv.push(v.clone()) }
+            }
+            let k3 = if mut_b + 1 > mut_a { mut_b + 1 } else { mut_a }
+            let k4 = k3
+            while k4 < n { outv.push(vals.get_cloned(k4.to_u64()) ?? ""); k4 += 1 }
+            let vals2 = if zshb_str_has_byte(zshb_attr_raw(env, base.clone()), 85) { dedupe_decl_values(outv) } else { outv }
+            let attrs = zshb_update_attrs(mut env, base.clone(), zshb_attr_raw(env, base.clone()), want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+            let attrs2 = if zshb_str_has_byte(attrs.clone(), 97) { attrs } else { "a${attrs}" }
+            decl_array_set(mut env, base, vals2, export_flag, readonly_flag, attrs2)
+            continue
+        }
+        if lit.has_keyval {
+            let existing_assoc = faux_attr_has(zshb_attr_raw(env, base.clone()), "A")
+            let as_assoc = want_assoc || existing_assoc
+            let msg = zshb_assign_keyvals(mut env, base.clone(), lit.append, lit.entries.clone(), as_assoc, !as_assoc, export_flag, readonly_flag, local_here)
+            if msg.len() > 0 { first_error = msg }
+            continue
+        }
+        if want_assoc || faux_attr_has(zshb_attr_raw(env, base.clone()), "A") {
             let entries = Map.new<str, str>()
             if lit.append {
-                match env.vars.lookup(name.clone()) {
+                match env.vars.lookup(base.clone()) {
                     .Some(core.Variable.Assoc { entries: old, .. }) => { entries = old.clone() }
                     _ => {}
                 }
@@ -3215,15 +3616,14 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
                 entries.insert(lit.values[j].clone(), lit.values[j + 1].clone())
                 j += 2
             }
-            let attrs = "A"
-            if want_unique { attrs.push("U") }
-            if local_here { attrs.push("l") }
-            decl_assoc_set(mut env, name, entries, export_flag, readonly_flag, attrs)
+            let attrs = zshb_update_attrs(mut env, base.clone(), zshb_attr_raw(env, base.clone()), want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+            let attrs2 = if zshb_str_has_byte(attrs.clone(), 65) { attrs } else { "A${attrs}" }
+            decl_assoc_set(mut env, base, entries, export_flag, readonly_flag, attrs2)
             continue
         }
         let values: Vec<str> = Vec.new<str>()
         if lit.append {
-            match env.vars.lookup(name.clone()) {
+            match env.vars.lookup(base.clone()) {
                 .Some(core.Variable.Array { values: old, .. }) => {
                     for v in old { values.push(v.clone()) }
                 }
@@ -3232,14 +3632,235 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             }
         }
         for v in lit.values { values.push(v.clone()) }
-        if want_unique { values = dedupe_decl_values(values) }
-        let attrs = "a"
-        if want_unique { attrs.push("U") }
-        if local_here { attrs.push("l") }
-        decl_array_set(mut env, name, values, export_flag, readonly_flag, attrs)
+        let values2 = if zshb_str_has_byte(zshb_attr_raw(env, base.clone()), 85) || want_unique { dedupe_decl_values(values) } else { values }
+        let attrs = zshb_update_attrs(mut env, base.clone(), zshb_attr_raw(env, base.clone()), want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+        let attrs2 = if zshb_str_has_byte(attrs.clone(), 97) { attrs } else { "a${attrs}" }
+        decl_array_set(mut env, base, values2, export_flag, readonly_flag, attrs2)
+    }
+    // Operand tokens in args.
+    let k = oi
+    while k < args.len() {
+        let tok = args[k].clone()
+        k += 1
+        let plus_eq = tok.find("+=") catch { NotFound { .. } => 0 }
+        let eq = tok.find("=") catch { NotFound { .. } => 0 }
+        let is_append = plus_eq > 0
+        let is_assign = eq > 0
+        let name_raw = if is_append {
+            substr(tok, 0, plus_eq)
+        } else if is_assign {
+            substr(tok, 0, eq)
+        } else { tok.clone() }
+        let value = if is_append {
+            substr(tok, plus_eq + 2, tok.len())
+        } else if is_assign {
+            substr(tok, eq + 1, tok.len())
+        } else { "" }
+        // subscripted operand
+        if name_raw.contains("[") && name_raw.ends_with("]") {
+            let lb = name_raw.find("[") catch { _ => 0 }
+            let base = substr(name_raw, 0, lb)
+            let sub = substr(name_raw, lb + 1, name_raw.len() - 1)
+            if !valid_identifier(base.clone()) {
+                first_error = "not an identifier"
+                continue
+            }
+            let ex2 = inspect_var(env, base.clone())
+            let ex2_is_local = faux_attr_has(zshb_attr_raw(env, base.clone()), "l")
+            if !ex2.exists || (local_here && !ex2_is_local) {
+                if cmd is .Local || (local_here && zshb_in_function(env)) {
+                    first_error = "(eval):local:1: ${base}[${sub}]: can't create local array elements"
+                } else {
+                    first_error = "not an identifier"
+                }
+                continue
+            }
+            let old_attrs = zshb_attr_raw(env, base.clone())
+            if faux_attr_has(old_attrs.clone(), "A") {
+                let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
+                    .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+                    _ => Map.new<str, str>(),
+                }
+                let key = expand.expand_subscript_key(mut env, sub.clone())
+                let old = entries.lookup(key.clone()) ?? ""
+                entries.insert(key.clone(), if is_append { "${old}${value}" } else { value.clone() })
+                let exported = env.is_exported(base.clone())
+                let readonly = env.is_readonly(base.clone())
+                decl_assoc_set(mut env, base, entries, exported, readonly, old_attrs)
+            } else if faux_attr_has(old_attrs.clone(), "a") {
+                let vals: Vec<str> = match env.vars.lookup(base.clone()) {
+                    .Some(core.Variable.Array { values, .. }) => values.clone(),
+                    _ => Vec.new<str>(),
+                }
+                let idx = expand.eval_arith_mut(mut env, sub.clone()) catch { _ => parse_decimal(sub.clone()) }
+                let ksh = env.option_enabled("KSH_ARRAYS")
+                let z = if ksh { idx } else { idx - 1 }
+                let z0: i64 = if z < 0 { 0 } else { z }
+                while vals.len().to_i64() <= z0 { vals.push("".clone()) }
+                if is_append {
+                    let old = vals.get_cloned(z0.to_u64()) ?? ""
+                    vals[z0.to_u64()] = "${old}${value}"
+                } else {
+                    vals[z0.to_u64()] = value.clone()
+                }
+                let exported = env.is_exported(base.clone())
+                let readonly = env.is_readonly(base.clone())
+                decl_array_set(mut env, base, if zshb_str_has_byte(old_attrs.clone(), 85) { dedupe_decl_values(vals) } else { vals }, exported, readonly, old_attrs)
+            } else {
+                // scalar subscript: character assignment
+                let old = match env.vars.lookup(base.clone()) {
+                    .Some(core.Variable.Scalar { value: ov, .. }) => ov.clone(),
+                    _ => "".clone(),
+                }
+                let idx = parse_decimal(sub.trim())
+                let z: i64 = if idx < 0 { old.len().to_i64() + idx } else { idx - 1 }
+                if z < 0 { z = 0 }
+                let outb = std.bytes.Bytes.new()
+                let u: u64 = 0
+                while u < z.to_u64() {
+                    if u < old.len() { outb.push_byte(old.byte(u)) } else { outb.push_byte(32) }
+                    u += 1
+                }
+                outb.push_str(value.clone())
+                if z.to_u64() < old.len() {
+                    let rest = substr(old.clone(), z.to_u64() + 1, old.len())
+                    outb.push_str(rest)
+                }
+                let exported = env.is_exported(base.clone())
+                let readonly = env.is_readonly(base.clone())
+                decl_scalar_set(mut env, base, std.text.from_utf8_lossy(outb.view_of()), exported, readonly, old_attrs)
+            }
+            continue
+        }
+        let name = name_raw
+        if !valid_identifier(name) {
+            first_error = "not an identifier"
+            continue
+        }
+        let ex = inspect_var(env, name.clone())
+        if (is_assign || is_append) && ex.exists && ex.readonly {
+            first_error = "read-only variable: ${name}"
+            first_needle = tok.clone()
+            continue
+        }
+        let export_flag = if clear_export { false } else { ex.exported || want_export || base_export }
+        let readonly_flag = if clear_readonly { false } else { ex.readonly || want_readonly || base_readonly }
+        let ex_attrs = zshb_attr_raw(env, name.clone())
+        let ex_is_local = faux_attr_has(ex_attrs.clone(), "l")
+        let preserve_ok = ex.exists && (!local_here || ex_is_local)
+        if opt_width_set { zshb_meta_set(mut env, name.clone(), "wid", "${opt_width}") }
+        let old_attrs_keep0 = zshb_update_attrs(mut env, name.clone(), ex_attrs.clone(), want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+        let old_attrs_keep = zshb_apply_width_flags(old_attrs_keep0, want_left, want_right, want_zero)
+        // Preserve existing variable unchanged when no assignment and no type change
+        let no_val = !is_assign && !is_append
+        if no_val && preserve_ok && !want_assoc && !want_array && !want_int && !want_e && !want_f {
+            let attrs_new = old_attrs_keep
+            match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Array { values, .. }) => {
+                    let vals = if zshb_str_has_byte(ex_attrs.clone(), 85) || want_unique { dedupe_decl_values(values.clone()) } else { values.clone() }
+                    decl_array_set(mut env, name, vals, export_flag, readonly_flag, attrs_new)
+                }
+                .Some(core.Variable.Assoc { entries, .. }) => {
+                    decl_assoc_set(mut env, name, entries.clone(), export_flag, readonly_flag, attrs_new)
+                }
+                .Some(core.Variable.Scalar { value, .. }) => {
+                    decl_scalar_set(mut env, name, value.clone(), export_flag, readonly_flag, attrs_new)
+                }
+                _ => {}
+            }
+            continue
+        }
+        if want_assoc {
+            let entries: Map<str, str> = if ex.exists && !is_assign && !is_append {
+                match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Assoc { entries: old, .. }) => old.clone(),
+                    _ => Map.new<str, str>(),
+                }
+            } else { Map.new<str, str>() }
+            let attrs = zshb_update_attrs(mut env, name.clone(), old_attrs_keep, want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+            let attrs2 = if zshb_str_has_byte(attrs.clone(), 65) { attrs } else { "A${attrs}" }
+            decl_assoc_set(mut env, name, entries, export_flag, readonly_flag, attrs2)
+            continue
+        }
+        if want_array {
+            let vals: Vec<str> = Vec.new<str>()
+            if is_assign && value.len() > 0 { vals.push(value.clone()) }
+            else if preserve_ok && no_val {
+                match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Array { values, .. }) => { for v in values { vals.push(v.clone()) } }
+                    _ => {}
+                }
+            }
+            let vals2 = if zshb_str_has_byte(ex_attrs.clone(), 85) || want_unique { dedupe_decl_values(vals) } else { vals }
+            let attrs = zshb_update_attrs(mut env, name.clone(), old_attrs_keep.clone(), want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+            let attrs2 = if zshb_str_has_byte(attrs.clone(), 97) { attrs } else { "a${attrs}" }
+            decl_array_set(mut env, name, vals2, export_flag, readonly_flag, attrs2)
+            continue
+        }
+        let is_int_now = want_int || faux_attr_has(ex_attrs.clone(), "i")
+        let is_e_now = want_e || faux_attr_has(ex_attrs.clone(), "E")
+        let is_f_now = want_f || faux_attr_has(ex_attrs.clone(), "F")
+        if is_int_now {
+            let old: i64 = if preserve_ok && !ex.is_array && ex.values.len() > 0 {
+                zshb_parse_int_operand(ex.values[0].clone())
+            } else { 0 }
+            let rhs: i64 = if is_assign { expand.eval_arith_mut(mut env, value.clone()) catch { _ => zshb_parse_int_operand(value.clone()) } } else { 0 }
+            let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if preserve_ok { old } else { 0 }
+            let base_attrs = if want_int { zshb_attrs_without(zshb_attrs_without(old_attrs_keep.clone(), 69), 70) } else { old_attrs_keep.clone() }
+            let attrs = zshb_update_attrs(mut env, name.clone(), base_attrs, want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+            let attrs2 = if zshb_str_has_byte(attrs.clone(), 105) { attrs } else { "i${attrs}" }
+            zshb_meta_set(mut env, name.clone(), "base", if opt_base != 10 { "${opt_base}" } else { "" })
+            decl_scalar_set(mut env, name, "${res}", export_flag, readonly_flag, attrs2)
+            continue
+        }
+        if is_e_now || is_f_now {
+            let old: i64 = if preserve_ok && !ex.is_array && ex.values.len() > 0 {
+                zshb_float_parse(ex.values[0].clone())
+            } else { 0 }
+            let rhs: i64 = if is_assign { zshb_float_eval(env, value.clone()) } else { 0 }
+            let res = if is_assign && is_append { old + rhs } else if is_assign { rhs } else if preserve_ok { old } else { 0 }
+            let stored = zshb_format_g(res)
+            let base_attrs = if want_e || want_f {
+                zshb_attrs_without(zshb_attrs_without(old_attrs_keep.clone(), 69), 70)
+            } else { old_attrs_keep.clone() }
+            let attrs = zshb_update_attrs(mut env, name.clone(), base_attrs, want_unique, want_lower, want_upper, want_hide, want_hideval, want_tag, want_tied, want_export, want_readonly, local_here, clear_unique, clear_lower, clear_upper, clear_hide, clear_hideval, clear_tag, clear_export, clear_readonly)
+            let attrs_n = if is_f_now { "F" } else { "E" }
+            let attrs2 = if zshb_str_has_byte(attrs.clone(), 69) || zshb_str_has_byte(attrs.clone(), 70) { attrs } else { "${attrs_n}${attrs}" }
+            if opt_prec_set { zshb_meta_set(mut env, name.clone(), "prec", "${opt_prec}") }
+            decl_scalar_set(mut env, name, stored, export_flag, readonly_flag, attrs2)
+            continue
+        }
+        let new_value: str = ""
+        if is_append {
+            let old = if ex.exists && !ex.is_array && ex.values.len() > 0 { ex.values[0].clone() } else { "" }
+            new_value = "${old}${value}"
+        } else if is_assign {
+            new_value = value
+        } else if preserve_ok && !ex.is_array {
+            new_value = ex.values[0].clone()
+        } else {
+            new_value = ""
+        }
+        if opt_width_set {
+            zshb_meta_set(mut env, name.clone(), "wid", "${opt_width}")
+        }
+        let width_attrs = if opt_width_set {
+            let wd = ""
+            if want_lower { let _ = wd }
+            // width kind stored in opt_width_kind below not yet; handled outside
+            ""
+        } else { "" }
+        // width kind handled by flags in old_attrs below
+        let attrs3 = old_attrs_keep
+        if opt_width_set {
+            // determine kind from flags not retained; already stored in want_*? We'll set via parser below
+        }
+        decl_scalar_set(mut env, name, new_value, export_flag, readonly_flag, attrs3)
     }
     if first_error.len() > 0 {
-        return DeclareResult { status: 1, message: first_error, out: "" }
+        let pref = if first_error.starts_with("(eval):") { "" } else { zshb_decl_prefix(env, first_needle.clone()) }
+        let msg = if first_error.starts_with("(eval):") { first_error } else { "${pref}${first_error}" }
+        return DeclareResult { status: 1, message: msg, out: "" }
     }
     DeclareResult { status: 0, message: "", out: "" }
 }

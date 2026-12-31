@@ -346,7 +346,115 @@ pub fn glob_match(pattern: str, name: str) -> bool {
     for a in alts {
         if gl_match_at(a, 0, name, 0) { return true }
     }
+    // Byte-wise matching cannot see a multibyte character as one member of a
+    // bracket class (or as one `?`). Retry with a codepoint matcher when the
+    // pattern or subject carries non-ASCII bytes.
+    if gl_has_nonascii(pattern.clone()) || gl_has_nonascii(name.clone()) {
+        for a in alts {
+            if gl_match_utf(a, 0, name, 0) { return true }
+        }
+    }
     false
+}
+
+fn gl_has_nonascii(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) >= 128 { return true }
+        i += 1
+    }
+    false
+}
+
+fn gl_decode_cp(s: str, i: u64) -> (u64, u64) {
+    let b = s.byte(i)
+    if b < 128 { return (b.to_u64(), i + 1) }
+    let need: u64 = if b >= 194 && b <= 223 { 1 } else if b >= 224 && b <= 239 { 2 } else if b >= 240 && b <= 244 { 3 } else { return (b.to_u64(), i + 1) }
+    if i + need >= s.len() { return (b.to_u64(), i + 1) }
+    let mut_cp: u64 = if need == 1 { (b - 192).to_u64() } else if need == 2 { (b - 224).to_u64() } else { (b - 240).to_u64() }
+    let k: u64 = 1
+    while k <= need {
+        let cb = s.byte(i + k)
+        if cb < 128 || cb > 191 { return (b.to_u64(), i + 1) }
+        mut_cp = (mut_cp << 6) | (cb - 128).to_u64()
+        k += 1
+    }
+    (mut_cp, i + need + 1)
+}
+
+fn gl_utf_class_match(pat: str, open: u64, ch: u64) -> (bool, u64) {
+    let n = pat.len()
+    let j = open + 1
+    let neg = false
+    if j < n && (pat.byte(j) == 33 || pat.byte(j) == 94) {
+        neg = true
+        j += 1
+    }
+    let matched = false
+    let first = true
+    while j < n {
+        if pat.byte(j) == 93 && !first {
+            return (if neg { !matched } else { matched }, j + 1)
+        }
+        first = false
+        let lo: u64 = if pat.byte(j) == 92 && j + 1 < n {
+            let r = gl_decode_cp(pat, j + 1)
+            j = r.1
+            r.0
+        } else {
+            let r = gl_decode_cp(pat, j)
+            j = r.1
+            r.0
+        }
+        if j < n && pat.byte(j) == 45 && j + 1 < n && pat.byte(j + 1) != 93 {
+            let rh = gl_decode_cp(pat, j + 1)
+            j = rh.1
+            if ch >= lo && ch <= rh.0 { matched = true }
+        } else if ch == lo {
+            matched = true
+        }
+    }
+    (if neg { !matched } else { matched }, n)
+}
+
+fn gl_match_utf(pat: str, pi: u64, name: str, ni: u64) -> bool {
+    let pl = pat.len()
+    let nl = name.len()
+    if pi >= pl { return ni >= nl }
+    let pc = pat.byte(pi)
+    if pc == GL_STAR {
+        let k = pi + 1
+        while k < pl && pat.byte(k) == GL_STAR { k += 1 }
+        if k >= pl { return true }
+        let j = ni
+        loop {
+            if gl_match_utf(pat, k, name, j) { return true }
+            if j >= nl { break }
+            j = gl_decode_cp(name, j).1
+        }
+        return false
+    }
+    if ni >= nl { return false }
+    let nr = gl_decode_cp(name, ni)
+    if pc == GL_Q {
+        return gl_match_utf(pat, pi + 1, name, nr.1)
+    }
+    if pc == GL_BSLASH {
+        if pi + 1 >= pl {
+            return nr.0 == GL_BSLASH.to_u64() && gl_match_utf(pat, pi + 1, name, nr.1)
+        }
+        let pr = gl_decode_cp(pat, pi + 1)
+        if pr.0 != nr.0 { return false }
+        return gl_match_utf(pat, pr.1, name, nr.1)
+    }
+    if pc == GL_LBR {
+        let cm = gl_utf_class_match(pat, pi, nr.0)
+        if !cm.0 { return false }
+        return gl_match_utf(pat, cm.1, name, nr.1)
+    }
+    let pr = gl_decode_cp(pat, pi)
+    if pr.0 != nr.0 { return false }
+    gl_match_utf(pat, pr.1, name, nr.1)
 }
 
 /// True when a path component pattern explicitly claims a leading dot: a

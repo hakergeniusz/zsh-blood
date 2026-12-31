@@ -637,7 +637,7 @@ fn quote_q_plus(v: str) -> str {
                 mut_b = v.byte(k)
                 k += 1
             }
-            if mut_b == 0 { out.push_str("\\0") }
+            if mut_b == 0 { out.push_str("\\C-@") }
             else if mut_b == 10 { out.push_str("\\n") }
             else if mut_b == 9 { out.push_str("\\t") }
             else if mut_b == 13 { out.push_str("\\r") }
@@ -1113,6 +1113,10 @@ fn subj_data(env: core.Env, name: str) -> SubjData {
 }
 
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
+    pe_expand_param(mut env, body, quote)?
+}
+
+fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     if body.len() == 0 { return one_param("", quoted) }
     if body.byte(0) == 42 && body.len() > 1 {
@@ -1600,12 +1604,6 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                             let r = append_all(open, oact, val, true)
                             open = r.0
                             oact = r.1
-                        } else if sh_word_split_enabled(env) {
-                            let parts = split_ifs_basic(env, val)
-                            let r = apply_separated(done, open, oact, parts)
-                            done = r.0
-                            open = r.1
-                            oact = r.2
                         } else {
                             let r = append_all(open, oact, val, false)
                             open = r.0
@@ -1671,7 +1669,7 @@ pub fn expand_words(env: core.Env, words: Vec<core.Word>) -> Vec<str> fails { co
 pub fn expand_assign_value_mut(mut env: core.Env, w: core.Word) -> str fails { core.ParseError } {
     let fields = expand_word_mut(mut env, w)?
     if fields.len() == 0 { return "" }
-    join_words(fields, " ")
+    join_with_ifs(env, fields)
 }
 
 /// Read-only compatibility wrapper around `expand_assign_value_mut`.

@@ -1354,12 +1354,16 @@ pub fn builtin_readonly(mut env: core.Env, args: Vec<str>) -> MoreResult {
                 value.clone()
             }
             let exported = env.is_exported(name.clone())
+            let nm2 = name.clone()
             env.vars.insert(
                 name,
                 core.Variable.Scalar { value: newval, exported: exported, readonly: true },
             )
+            zshb_attr_add(mut env, nm2, "r")
         } else {
+            let nm2 = name.clone()
             env.mark_readonly(name)
+            zshb_attr_add(mut env, nm2, "r")
         }
         k += 1
     }

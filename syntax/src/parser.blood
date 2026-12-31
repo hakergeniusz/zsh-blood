@@ -243,12 +243,173 @@ fn arith_needs_cmdsub(body: str) -> bool {
     false
 }
 
+fn pm_is_simple_mod(c: u8) -> bool {
+    c == 104 || c == 116 || c == 108 || c == 114 || c == 101 || c == 117 ||
+    c == 113 || c == 81 || c == 97 || c == 65 || c == 99 || c == 80 || c == 120
+}
+
+fn pm_scan_delim_field(text: str, pos: u64, n: u64) -> u64 {
+    if pos >= n { return pos }
+    let delim = text.byte(pos)
+    let close = if delim == 40 { 41 } else if delim == 123 { 125 }
+        else if delim == 91 { 93 } else if delim == 60 { 62 } else { delim }
+    let j = pos + 1
+    let depth: u64 = 0
+    while j < n {
+        let b = text.byte(j)
+        if b == 92 && j + 1 < n { j += 2; continue }
+        if delim == close {
+            if b == delim { return j + 1 }
+        } else {
+            if b == delim { depth += 1 }
+            if b == close {
+                if depth == 0 { return j + 1 }
+                depth -= 1
+            }
+        }
+        j += 1
+    }
+    n
+}
+
+fn pm_parse_unit(text: str, pos: u64, n: u64) -> Option<u64> {
+    if pos >= n { return .None }
+    let c = text.byte(pos)
+    if pm_is_simple_mod(c) { return .Some(pos + 1) }
+    if c == 102 || c == 119 {
+        match pm_parse_unit(text, pos + 1, n) {
+            .Some(e) => return .Some(e),
+            .None => return .None,
+        }
+    }
+    if c == 70 || c == 87 {
+        if pos + 1 >= n { return .None }
+        let e1 = pm_scan_delim_field(text, pos + 1, n)
+        if e1 >= n { return .None }
+        match pm_parse_unit(text, e1, n) {
+            .Some(e) => return .Some(e),
+            .None => return .None,
+        }
+    }
+    if c == 115 {
+        if pos + 1 >= n { return .None }
+        let d = text.byte(pos + 1)
+        let close = if d == 40 { 41 } else if d == 123 { 125 }
+            else if d == 91 { 93 } else if d == 60 { 62 } else { d }
+        let j = pos + 2
+        while j < n {
+            let b = text.byte(j)
+            if b == 92 && j + 1 < n { j += 2; continue }
+            if b == d || b == close { j += 1; break }
+            j += 1
+        }
+        while j < n {
+            let b = text.byte(j)
+            if b == 92 && j + 1 < n { j += 2; continue }
+            if b == d || b == close { j += 1; break }
+            j += 1
+        }
+        return .Some(j)
+    }
+    if c == 103 {
+        if pos + 1 >= n { return .None }
+        let c2 = text.byte(pos + 1)
+        if c2 == 115 {
+            if pos + 2 >= n { return .None }
+            let d = text.byte(pos + 2)
+            let close = if d == 40 { 41 } else if d == 123 { 125 }
+                else if d == 91 { 93 } else if d == 60 { 62 } else { d }
+            let j = pos + 3
+            while j < n {
+                let b = text.byte(j)
+                if b == 92 && j + 1 < n { j += 2; continue }
+                if b == d || b == close { j += 1; break }
+                j += 1
+            }
+            while j < n {
+                let b = text.byte(j)
+                if b == 92 && j + 1 < n { j += 2; continue }
+                if b == d || b == close { j += 1; break }
+                j += 1
+            }
+            return .Some(j)
+        }
+        if c2 == 38 { return .Some(pos + 2) }
+        return .None
+    }
+    if c == 38 { return .Some(pos + 1) }
+    .None
+}
+
+fn pm_modifier_suffix_end(text: str, start: u64, n: u64) -> u64 {
+    let pos = start
+    let any = false
+    loop {
+        if pos >= n { break }
+        if text.byte(pos) != 58 { break }
+        let up = pm_parse_unit(text, pos + 1, n)
+        let next: u64 = match up {
+            .Some(e) => e,
+            .None => break,
+        }
+        any = true
+        pos = next
+        if pos < n && text.byte(pos) == 58 { continue }
+        break
+    }
+    if any { pos } else { start }
+}
+
 fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind) -> PartResult fails { core.ParseError } {
     // i points at '$'
     if i + 1 >= n {
         return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
     }
     let b1 = text.byte(i + 1)
+    if b1 == 43 {
+        // `$+name[sub]`: test whether a parameter/subscript is set.
+        let j = i + 2
+        if j < n {
+            let b = text.byte(j)
+            let name = ""
+            if is_special_param_byte(b) {
+                name = text[j..j + 1].clone()
+                j += 1
+            } else if is_name_start_byte(b) {
+                let ks = j
+                j += 1
+                loop {
+                    if j >= n { break }
+                    if !is_name_cont_byte(text.byte(j)) { break }
+                    j += 1
+                }
+                name = text[ks..j].clone()
+            }
+            if name.len() > 0 {
+                if j < n && text.byte(j) == 91 {
+                    let k = j + 1
+                    let depth: u64 = 1
+                    loop {
+                        if k >= n { break }
+                        let bk = text.byte(k)
+                        if bk == 92 && k + 1 < n { k += 2; continue }
+                        if bk == 91 { depth += 1 }
+                        else if bk == 93 {
+                            depth -= 1
+                            if depth == 0 { k += 1; break }
+                        }
+                        k += 1
+                    }
+                    if depth == 0 {
+                        let body = "+${name}${text[j..k].clone()}"
+                        return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: k }
+                    }
+                }
+                return PartResult { part: core.WordPart.Param { body: "+${name}", quote: quote }, next: j }
+            }
+        }
+        return PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }
+    }
     if b1 == 94 {
         // `$^name`: RC_EXPAND_PARAM form of a parameter reference.
         let j = i + 2
@@ -479,7 +640,7 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
     }
     if is_special_param_byte(b1) {
         let name = text[i + 1..i + 2].clone()
-        return PartResult { part: core.WordPart.Var { name: name }, next: i + 2 }
+        return PartResult { part: core.WordPart.Param { body: name, quote: quote }, next: i + 2 }
     }
     if is_name_start_byte(b1) {
         let j = i + 2
@@ -493,17 +654,33 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
             // Unbraced subscript `$name[sub]`: hand the whole parameter body
             // to the expander as if it were `${name[sub]}`.
             let k = j + 1
+            let depth: u64 = 1
             loop {
                 if k >= n { break }
-                if text.byte(k) == 93 { break }
-                k = k + 1
+                let bk = text.byte(k)
+                if bk == 92 && k + 1 < n { k += 2; continue }
+                if bk == 91 { depth += 1 }
+                else if bk == 93 {
+                    depth -= 1
+                    if depth == 0 { k += 1; break }
+                }
+                k += 1
             }
-            if k < n && text.byte(k) == 93 {
-                let body = text[i + 1..k + 1].clone()
-                return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: k + 1 }
+            if depth == 0 {
+                let body = text[i + 1..k].clone()
+                let me = pm_modifier_suffix_end(text, k, n)
+                if me > k {
+                    return PartResult { part: core.WordPart.Param { body: "${body}${text[k..me].clone()}", quote: quote }, next: me }
+                }
+                return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: k }
             }
         }
-        return PartResult { part: core.WordPart.Var { name: name }, next: j }
+        let me = pm_modifier_suffix_end(text, j, n)
+        if me > j {
+            let body = "${text[i + 1..j].clone()}${text[j..me].clone()}"
+            return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: me }
+        }
+        return PartResult { part: core.WordPart.Param { body: name, quote: quote }, next: j }
     }
     // bare $
     PartResult { part: core.WordPart.Lit { text: "$", quote: quote }, next: i + 1 }

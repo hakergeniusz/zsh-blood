@@ -1,0 +1,184 @@
+namespace expand
+
+fn pe_param_word(body: str, quote: core.QuoteKind) -> core.Word {
+    core.Word { parts: [core.WordPart.Param { body: body.clone(), quote: quote }] }
+}
+
+fn pe_field(fields: Vec<str>, i: u64) -> str {
+    fields.get_cloned(i) ?? ""
+}
+
+test "split flag with custom separator and array keep-empty via @" {
+    let env = core.Env.new()
+    env.set_scalar("x", "a:b::c")
+    let plain = expand_word(env, pe_param_word("(s.:.)x", .Unquoted))?
+    assert plain.len() == 3
+    assert pe_field(plain, 0) == "a"
+    assert pe_field(plain, 1) == "b"
+    assert pe_field(plain, 2) == "c"
+    let kept = expand_word(env, pe_param_word("(@s.:.)x", .Double))?
+    assert kept.len() == 4
+    assert pe_field(kept, 2) == ""
+}
+
+test "join flag joins arrays with separator" {
+    let env = core.Env.new()
+    env.vars.insert("arr", core.Variable.Array {
+        values: ["a", "b", "c"],
+        exported: false,
+        readonly: false,
+    })
+    let fields = expand_word(env, pe_param_word("(j:-:)arr", .Unquoted))?
+    assert fields.len() == 1
+    assert pe_field(fields, 0) == "a-b-c"
+}
+
+test "q flag backslash-quotes special characters and empty string" {
+    let env = core.Env.new()
+    env.set_scalar("v", "=foo")
+    let fields = expand_word(env, pe_param_word("(q)v", .Unquoted))?
+    assert pe_field(fields, 0) == "\\=foo"
+    env.set_scalar("e", "")
+    let ef = expand_word(env, pe_param_word("(q)e", .Double))?
+    assert pe_field(ef, 0) == "''"
+}
+
+test "history modifiers h t r e and substitution chain" {
+    let env = core.Env.new()
+    env.set_scalar("f", "/one/two/file.txt")
+    assert pe_field(expand_word(env, pe_param_word("f:t", .Unquoted))?, 0) == "file.txt"
+    assert pe_field(expand_word(env, pe_param_word("f:h", .Unquoted))?, 0) == "/one/two"
+    assert pe_field(expand_word(env, pe_param_word("f:r", .Unquoted))?, 0) == "/one/two/file"
+    assert pe_field(expand_word(env, pe_param_word("f:e", .Unquoted))?, 0) == "txt"
+    assert pe_field(expand_word(env, pe_param_word("f:gs/o/X/", .Unquoted))?, 0) == "/Xne/twX/file.txt"
+}
+
+test "array range and negative subscripts" {
+    let env = core.Env.new()
+    env.vars.insert("a", core.Variable.Array {
+        values: ["one", "two", "three"],
+        exported: false,
+        readonly: false,
+    })
+    let r = expand_word(env, pe_param_word("a[2,3]", .Unquoted))?
+    assert r.len() == 2
+    assert pe_field(r, 0) == "two"
+    assert pe_field(r, 1) == "three"
+    assert pe_field(expand_word(env, pe_param_word("a[-1]", .Unquoted))?, 0) == "three"
+}
+
+test "array pattern subscripts i and r" {
+    let env = core.Env.new()
+    env.vars.insert("a", core.Variable.Array {
+        values: ["one", "two", "three"],
+        exported: false,
+        readonly: false,
+    })
+    assert pe_field(expand_word(env, pe_param_word("a[(i)tw*]", .Unquoted))?, 0) == "2"
+    assert pe_field(expand_word(env, pe_param_word("a[(r)three]", .Unquoted))?, 0) == "three"
+    assert pe_field(expand_word(env, pe_param_word("a[(I)nope]", .Unquoted))?, 0) == "0"
+}
+
+test "nested parameter expansion and substring" {
+    let env = core.Env.new()
+    env.vars.insert("a", core.Variable.Array {
+        values: ["alpha", "bravo", "charlie"],
+        exported: false,
+        readonly: false,
+    })
+    let body = "$".clone()
+    body.push("{a[2]}[1,3]")
+    let fields = expand_word(env, pe_param_word(body, .Unquoted))?
+    assert pe_field(fields, 0) == "bra"
+}
+
+test "associative array key lookup and key iteration" {
+    let env = core.Env.new()
+    let m = Map.new<str, str>()
+    m.insert("one", "eins")
+    m.insert("two", "zwei")
+    env.vars.insert("h", core.Variable.Assoc {
+        entries: m,
+        exported: false,
+        readonly: false,
+    })
+    assert pe_field(expand_word(env, pe_param_word("h[one]", .Unquoted))?, 0) == "eins"
+    let keys = expand_word(env, pe_param_word("(ok)h", .Unquoted))?
+    assert keys.len() == 2
+    assert pe_field(keys, 0) == "one"
+    assert pe_field(keys, 1) == "two"
+}
+
+test "array exclusion and intersection operators" {
+    let env = core.Env.new()
+    env.vars.insert("a", core.Variable.Array {
+        values: ["one", "two", "three"],
+        exported: false,
+        readonly: false,
+    })
+    env.vars.insert("m", core.Variable.Array {
+        values: ["two"],
+        exported: false,
+        readonly: false,
+    })
+    let ex = expand_word(env, pe_param_word("a:|m", .Unquoted))?
+    assert ex.len() == 2
+    assert pe_field(ex, 0) == "one"
+    assert pe_field(ex, 1) == "three"
+    let inter = expand_word(env, pe_param_word("a:*m", .Unquoted))?
+    assert inter.len() == 1
+    assert pe_field(inter, 0) == "two"
+}
+
+test "zipping arrays with ^ and ^^" {
+    let env = core.Env.new()
+    env.vars.insert("a", core.Variable.Array {
+        values: ["a", "b", "c"],
+        exported: false,
+        readonly: false,
+    })
+    env.vars.insert("b", core.Variable.Array {
+        values: ["1", "2"],
+        exported: false,
+        readonly: false,
+    })
+    let zip = expand_word(env, pe_param_word("a:^b", .Unquoted))?
+    assert zip.len() == 4
+    assert pe_field(zip, 3) == "2"
+    let cyc = expand_word(env, pe_param_word("a:^^b", .Unquoted))?
+    assert cyc.len() == 6
+    assert pe_field(cyc, 4) == "c"
+    assert pe_field(cyc, 5) == "1"
+}
+
+test "extended glob hash atom and quoted minimal output" {
+    let env = core.Env.new()
+    env.set_scalar("s", "pws")
+    assert pe_field(expand_word(env, pe_param_word("s%#", .Unquoted))?, 0) == "pws"
+    assert pe_field(expand_word(env, pe_param_word("(q+):-two words", .Unquoted))?, 0) == "'two words'"
+}
+
+test "integer base and padding attribute formatting" {
+    let env = core.Env.new()
+    env.vars.insert("n", core.Variable.Scalar {
+        value: "42",
+        exported: false,
+        readonly: false,
+    })
+    env.vars.insert("__zshb_attr_n", core.Variable.Scalar {
+        value: "iZ",
+        exported: false,
+        readonly: false,
+    })
+    env.vars.insert("__zshb_meta_n_base", core.Variable.Scalar {
+        value: "16",
+        exported: false,
+        readonly: false,
+    })
+    env.vars.insert("__zshb_meta_n_wid", core.Variable.Scalar {
+        value: "6",
+        exported: false,
+        readonly: false,
+    })
+    assert format_attributed_value(env, "n", "42") == "16#02A"
+}
