@@ -4,6 +4,86 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
+## Current milestone: measured on `main` `c41a544` (2026-12-31)
+
+This is the current measured snapshot for `main` at commit `c41a544`
+(2026-12-31) with a fresh Blood 0.0.26 release binary. Historical baseline
+sections below are retained as written; where they disagree with this section,
+this section is newer.
+
+| Gate | Result on `main` `c41a544` |
+| --- | --- |
+| `blood check` | ok |
+| `blood test` | **384 passed**, 0 failed/refused |
+| Differential corpus (`tests/corpus/`) | **137/137** pass, 0 fail, 0 skipped, 2 historical excluded tags still pass, `gate_failures=0` |
+| Mandatory extracted ztst (`A03/A04/A06/A07`) | **209/209** pass (`A03` 11/11, `A04` 78/78, `A06` 103/103, `A07` 17/17) |
+| Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | **300/300** pass (`C02` 55/55; 4 module-dependent exclusions) |
+| `A01/A02/A05` extracted ztst | **163/163** pass (`A01` 108/108, `A02` 16/16, `A05` 39/39; 3 exclusions) |
+| Stage 3 extracted ztst (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`) | **501/667** pass (166 remaining; 9 exclusions) |
+| Stage 4 extracted ztst (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`) | **111/166** pass (55 remaining; 6 exclusions) |
+| Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | **23/23** pass (14 `W02`/`W03` job-control blocks excluded) |
+| Stage 6 `V` modules | not extracted on `main`; extraction in progress |
+
+All extracted case sets are independently oracle-validated against
+`/usr/bin/zsh` 5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, and 23/23.
+Exact excluded block IDs and reasons are in `docs/ztst/matrix*.md`.
+
+**In-flight work is not included above.** Stage 3 remaining cluster work,
+stage 4 prompt/multibyte/history follow-up work (for example on
+`feat/merge-stage4-rem`), and stage 6 `V`-module extraction (for example on
+`feat/next-stage6`) are on other branches and were not merged into `main` at
+`c41a544`. Re-measure after those branches land before quoting newer numbers.
+
+### Reproduce the current gates
+
+From the repository root with Blood 0.0.26 on `PATH`:
+
+```sh
+export PATH="$HOME/.blood/toolchains/v0.0.26:$PATH"
+export BLOOD_CACHE_DIR=/var/cache/zstd5/zsh-blood-cache
+flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
+  env BLOOD_JOBS=1 blood check
+flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
+  env BLOOD_JOBS=1 blood test
+flock /tmp/opencode/zsh-blood-build.lock nice -n 19 ionice -c 3 \
+  env BLOOD_JOBS=1 blood build app.main --release -o out/zsh-blood
+
+# Differential corpus
+python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh --timeout 2
+
+# Mandatory extracted ztst (A03/A04/A06/A07)
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 2
+
+# Next-stage extracted ztst (B03/C01/C02/C04/D08/D09)
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
+  --cases-dir tests/ztst_cases_next --timeout 2
+
+# A01/A02/A05 extracted ztst
+python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
+  --cases-dir tests/ztst_cases_a01_a05 --timeout 10
+
+# Stage 3/4/5 extracted ztst (use matrix validators for their normalization)
+python3 tools/ztst_matrix_stage3.py validate --shell "$PWD/out/zsh-blood" --timeout 10
+python3 tools/ztst_matrix_stage4.py validate --shell "$PWD/out/zsh-blood" --timeout 10
+python3 tools/ztst_matrix_stage5.py validate --shell "$PWD/out/zsh-blood" --timeout 10
+
+# REPL/PTY smoke and reporter self-test
+python3 app/tests/pty_smoke.py out/zsh-blood
+python3 tools/ztst_candidate_report.py --self-test
+```
+
+Oracle self-check commands (must be green against `/usr/bin/zsh`):
+
+```sh
+python3 tools/oracle.py --shell /usr/bin/zsh --oracle /usr/bin/zsh
+python3 tools/ztst_matrix.py validate --shell /usr/bin/zsh
+python3 tools/ztst_matrix_next.py validate --shell /usr/bin/zsh
+python3 tools/ztst_matrix_a01_a05.py validate --shell /usr/bin/zsh
+python3 tools/ztst_matrix_stage3.py validate --shell /usr/bin/zsh
+python3 tools/ztst_matrix_stage4.py validate --shell /usr/bin/zsh
+python3 tools/ztst_matrix_stage5.py validate --shell /usr/bin/zsh
+```
+
 ## Measurement environment
 
 | Item | Value |
