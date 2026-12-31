@@ -1531,6 +1531,9 @@ fn Parser.parse_alt_if_cond(mut p: Parser) -> core.Command fails { core.ParseErr
 
 fn Parser.parse_alt_body(mut p: Parser) -> core.Command fails { core.ParseError } {
     p.skip_newlines()
+    if p.at_eof() {
+        fail core.ParseError { message: "expected 'fi'", line: p.peek_line() }
+    }
     if p.at(.Word) && p.peek_text() == "{" {
         return p.parse_group()?
     }
