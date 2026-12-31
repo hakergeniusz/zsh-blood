@@ -18,3 +18,20 @@ test "meta display escapes high bytes like zsh metafication" {
     inp.push("#")
     assert zshb_meta_display(inp) == "$$\\M-i#"
 }
+
+test "read -z pops the editor buffer without reading stdin" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
+        let env = core.Env.new()
+        let stack: Vec<str> = Vec.new<str>()
+        stack.push("echo fromz".clone())
+        env.vars.insert("__zshb_zle_stack".clone(), core.Variable.Array {
+            values: stack, exported: false, readonly: false,
+        })
+        let out = ""
+        let err = ""
+        let r = exec_builtin_read(mut env, ["-z", "z"], Vec.new<u8>(), mut out, mut err)
+        assert r.status == 0
+        assert env.get_scalar("z") == .Some("echo fromz")
+        assert err == ""
+    }
+}

@@ -164,6 +164,12 @@ pub fn LineEditor.history_len(ed: LineEditor) -> u64 {
     ed.history.len()
 }
 
+/// A snapshot of the loaded history lines, oldest first. Used by the shell to
+/// seed the executor's `fc` history table from the persisted file.
+pub fn LineEditor.history_entries(ed: LineEditor) -> Vec<str> {
+    ed.history.entries_snapshot()
+}
+
 /// Appends a non-empty line to history directly (e.g. from `fc` or tests).
 pub fn LineEditor.add_history(mut ed: LineEditor, line: str) {
     ed.history.add(line)
@@ -808,6 +814,123 @@ pub fn read_cooked(prompt: str) -> LineResult needs { std.sys.Stdio } fails { st
         }
         bytes.push_byte(b)
     }
+}
+
+/// Reads one line from a terminal in raw mode without echoing the typed
+/// characters (the `read -s` path). The prompt, if any, is written to stderr.
+/// Backspace removes one UTF-8 scalar; Ctrl-C returns `Interrupt`, Ctrl-D on
+/// an empty line returns `Eof`, and Enter submits the accumulated text.
+pub fn read_line_secret(prompt: str) -> LineResult needs { std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError } {
+    let stdin: std.os.Fd = std.os.from_raw(0i32)
+    defer { let _ = std.os.into_raw(move stdin) }
+    let saved: std.sys.TtyMode = std.sys.Tty.raw_mode(stdin)?
+    let restored: bool = false
+    defer {
+        if !restored {
+            let _ = (try std.sys.Tty.restore(stdin, saved)).is_ok()
+        }
+    }
+    if !prompt.is_empty() {
+        write_err_text(prompt)?
+    }
+    let bytes: Vec<u8> = Vec.new<u8>()
+    let chunk = std.bytes.Bytes.with_capacity(1u64)
+    let outcome: LineResult = LineResult.Eof
+    let done: bool = false
+    while !done {
+        chunk.clear()
+        let n: u64 = std.sys.Stdio.read_in_max(mut chunk, 1u64)?
+        if n == 0u64 {
+            write_err_text("\r\n")?
+            outcome = if bytes.len() == 0 { LineResult.Eof } else { LineResult.Line(std.text.from_utf8_lossy(bytes.view_of())) }
+            done = true
+            break
+        }
+        let b: u8 = chunk.view_of()[0]
+        if b == 10u8 || b == 13u8 {
+            write_err_text("\r\n")?
+            outcome = LineResult.Line(std.text.from_utf8_lossy(bytes.view_of()))
+            done = true
+            break
+        }
+        if b == 3u8 {
+            write_err_text("^C\r\n")?
+            outcome = LineResult.Interrupt
+            done = true
+            break
+        }
+        if b == 4u8 {
+            if bytes.len() == 0 {
+                write_err_text("\r\n")?
+                outcome = LineResult.Eof
+                done = true
+                break
+            }
+            continue
+        }
+        if b == 127u8 || b == 8u8 {
+            if bytes.len() > 0 {
+                let _ = bytes.pop() catch { _ => 0u8 }
+            }
+            while bytes.len() > 0 {
+                let last = bytes[bytes.len() - 1]
+                let _ = bytes.pop() catch { _ => 0u8 }
+                if (last & 0xC0u8) != 0x80u8 {
+                    break
+                }
+            }
+            continue
+        }
+        bytes.push(b)
+    }
+    restored = true
+    std.sys.Tty.restore(stdin, saved)?
+    outcome
+}
+
+/// Reads exactly `count` UTF-8 characters from a terminal in raw mode without
+/// echoing. Used by `read -k` and `read -q`, which must not wait for Enter.
+/// Returns `Eof` when the stream ends before any character arrives and
+/// `Interrupt` on Ctrl-C.
+pub fn read_raw_chars(prompt: str, count: u64) -> LineResult needs { std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError } {
+    let stdin: std.os.Fd = std.os.from_raw(0i32)
+    defer { let _ = std.os.into_raw(move stdin) }
+    let saved: std.sys.TtyMode = std.sys.Tty.raw_mode(stdin)?
+    let restored: bool = false
+    defer {
+        if !restored {
+            let _ = (try std.sys.Tty.restore(stdin, saved)).is_ok()
+        }
+    }
+    if !prompt.is_empty() {
+        write_err_text(prompt)?
+    }
+    let bytes: Vec<u8> = Vec.new<u8>()
+    let chunk = std.bytes.Bytes.with_capacity(1u64)
+    let got: u64 = 0
+    while got < count {
+        chunk.clear()
+        let n: u64 = std.sys.Stdio.read_in_max(mut chunk, 1u64)?
+        if n == 0u64 {
+            break
+        }
+        let b: u8 = chunk.view_of()[0]
+        if b == 3u8 {
+            restored = true
+            std.sys.Tty.restore(stdin, saved)?
+            return LineResult.Interrupt
+        }
+        bytes.push(b)
+        if (b & 0xC0u8) != 0x80u8 {
+            got += 1
+        }
+    }
+    restored = true
+    std.sys.Tty.restore(stdin, saved)?
+    if bytes.len() == 0 {
+        return LineResult.Eof
+    }
+    LineResult.Line(std.text.from_utf8_lossy(bytes.view_of()))
 }
 
 /// Reads one line with `prompt`. Interactive terminals get raw-mode editing,

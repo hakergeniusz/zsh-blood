@@ -1300,7 +1300,7 @@ fn zs_print_listing(env: core.Env, records: Vec<str>, list_cmd: bool, filter_pat
     }
 }
 
-fn zs_lookup_value(mut env: core.Env, context: str, style: str) -> Option<Vec<str>> needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn zs_lookup_value(mut env: core.Env, context: str, style: str) -> Option<Vec<str>> needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let matches = zs_matching_sorted(env, context, style)
     if matches.len() == 0 { return .None }
     let rec = matches.get_cloned(0) ?? ""
@@ -1333,7 +1333,7 @@ fn zs_is_true_vals(vals: Vec<str>) -> bool {
 }
 
 fn zshb_builtin_zstyle(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str)
-    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if args.len() == 0 {
         let recs = zs_load(env)
         zs_print_listing(env, recs, false, "", "", mut out)

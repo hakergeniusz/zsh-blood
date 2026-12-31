@@ -2378,7 +2378,7 @@ fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintP
 
 /// zsh-compatible `print` argument formatter using an environment (for -D, -v).
 pub fn plan_print_env(mut env: core.Env, args: Vec<str>) -> PrintPlan
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let parsed = parse_print(args)
     if parsed.status != 0 {

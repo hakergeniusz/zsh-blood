@@ -12,7 +12,7 @@ Current state on `main` (`35db9fa`):
 | `core/` | yes | `core` | none | none |
 | `syntax/` | yes | `syntax` | `core` | none |
 | `expand/` | yes | `expand` | `core`, `syntax` | none (`test_caps: [.Fs]`) |
-| `exec/` | yes | `exec` | `core`, `syntax`, `expand` | `.Env`, `.Fs`, `.Process`, `.Stdio` |
+| `exec/` | yes | `exec` | `core`, `syntax`, `expand`, `completion`, `lineedit` | `.Env`, `.Fs`, `.Process`, `.Stdio`, `.Tty` |
 | `completion/` | yes | `completion` | none | `.Fs` (`test_caps: [.Fs, .Env]`) |
 | `lineedit/` | yes | `lineedit` | `completion` (`.Path`, caps `.Fs`) | `.Stdio`, `.Tty`, `.Fs`, `.Env` |
 | `app/` | yes | `app` | `core`, `syntax`, `expand`, `exec`, `lineedit`, `completion` | `.Env`, `.Fs`, `.Process`, `.Stdio`, `.Tty` |
@@ -26,8 +26,11 @@ experiments that are not workspace members. `tools/`, `tests/`, `docs/` and
 `launch/` are repository assets, not Blood packages.
 
 The CLI entry is `app/src/main.blood` (`app.main`). `app/package.blood` grants
-`exec` `.Env .Fs .Process .Stdio` and `lineedit` `.Stdio .Tty .Fs .Env`, and
-the app itself has `.Env .Fs .Process .Stdio .Tty`.
+`exec` `.Env .Fs .Process .Stdio .Tty` and `lineedit` `.Stdio .Tty .Fs .Env`,
+and the app itself has `.Env .Fs .Process .Stdio .Tty`. `exec` depends on
+`completion` (`.Path`, `.Fs`) for the compsys completion builtins and on
+`lineedit` for the interactive `read` path, so `Tty` is threaded through the
+executor functions that can reach the `read` builtin.
 
 ## Data flow
 
@@ -77,7 +80,8 @@ the app itself has `.Env .Fs .Process .Stdio .Tty`.
    REPL.
 3. It creates a `lineedit.LineEditor` configured with
    `lineedit.default_history_path()` (normally `$HOME/.zsh_history`) and
-   `history_autosave = true`, then loads history.
+   `history_autosave = true`, then loads history. The loaded entries seed the
+   executor's `fc` history table (`exec.zshb_history_seed`).
 4. Each prompt iteration:
    - `app.expand_prompt` renders the prompt (using `PS1` and the prompt
      helpers in `exec/src/prompt.blood`);
@@ -97,7 +101,15 @@ the app itself has `.Env .Fs .Process .Stdio .Tty`.
      prompt;
    - complete input is parsed and executed by `exec.run_script_state` against
      the same `core.Env`, so variables, functions, options, status and cwd
-     persist across commands;
+     persist across commands. Before execution the REPL appends the command to
+     the executor history and sets `__zshb_hist_current`, so `fc` can select
+     the previous event without re-running itself;
+   - the `read` builtin (`exec.exec_builtin_read`) uses
+     `lineedit.LineEditor.read_line` for terminal input, `read_line_secret`
+     for `-s`, and `read_raw_chars` for `-q`/`-k`. Redirections, pipelines,
+     `-u` and `-t` keep the cooked path. `fc` (`exec/src/builtins_fc.blood`)
+     selects events, renders `-l`, applies `old=new`, re-executes `-s`, and
+     runs an external editor for `-e`;
    - with `INTERACTIVE`/`MONITOR` on a TTY, background job starts print
      `[n] pid` and completion/stop/continue notifications are drained at the
      safe prompt boundary before the next prompt;

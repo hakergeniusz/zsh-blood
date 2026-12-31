@@ -136,7 +136,7 @@ fn zshb_builtin_disable(mut env: core.Env, name: str, args: Vec<str>, mut out: s
     er(0)
 }
 
-fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if name == ":" || name == "true" || name == "times" { return er(0) }
     if name == "zmodload" {
         let zr = zshb_builtin_zmodload(mut env, args, mut out, mut err)
@@ -672,7 +672,19 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return zshb_more_status(result)
     }
-    if name == "hash" || name == "history" || name == "fc" {
+    if name == "fc" || name == "history" {
+        // `history` is `fc -l`; both use the range/list/edit implementation in
+        // builtins_fc.blood. `hash` keeps the older table helper.
+        let fc_args: Vec<str> = Vec.new<str>()
+        if name == "history" {
+            fc_args.push("-l".clone())
+        }
+        for a in args.clone() {
+            fc_args.push(a.clone())
+        }
+        return exec_builtin_fc(mut env, name.clone(), fc_args, mut out, mut err)
+    }
+    if name == "hash" {
         let result = zh_fc_env(mut env, name.clone(), args)
         out.push(result.out.clone())
         if result.err.len() > 0 {
@@ -1613,10 +1625,19 @@ fn exec_builtin_read(
     stage_in: Vec<u8>,
     mut out: str,
     mut err: str,
-) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    // Parse -e (echo line) / -p (coprocess) flags used by the execution suite.
+) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    // Parse the flags that change how input is collected. `-e`/`-E` keep the
+    // zsh meaning (echo the line; `-e` assigns nothing), while `-s`, `-q`,
+    // `-k`, `-u` and `-t` select the terminal read strategy.
     let has_e = false
     let has_p = false
+    let has_s = false
+    let has_q = false
+    let has_k = false
+    let has_z = false
+    let has_u = false
+    let has_t = false
+    let k_count: i64 = 1
     let mut_ai: u64 = 0
     let mut_end = false
     let mut_vars: Vec<str> = Vec.new<str>()
@@ -1630,7 +1651,35 @@ fn exec_builtin_read(
                 let ch = a.byte(jj)
                 if ch == 101 { has_e = true }
                 else if ch == 112 { has_p = true }
-                else if ch == 116 { skip_next = true }
+                else if ch == 115 { has_s = true }
+                else if ch == 113 { has_q = true }
+                else if ch == 122 { has_z = true }
+                else if ch == 107 {
+                    has_k = true
+                    if jj + 1 < a.len() {
+                        k_count = bm_int_or(a[jj + 1..a.len()].clone(), 1)
+                        jj = a.len()
+                        continue
+                    } else if mut_ai + 1 < args.len() && bm_all_decimal_pub(args[mut_ai + 1].clone()) {
+                        k_count = bm_int_or(args[mut_ai + 1].clone(), 1)
+                        skip_next = true
+                    }
+                }
+                else if ch == 116 {
+                    has_t = true
+                    if jj + 1 == a.len() && mut_ai + 1 < args.len() && bm_float_or_dec_pub(args[mut_ai + 1].clone()) {
+                        skip_next = true
+                    }
+                }
+                else if ch == 117 {
+                    has_u = true
+                    if jj + 1 < a.len() { jj = a.len(); continue }
+                    skip_next = true
+                }
+                else if ch == 100 {
+                    if jj + 1 < a.len() { jj = a.len(); continue }
+                    skip_next = true
+                }
                 jj += 1
             }
             mut_ai += 1
@@ -1660,7 +1709,105 @@ fn exec_builtin_read(
             return er(0)
         }
     }
+
+    // Interactive terminal input. zsh reads terminal input with the shell's
+    // line editor; zsh-blood uses the same lineedit engine as the REPL so
+    // editing keys, Ctrl-C and Ctrl-D behave consistently. Redirections,
+    // pipelines, `-u`, `-t` and a buffered `-d` tail stay on the cooked path.
+    let have_tty = false
+    let tty_text = ""
+    let tty_eof = false
+    let tty_interrupt = false
+    let tty_input = stage_in.len() == 0 && !has_p && !has_u && !has_t && !has_z &&
+        !env.vars.contains("__zshb_stdin_explicit".clone()) &&
+        std.sys.Stdio.is_tty(0) && zshb_scalar(env, zshb_key_read()).len() == 0
+    let tty_stdin = tty_input && env.option_enabled("INTERACTIVE")
+    let tty_cooked = tty_input && !env.option_enabled("INTERACTIVE")
+    if tty_cooked {
+        // A non-interactive shell reading a terminal still reads one cooked
+        // line at a time; zsh prints no prompt in this mode.
+        let lr = lineedit.read_cooked("".clone()) catch { _ => lineedit.LineResult.Eof }
+        match lr {
+            .Line(s) => { tty_text = s.clone(); have_tty = true },
+            .Eof => { have_tty = true; tty_eof = true },
+            .Interrupt => { tty_interrupt = true },
+            // Scripted completion is never armed for `read`.
+            .Complete { text, .. } => { tty_text = text.clone(); have_tty = true },
+        }
+    } else if tty_stdin {
+        let prompt = bm_read_prompt_for(args.clone())
+        if has_q {
+            provide { std.sys.Tty.Live } {
+                let kr = lineedit.read_raw_chars(prompt.clone(), 1u64) catch { _ => lineedit.LineResult.Eof }
+                match kr {
+                    .Line(s) => {
+                        tty_text = s.clone()
+                        have_tty = true
+                        err.push(s.clone())
+                        err.push("\r\n")
+                    },
+                    .Eof => { have_tty = true; tty_eof = true },
+                    .Interrupt => { tty_interrupt = true },
+                    // Raw-key reads never complete scripted.
+                    .Complete { text, .. } => { tty_text = text.clone(); have_tty = true },
+                }
+            }
+        } else if has_k {
+            let want = if k_count < 1 { 1u64 } else { k_count.to_u64() }
+            provide { std.sys.Tty.Live } {
+                let kr = lineedit.read_raw_chars(prompt.clone(), want) catch { _ => lineedit.LineResult.Eof }
+                match kr {
+                    .Line(s) => {
+                        tty_text = s.clone()
+                        have_tty = true
+                        err.push(s.clone())
+                        err.push("\r\n")
+                    },
+                    .Eof => { have_tty = true; tty_eof = true },
+                    .Interrupt => { tty_interrupt = true },
+                    // Raw-key reads never complete scripted.
+                    .Complete { text, .. } => { tty_text = text.clone(); have_tty = true },
+                }
+            }
+        } else if has_s {
+            provide { std.sys.Tty.Live } {
+                let lr = lineedit.read_line_secret(prompt.clone()) catch { _ => lineedit.LineResult.Eof }
+                match lr {
+                    .Line(s) => { tty_text = s.clone(); have_tty = true },
+                    .Eof => { have_tty = true; tty_eof = true },
+                    .Interrupt => { tty_interrupt = true },
+                    // Scripted completion is never armed for `read`; the arm
+                    // only satisfies exhaustiveness and submits the text.
+                    .Complete { text, .. } => { tty_text = text.clone(); have_tty = true },
+                }
+            }
+        } else {
+            let editor = lineedit.LineEditor.with_config(lineedit.EditorConfig {
+                bracketed_paste: false,
+                completion: false,
+            })
+            provide { std.sys.Tty.Live } {
+                let lr = editor.read_line(prompt.clone()) catch { _ => lineedit.LineResult.Eof }
+                match lr {
+                    .Line(s) => { tty_text = s.clone(); have_tty = true },
+                    .Eof => { have_tty = true; tty_eof = true },
+                    .Interrupt => { tty_interrupt = true },
+                    // Scripted completion is never armed for `read`; the arm
+                    // only satisfies exhaustiveness and submits the text.
+                    .Complete { text, .. } => { tty_text = text.clone(); have_tty = true },
+                }
+            }
+        }
+    }
+    if tty_interrupt {
+        return er(130)
+    }
+
     let read_args = args.clone()
+    // `-p` (coprocess) and `-z` (editor buffer) never read inherited stdin;
+    // calling the parser with an empty input lets those branches return their
+    // measured status instead of blocking on a terminal read.
+    let no_stdin_read = stage_in.len() == 0 && (has_p || has_z)
     let result = if stage_in.len() > 0 {
         let rr = builtin_read_bytes(mut env, args, stage_in)
         env_set_scalar(mut env, "__zshb_read_remaining".clone(), rr.remaining.clone(), false)
@@ -1672,12 +1819,28 @@ fn exec_builtin_read(
         let r = builtin_read(mut env, args, input)
         zshb_read_store(mut env, r.remaining.clone())
         r
+    } else if no_stdin_read {
+        builtin_read_cfg(mut env, args, "".clone(), false, false)
     } else if zshb_cap_stdin_active(env) {
         // The captured stdin of the enclosing command is exhausted. Report
         // EOF instead of slurping inherited fd 0; the builtin still handles
         // modes that do not consume the stream (`read -z`, `read -k`).
         // The cached fd 0 buffer is left untouched.
         builtin_read(mut env, args, "".clone())
+    } else if have_tty {
+        // A terminal line carries no newline yet; append one so the normal
+        // IFS/backslash/array splitting applies. For -q/-k the raw characters
+        // are passed through untouched.
+        let input = if has_q || has_k || tty_eof {
+            tty_text.clone()
+        } else {
+            let with_nl = tty_text.clone()
+            with_nl.push("\n")
+            with_nl
+        }
+        let r = builtin_read_cfg(mut env, args, input, false, false)
+        zshb_read_store(mut env, r.remaining.clone())
+        r
     } else {
         let input = zshb_read_buffer(mut env)
         let r = builtin_read(mut env, args, input)

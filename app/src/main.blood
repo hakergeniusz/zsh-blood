@@ -631,7 +631,7 @@ fn read_script_source(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoE
 /// Parse and execute one complete source string with the prepared `$0` and
 /// positional parameters.
 pub fn execute_source(src: str, invocation: CliInvocation) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let bg_status_file = std.sys.Env.var("__zshb_bg_status_file".clone()) ?? ""
     let env = prepare_env(invocation.clone())
@@ -928,7 +928,7 @@ fn startup_home_dir(env: core.Env) -> Option<str> needs { std.sys.Env } {
 /// failures produce a warning and never abort the shell. No file is sourced
 /// when the EXEC option is off (`-n`/`noexec`), matching zsh.
 pub fn source_startup_path(mut env: core.Env, path: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     if !env.option_enabled("EXEC") {
         return
@@ -952,7 +952,7 @@ pub fn source_startup_path(mut env: core.Env, path: str)
 }
 
 fn source_user_startup(mut env: core.Env, filename: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     match startup_user_dir(env) {
         .Some(dir) => {
@@ -964,7 +964,7 @@ fn source_user_startup(mut env: core.Env, filename: str)
 }
 
 fn source_home_startup(mut env: core.Env, filename: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     match startup_home_dir(env) {
         .Some(dir) => {
@@ -980,7 +980,7 @@ fn source_home_startup(mut env: core.Env, filename: str)
 /// `global_dir` is injectable for tests; production callers use
 /// `run_startup_files`.
 pub fn run_startup_files_in(mut env: core.Env, global_dir: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     if !env.option_enabled("EXEC") {
         return
@@ -1022,7 +1022,7 @@ pub fn run_startup_files_in(mut env: core.Env, global_dir: str)
 /// ZDOTDIR); interactive reads `$ENV` after shell expansion; PRIVILEGED
 /// substitutes `<etc>/suid_profile`. RCS/GLOBAL_RCS do not gate this branch.
 pub fn run_sh_startup_files_in(mut env: core.Env, etc_dir: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     if !env.option_enabled("EXEC") {
         return
@@ -1059,7 +1059,7 @@ pub fn run_sh_startup_files_in(mut env: core.Env, etc_dir: str)
 /// Dispatch startup files by the active emulation, with injectable global
 /// directories for unit tests. Production passes `/etc` for the sh/ksh branch.
 pub fn run_startup_files_in_dirs(mut env: core.Env, global_dir: str, sh_etc_dir: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     if emulation_uses_sh_startup(env) {
         run_sh_startup_files_in(mut env, sh_etc_dir)
@@ -1069,7 +1069,7 @@ pub fn run_startup_files_in_dirs(mut env: core.Env, global_dir: str, sh_etc_dir:
 }
 
 pub fn run_startup_files(mut env: core.Env)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let gd = startup_global_dir()
     run_startup_files_in_dirs(mut env, gd, "/etc".clone())
@@ -1078,7 +1078,7 @@ pub fn run_startup_files(mut env: core.Env)
 /// Login shells source user `.zlogout` first, then `/etc/zsh/zlogout`
 /// (GLOBAL_RCS permitting), only on interactive exit with RCS enabled.
 pub fn run_logout_files(mut env: core.Env, global_dir: str)
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     if !env.option_enabled("EXEC") {
         return
@@ -1124,7 +1124,7 @@ fn repl_prompt_yield() needs { std.sys.Process } {
 }
 
 fn finish_interactive_shell(mut env: core.Env, status: i32, global_dir: str) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     run_logout_files(mut env, global_dir)
     let final_status = exec.zshb_run_exit_trap(mut env, status)
@@ -1146,6 +1146,9 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
     let hist_path = lineedit.default_history_path()
     let editor = lineedit.LineEditor.with_config(repl_editor_config(hist_path.clone()))
     editor.load_history()
+    // Seed the executor's `fc` table with persisted history; startup-file
+    // `print -s` entries (already present) follow the file entries.
+    exec.zshb_history_seed(mut env, lineedit.LineEditor.history_entries(editor.clone()))
     let raw_input = std.sys.Stdio.is_tty(0)
 
     let pending = ""
@@ -1264,7 +1267,17 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
                             continue
                         }
                         pending = ""
+                        let hist_line = src.clone()
+                        if hist_line.len() > 0 && hist_line.byte(hist_line.len() - 1) == 10 {
+                            hist_line = hist_line[0..hist_line.len() - 1].clone()
+                        }
+                        if raw_input {
+                            exec.zshb_history_begin(mut env, hist_line)
+                        }
                         let r = exec.run_script_state(mut env, script)
+                        if raw_input {
+                            exec.zshb_history_end(mut env)
+                        }
                         env.status = r.status
                         last_status = r.status
                         editor.set_scripted(exec.zshb_compsys_armed(env))

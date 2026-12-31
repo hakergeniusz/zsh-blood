@@ -152,7 +152,7 @@ fn zshb_named_dirs(env: core.Env) -> Vec<(str, str)> {
 /// `reply` array on success. `mode` is `"n"` (name to path) or `"d"` (path
 /// shortening).
 pub fn zshb_dynamic_dir(mut env: core.Env, mode: str, arg: str) -> Option<Vec<str>>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let fname = "zsh_directory_name".clone()
     if !env.functions.contains(fname.clone()) && !zshb_fn_pending(env, fname.clone()) {
@@ -170,7 +170,7 @@ pub fn zshb_dynamic_dir(mut env: core.Env, mode: str, arg: str) -> Option<Vec<st
 
 /// Expand `~[name]` through `zsh_directory_name n name`.
 pub fn zshb_dynamic_named_path(mut env: core.Env, name: str) -> Option<str>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     match zshb_dynamic_dir(mut env, "n".clone(), name.clone()) {
         .Some(vals) => {
@@ -235,7 +235,7 @@ fn pm_shorten_path(path: str, home: str, named: Vec<(str, str)>) -> str {
 }
 
 fn pm_prompt_path(mut env: core.Env, path: str, arg: i64, short: bool) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     if arg > 0 {
         return pm_trailing_components(path.clone(), arg.to_u64())
@@ -352,7 +352,7 @@ struct PState {
 
 
 fn pm_parse(mut env: core.Env, s: str, start: u64, end: u64, mut st: PState) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let out = ""
     let i = start
@@ -703,7 +703,7 @@ fn pm_parse(mut env: core.Env, s: str, start: u64, end: u64, mut st: PState) -> 
 
 /// Expand one prompt template against `env`.
 pub fn prompt_expand_env(mut env: core.Env, s: str) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let mut_in = s.clone()
     if env.option_enabled("PROMPT_BANG") && mut_in.contains("!") {

@@ -80,7 +80,7 @@ test "cs_compdef_requires_function_and_names" {
 }
 
 test "cs_compdef_falls_back_to_underscore_convention" {
-    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.SystemStdio } {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let src = syntax.parse_lines("_mycmd() { : }") catch { _ => core.Script { commands: [] } }
         let _ = run_script_state(mut env, src)
@@ -261,7 +261,7 @@ test "cs_compset_delete_forms_and_state_setters" {
 // ---------------------------------------------------------------------------
 
 test "cs_driver_runs_compadd_function_and_restores_vars" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         env_set_scalar(mut env, "PREFIX", "keepme", false)
         let src = syntax.parse_lines("compinit\n_mytool() { compadd -X tools alpha alpine beta }\ncompdef _mytool mytool") catch { _ => core.Script { commands: [] } }
@@ -290,7 +290,7 @@ test "cs_driver_runs_compadd_function_and_restores_vars" {
 }
 
 test "cs_driver_exposes_words_current_and_prefix" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let src = syntax.parse_lines(r#"_probe() { compadd "wo${CURRENT}" "wo${PREFIX}" }"#) catch { _ => core.Script { commands: [] } }
         let _ = run_script_state(mut env, src)
@@ -316,7 +316,7 @@ test "cs_driver_exposes_words_current_and_prefix" {
 }
 
 test "cs_driver_files_and_directories_helpers" {
-    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         std.sys.Fs.make_dir_all("/work/sub")?
         std.sys.Fs.write("/work/data1", b"x")?
         std.sys.Fs.write("/work/data2", b"y")?
@@ -358,7 +358,7 @@ test "cs_driver_files_and_directories_helpers" {
 }
 
 test "cs_driver_commands_helper_lists_path_commands" {
-    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         std.sys.Fs.make_dir_all("/bin1")?
         std.sys.Fs.write("/bin1/toolx", b"#!/bin/sh")?
         std.sys.Fs.make_dir_all("/bin2")?
@@ -385,7 +385,7 @@ test "cs_driver_commands_helper_lists_path_commands" {
 }
 
 test "cs_driver_compset_prefix_restores_iprefix" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let src = syntax.parse_lines("_pre() { if compset -P 'pre:'; then compadd one two; else compadd badstrip; fi }\ncompdef _pre pcmd") catch { _ => core.Script { commands: [] } }
         let _ = run_script_state(mut env, src)
@@ -408,7 +408,7 @@ test "cs_driver_compset_prefix_restores_iprefix" {
 }
 
 test "cs_driver_arguments_specs_complete_options" {
-    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let src = syntax.parse_lines("_a() { _arguments '-x[enable x]' '-y[enable y]' ':file:_files' }\ncompdef _a args") catch { _ => core.Script { commands: [] } }
         let _ = run_script_state(mut env, src)
@@ -431,7 +431,7 @@ test "cs_driver_arguments_specs_complete_options" {
 }
 
 test "cs_driver_falls_back_to_default_sources_without_compdef" {
-    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         std.sys.Fs.make_dir_all("/work")?
         std.sys.Fs.write("/work/file1", b"x")?
         std.sys.Fs.make_dir_all("/bin9")?
@@ -468,7 +468,7 @@ test "cs_driver_falls_back_to_default_sources_without_compdef" {
 }
 
 test "cs_driver_missing_registered_function_falls_back" {
-    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.MemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         std.sys.Fs.make_dir_all("/work")?
         std.sys.Fs.write("/work/file1", b"x")?
 

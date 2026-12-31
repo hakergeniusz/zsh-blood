@@ -56,7 +56,7 @@ test "module load state and feature states round trip" {
 }
 
 test "zmodload loads lists and unloads modules including .so suffix" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out1 = ""
         let err1 = ""
@@ -88,7 +88,7 @@ test "zmodload loads lists and unloads modules including .so suffix" {
 }
 
 test "zmodload unknown module and unload errors" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out1 = ""
         let err1 = ""
@@ -113,7 +113,7 @@ test "zmodload unknown module and unload errors" {
 }
 
 test "zmodload module aliases and feature autoloads" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -142,7 +142,7 @@ test "zmodload module aliases and feature autoloads" {
 }
 
 test "zmodload -F selects datetime features and affects parameters" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out0 = ""
         let err0 = ""
@@ -191,7 +191,7 @@ fn mt_make_echo_fn(name: str) -> core.Command {
 }
 
 test "zsh/parameter populates dynamic arrays and assocs" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -239,7 +239,7 @@ test "zsh/parameter populates dynamic arrays and assocs" {
 }
 
 test "zsh/mathfunc arithmetic functions work and unload disables them" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -269,7 +269,7 @@ test "zsh/mathfunc arithmetic functions work and unload disables them" {
 }
 
 test "zsh/datetime strftime and EPOCH parameters" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         assert mod_strftime_impl(env, "%Y-%m-%d".clone(), 0, 0, true) == "1970-01-01"
         assert mod_strftime_impl(env, "%Y".clone(), 1000000000, 0, true) == "2001"
@@ -308,7 +308,7 @@ test "zsh/datetime strftime and EPOCH parameters" {
 }
 
 test "zparseopts parses arrays assoc removal and errors" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -367,7 +367,7 @@ test "zparseopts parses arrays assoc removal and errors" {
 }
 
 test "zformat specifiers conditionals and alignment" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -394,7 +394,7 @@ test "zformat specifiers conditionals and alignment" {
 }
 
 test "zstyle patterns lookup tests and listing" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -433,7 +433,7 @@ test "zstyle patterns lookup tests and listing" {
 }
 
 test "zsh/system syserror syswrite and sysread basics" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""

@@ -56,6 +56,7 @@ pub fn LineEditor.with_history_path(path: str) -> LineEditor
 pub fn LineEditor.set_completion_env(mut ed: LineEditor, cwd: str, path_var: str, home: str)
 pub fn LineEditor.history(ed: LineEditor) -> History
 pub fn LineEditor.history_len(ed: LineEditor) -> u64
+pub fn LineEditor.history_entries(ed: LineEditor) -> Vec<str>
 pub fn LineEditor.add_history(mut ed: LineEditor, line: str)
 pub fn LineEditor.load_history(mut ed: LineEditor) needs { std.sys.Fs }
 pub fn LineEditor.save_history(ed: LineEditor) -> () needs { std.sys.Fs } fails { std.sys.IoError }
@@ -64,12 +65,23 @@ pub fn LineEditor.read_line(mut ed: LineEditor, prompt: str) -> LineResult
 
 pub fn default_history_path() -> str needs { std.sys.Env }   // "$HOME/.zsh_history" or ""
 pub fn read_cooked(prompt: str) -> LineResult needs { std.sys.Stdio } fails { std.sys.IoError }
+pub fn read_line_secret(prompt: str) -> LineResult
+    needs { std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError }
+pub fn read_raw_chars(prompt: str, count: u64) -> LineResult
+    needs { std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError }
 pub fn terminal_width(configured: u64) -> u64 needs { std.sys.Tty }
 ```
 
 `read_line` returns `.Line(str)` with the submitted text (the trailing newline is not
 included), `.Eof` on Ctrl-D at an empty line / real EOF with an empty line, or `.Interrupt`
 on Ctrl-C. The REPL should map `.Interrupt` to shell status `130`.
+
+`read_line_secret` is the `read -s` driver: it enters raw mode, writes the prompt, and
+collects a line without echoing typed characters (backspace removes one UTF-8 scalar).
+`read_raw_chars` is the `read -q`/`read -k` driver: it enters raw mode, writes the
+prompt, and returns up to `count` UTF-8 characters immediately, without waiting for
+Enter, and echoes nothing. Both restore the
+terminal mode on every exit path.
 
 - The prompt and all editor echo/redraw/control output go to **stderr** through
   `std.sys.Stdio.write_err_bytes_no_sigpipe`; stdout is never written by the editor.

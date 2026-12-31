@@ -56,7 +56,7 @@ parity fixes (`9e5fb23`), the stage-3 glob/procsubst/POSIX cluster
 | Gate | Result | Status |
 | --- | --- | --- |
 | `blood check` | ok | green |
-| `blood test` | 523 passed, 0 failed/refused | green |
+| `blood test` | 540 passed, 0 failed/refused | green |
 | Differential corpus (`tests/corpus/`) | 137/137 | green |
 | Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
 | Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
@@ -67,7 +67,7 @@ parity fixes (`9e5fb23`), the stage-3 glob/procsubst/POSIX cluster
 | Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions; repeat-run determinism 275/278 at `35db9fa` | parity active |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | **0/314** candidate pass at timeout 15; W02 0/11, W03 0/3, X02 0/94, X03 0/9, X04 0/12, Y01 0/30, Y02 0/58, Y03 0/97; all blocked by missing `zsh/zpty` | baseline measured, active |
 | Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling), compsys builtins (`compinit`/`compdef`/`compadd`/`compset`, `_files`/`_directories`/`_commands`/`_arguments` helpers) and compdef function execution; PTY smoke + completion PTY + compsys PTY + job control PTY + job-control polish PTY green | active |
-
+| Interactive `read` + `fc` | TTY `read` through `lineedit` (prompt/editing/`-s`/`-q`/`-k`, cooked fallback off-TTY), `fc -l` ranges/`-n`/`-r`/`-m`, `fc -s` substitution/re-execution, `fc -e` editor, REPL history seeding; Blood unit tests + `app/tests/pty_read_fc.py` | active |
 
 Every extracted case set above is also oracle-validated against `/usr/bin/zsh`
 (209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for stage 6, and
@@ -263,7 +263,9 @@ the measured numbers are recorded in `docs/parity.md`.
   multiline editing, incremental parsing, highlighting, menu completion),
   `Y` completion (`compinit`/`compadd`/`_arguments` integration, quote-aware
   escaping, completion in tracked `PWD` after `cd`), measured stage-7
-  candidate parity, and `fc`/full history expansion integration.
+  candidate parity, and full `!` history expansion. `fc -l`/`-s`/`-e` and
+  interactive `read` now have range/editor/TTY coverage; timestamps,
+  `fc -p`/`-P` stacks and `-I`/`-L` filters remain partial.
 - **Stop condition:** extracted `X`/`Y` suites and PTY smoke tests pass on
   `main`, or each remaining interactive limitation has a versioned exclusion
   with rationale. Manual TTY smoke must not regress terminal restoration.
@@ -273,7 +275,7 @@ the measured numbers are recorded in `docs/parity.md`.
 - **Status:** native zsh startup/logout ordering, CLI option flow, and the
   sh/ksh (`/etc/profile`, `$HOME/.profile`, expanded `$ENV`, Bourne option
   letters and `$-`) startup branch are implemented on `main` (`5b4edc0`);
-  `blood test` is 523 passed and the PTY startup gate compares sh/ksh
+  `blood test` is 540 passed and the PTY startup gate compares sh/ksh
   invocation paths against `/usr/bin/zsh`.
 - **Gap:** zwc precompiled startup files and the `zsh/newuser` module are not
   implemented; full sh/ksh/POSIX emulation edge cases, multibyte/UTF-8 locale

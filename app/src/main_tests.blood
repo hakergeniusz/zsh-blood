@@ -360,7 +360,7 @@ test "trailing continuation operators request another line" {
 }
 
 test "explicit exit is distinguished from internal error exits" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let exit_cmd = core.Script { commands: [core.Command.Simple(core.SimpleCmd {
             assigns: [],
@@ -513,7 +513,7 @@ fn write_full_startup_tree(home: str, zdot: str, global: str, log: str) -> ()
 }
 
 test "interactive login startup and logout order matches zsh" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-startup-login")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -537,7 +537,7 @@ test "interactive login startup and logout order matches zsh" {
 }
 
 test "noninteractive login shell skips zshrc and logout files" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-startup-nonint")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -560,7 +560,7 @@ test "noninteractive login shell skips zshrc and logout files" {
 }
 
 test "interactive nonlogin shell sources only zshenv and zshrc" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-startup-int")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -583,7 +583,7 @@ test "interactive nonlogin shell sources only zshenv and zshrc" {
 }
 
 test "-f skips all rc files except global zshenv and -d skips only global files" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-startup-fd")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -623,7 +623,7 @@ test "-f skips all rc files except global zshenv and -d skips only global files"
 }
 
 test "noexec skips startup and logout files; ZDOTDIR overrides HOME" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-startup-noexec")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -656,7 +656,7 @@ test "noexec skips startup and logout files; ZDOTDIR overrides HOME" {
 }
 
 test "startup file can unset rcs to stop later files" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-startup-dyn")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -820,7 +820,7 @@ fn sh_startup_env(home: str, zdot: str, enval: str, login: bool, interactive: bo
 }
 
 test "sh/ksh startup dispatch reads profile branch and ignores zdotdir/global zsh files" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-sh-startup")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -858,7 +858,7 @@ test "sh/ksh startup dispatch reads profile branch and ignores zdotdir/global zs
 }
 
 test "sh interactive startup expands ENV without tilde or glob" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-sh-env")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -901,7 +901,7 @@ test "sh interactive startup expands ENV without tilde or glob" {
 }
 
 test "sh login interactive sources profile ENV then logout from HOME" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-sh-logout")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)
@@ -922,7 +922,7 @@ test "sh login interactive sources profile ENV then logout from HOME" {
 }
 
 test "sh startup ignores RCS skips under noexec and uses suid_profile when privileged" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-sh-options")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.r#test.TempDir.path(dir)

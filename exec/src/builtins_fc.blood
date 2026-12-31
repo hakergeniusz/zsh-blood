@@ -1,0 +1,524 @@
+/// `fc` and `history`: range selection, listing, substitution and the
+/// external-editor / re-execute paths.
+///
+/// The history list lives in `env.vars` under `__zshb_history` (see
+/// `builtins.blood`). `fc` reads and writes it through the same helpers the
+/// `print -s` path uses, so a script that seeds history with `print -s` and an
+/// interactive REPL that appends each submitted command share one model.
+///
+/// Event numbers are 1-based. A negative `first`/`last` is an offset from the
+/// current event. The REPL marks the command it is about to run with
+/// `__zshb_hist_current`; while that marker is set the newest entry is the
+/// current command and is excluded from the default `-1` selection, matching
+/// zsh. Non-interactive scripts have no current entry, so the base is one past
+/// the newest stored event.
+namespace exec
+
+struct FcPlan {
+    list: bool
+    no_numbers: bool
+    reverse: bool
+    silent: bool
+    has_editor: bool
+    editor: str
+    has_match: bool
+    match_pat: str
+    subs: Vec<(str, str)>
+    first: str
+    last: str
+    has_first: bool
+    has_last: bool
+    op: i32
+    push: bool
+    pop: bool
+    status: i32
+    err: str
+}
+
+fn fc_plan_new() -> FcPlan {
+    FcPlan {
+        list: false, no_numbers: false, reverse: false, silent: false,
+        has_editor: false, editor: "", has_match: false, match_pat: "",
+        subs: Vec.new<(str, str)>(), first: "", last: "",
+        has_first: false, has_last: false, op: 0, push: false, pop: false,
+        status: 0, err: "",
+    }
+}
+
+
+fn fc_parse(args: Vec<str>) -> FcPlan {
+    let p = fc_plan_new()
+    let i: u64 = 0
+    let end_opts = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !end_opts && a == "--" {
+            end_opts = true
+            i += 1
+            continue
+        }
+        let negative_number = a.len() > 1 && a.byte(0) == 45 &&
+            bm_all_decimal_pub(a[1..a.len()].clone())
+        if !end_opts && !negative_number && a.len() >= 2 && a.byte(0) == 45 && a != "-" {
+            let j: u64 = 1
+            while j < a.len() {
+                let c = a.byte(j)
+                if c == 108 { p.list = true }
+                else if c == 110 { p.no_numbers = true }
+                else if c == 114 { p.reverse = true }
+                else if c == 115 { p.silent = true }
+                else if c == 101 {
+                    p.has_editor = true
+                    if j + 1 < a.len() {
+                        p.editor = a[j + 1..a.len()].clone()
+                        j = a.len()
+                        continue
+                    } else if i + 1 < args.len() {
+                        p.editor = args[i + 1].clone()
+                        i += 1
+                    }
+                } else if c == 109 {
+                    p.has_match = true
+                    if j + 1 < a.len() {
+                        p.match_pat = a[j + 1..a.len()].clone()
+                        j = a.len()
+                        continue
+                    } else if i + 1 < args.len() {
+                        p.match_pat = args[i + 1].clone()
+                        i += 1
+                    }
+                } else if c == 116 {
+                    // -t fmt: timestamps are not stored, but consume the format.
+                    if j + 1 < a.len() {
+                        j = a.len()
+                        continue
+                    } else if i + 1 < args.len() {
+                        i += 1
+                    }
+                } else if c == 87 { p.op = 1 }
+                else if c == 82 { p.op = 2 }
+                else if c == 65 { p.op = 3 }
+                else if c == 112 { p.push = true }
+                else if c == 80 { p.pop = true }
+                else if c == 73 || c == 76 || c == 100 || c == 102 || c == 69 || c == 105 || c == 68 {
+                    // -I/-L filters and timestamp formats are accepted but have
+                    // no effect on the stored event text.
+                } else {
+                    let msg = std.bytes.Bytes.new()
+                    msg.push_str("bad option: -")
+                    msg.push_byte(c)
+                    p.status = 1
+                    p.err = msg.into_str_lossy()
+                    return p
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        // A non-option word containing `=` is a history substitution; the
+        // remaining words are the first/last event specifications.
+        if a.contains("=") && !p.has_first {
+            let eq = a.find("=") catch { _ => 0 }
+            p.subs.push((a[0..eq].clone(), a[eq + 1..a.len()].clone()))
+        } else if !p.has_first {
+            p.first = a.clone()
+            p.has_first = true
+        } else if !p.has_last {
+            p.last = a.clone()
+            p.has_last = true
+        } else {
+            p.status = 1
+            p.err = "too many arguments".clone()
+            return p
+        }
+        i += 1
+    }
+    p
+}
+
+struct FcEvent {
+    ok: bool
+    num: u64
+    err: str
+}
+
+fn fc_event_ok(num: u64) -> FcEvent {
+    FcEvent { ok: true, num: num, err: "" }
+}
+
+fn fc_event_err(msg: str) -> FcEvent {
+    FcEvent { ok: false, num: 0, err: msg.clone() }
+}
+
+fn fc_base(entries: Vec<str>) -> u64 {
+    // The newest stored event is the "current" event for selection purposes:
+    // in an interactive shell it is the `fc` command line the REPL just added,
+    // and in a non-interactive script zsh likewise treats the newest event as
+    // the current one (`fc -s` with two stored events re-runs event 1).
+    entries.len()
+}
+
+/// Resolve one event specification against `entries`. Positive integers are
+/// absolute event numbers; negative integers are offsets from `base`; any other
+/// string selects the newest event whose text starts with it.
+fn fc_resolve(spec: str, entries: Vec<str>, base: u64, has_current: bool) -> FcEvent {
+    if spec.len() == 0 {
+        return fc_event_err("no such event: 1")
+    }
+    let digits = if spec.byte(0) == 45 { spec[1..spec.len()].clone() } else { spec.clone() }
+    if digits.len() > 0 && bm_all_decimal_pub(digits.clone()) {
+        let v = bm_int_or(spec.clone(), 0)
+        let num: i64 = if v == 0 { 1 } else if v > 0 { v } else { base.to_i64() + v }
+        if num < 1 { num = 1 }
+        if num.to_u64() > entries.len() {
+            return fc_event_err("no such event: ${spec}")
+        }
+        return fc_event_ok(num.to_u64())
+    }
+    let k = if has_current && base > 0 { base - 1 } else { base }
+    let kk = if k > entries.len() { entries.len() } else { k }
+    k = kk
+    while k > 0 {
+        let text = entries[k - 1].clone()
+        if text.starts_with(spec.clone()) {
+            return fc_event_ok(k)
+        }
+        k -= 1
+    }
+    fc_event_err("event not found: ${spec}")
+}
+
+struct FcRange {
+    ok: bool
+    nums: Vec<u64>
+    err: str
+}
+
+fn fc_is_number(spec: str) -> bool {
+    if spec.len() == 0 { return false }
+    let digits = if spec.byte(0) == 45 { spec[1..spec.len()].clone() } else { spec.clone() }
+    digits.len() > 0 && bm_all_decimal_pub(digits)
+}
+
+fn fc_collect(entries: Vec<str>, base: u64, has_current: bool, p: FcPlan) -> FcRange {
+    if entries.len() == 0 {
+        if p.has_first && !fc_is_number(p.first.clone()) {
+            return FcRange { ok: false, nums: Vec.new<u64>(), err: "event not found: ${p.first}" }
+        }
+        return FcRange { ok: false, nums: Vec.new<u64>(), err: "no such event: 1" }
+    }
+    let first_spec = if p.has_first {
+        p.first.clone()
+    } else if p.list {
+        "-16".clone()
+    } else if has_current {
+        // Interactive: the newest entry is the `fc` line, so edit the event
+        // before it.
+        "-1".clone()
+    } else {
+        // Non-interactive zsh treats the first stored event as current and
+        // `fc -s`/`fc -e` default to re-running it.
+        "1".clone()
+    }
+    let first = fc_resolve(first_spec, entries.clone(), base, has_current)
+    if !first.ok {
+        return FcRange { ok: false, nums: Vec.new<u64>(), err: first.err.clone() }
+    }
+    let last = if p.has_last {
+        let got = fc_resolve(p.last.clone(), entries.clone(), base, has_current)
+        if !got.ok {
+            return FcRange { ok: false, nums: Vec.new<u64>(), err: got.err.clone() }
+        }
+        got.num
+    } else if p.list {
+        // Listing includes the newest event in a non-interactive script, but
+        // stops before the current command in an interactive shell.
+        if has_current && base > 0 { base - 1 } else { base }
+    } else {
+        first.num
+    }
+    let last = if last < 1 { 1 } else { last }
+    let nums = Vec.new<u64>()
+    if first.num <= last {
+        let k = first.num
+        while k <= last {
+            nums.push(k)
+            k += 1
+        }
+    } else {
+        let k = first.num
+        while k >= last {
+            nums.push(k)
+            if k == 0 { break }
+            k -= 1
+        }
+    }
+    FcRange { ok: true, nums: nums, err: "" }
+}
+
+fn fc_apply_subs(text_in: str, subs: Vec<(str, str)>) -> (str, bool) {
+    let text = text_in.clone()
+    let changed = false
+    for s in subs.clone() {
+        if s.0.len() == 0 { continue }
+        if text.contains(s.0.clone()) {
+            text = text.replace(s.0.clone(), s.1.clone())
+            changed = true
+        }
+    }
+    (text, changed)
+}
+
+fn fc_render(entries: Vec<str>, nums: Vec<u64>, numbered: bool, reverse: bool) -> str {
+    let out = ""
+    let count = nums.len()
+    let idx: u64 = 0
+    while idx < count {
+        let pos = if reverse { count - 1 - idx } else { idx }
+        let num = nums[pos]
+        if numbered {
+            out.push(zh_pad5(num))
+            out.push("  ")
+        }
+        let text = entries[num - 1].clone()
+        out.push(text.replace("\n", "\\n"))
+        out.push("\n")
+        idx += 1
+    }
+    out
+}
+
+fn fc_editor_words(env: core.Env, p: FcPlan) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
+    let raw = if p.has_editor {
+        p.editor.clone()
+    } else {
+        let fcedit = env_get_scalar(env, "FCEDIT")
+        if fcedit.len() > 0 {
+            fcedit
+        } else {
+            let editor = env_get_scalar(env, "EDITOR")
+            if editor.len() > 0 { editor } else { "vi".clone() }
+        }
+    }
+    let words: Vec<str> = Vec.new<str>()
+    for w in raw.split(" ") {
+        if w.len() > 0 { words.push(w.clone()) }
+    }
+    if words.len() == 0 { words.push("vi".clone()) }
+    words
+}
+
+fn fc_temp_path(mut env: core.Env) -> str needs { std.sys.Env, std.sys.Process } {
+    let dir = env_get_scalar(env, "TMPDIR")
+    let base = if dir.len() > 0 { dir } else { "/tmp".clone() }
+    let seq = zshb_get_i64(env, "__zshb_fc_seq".clone()) + 1
+    zshb_set_i64(mut env, "__zshb_fc_seq".clone(), seq)
+    let pid = std.sys.Process.pid().to_u64()
+    "${base}/zshfc-${pid}-${seq}"
+}
+
+/// Run `editor file`. The editor inherits the shell's terminal, working
+/// directory and environment, so an interactive editor works normally.
+fn fc_run_editor(mut env: core.Env, words: Vec<str>, path: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let cmd = std.sys.command(words[0].clone())
+    let wi: u64 = 1
+    while wi < words.len() {
+        std.sys.arg(mut cmd, words[wi].clone())
+        wi += 1
+    }
+    std.sys.arg(mut cmd, path.clone())
+    let pwd = env_get_scalar(env, "PWD")
+    if pwd.len() > 0 && (std.sys.Fs.exists(pwd.clone()) catch { _ => false }) {
+        std.sys.in_dir(mut cmd, pwd)
+    }
+    cmd.env = .Some(env.export_env())
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Inherit,
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let child = std.sys.spawn_io(cmd, opts) catch { _ => return -1 }
+    let done = std.sys.IoChild.close(move child) catch { _ => return -1 }
+    exit_status_to_i32(done.status)
+}
+
+/// Run the selected history lines in the current shell. Interactive shells
+/// record the executed buffer as one history entry, like zsh. The accumulated
+/// stderr text is returned so the caller can merge it into the builtin result.
+fn fc_execute(mut env: core.Env, text: str, echo_cmd: bool, err_in: str) -> (ExecResult, str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    let err = err_in.clone()
+    if echo_cmd {
+        // zsh prints the selected/edited command to stderr before running it,
+        // so write it directly to keep terminal order (the builtin's buffered
+        // stderr is emitted after the command returns).
+        let echo_text = text.clone()
+        if echo_text.len() == 0 || echo_text.byte(echo_text.len() - 1) != 10 {
+            echo_text.push("\n")
+        }
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str(echo_text).view_of()) catch { _ => () }
+    }
+    if env.option_enabled("INTERACTIVE") {
+        zshb_history_add(mut env, text.clone())
+    }
+    let script = syntax.parse_with_rcquotes(text.clone(), env.option_enabled("RC_QUOTES")) catch { e => {
+        err.push("fc: ")
+        err.push(e.message)
+        err.push("\n")
+        return (er(1), err)
+    } }
+    let r = run_script_state(mut env, script)
+    (r, err)
+}
+
+
+/// `fc` entry point used by the executor. `name` is `fc` or `history`.
+pub fn exec_builtin_fc(
+    mut env: core.Env,
+    name: str,
+    args: Vec<str>,
+    mut out: str,
+    mut err: str,
+) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    let plan = fc_parse(args.clone())
+    if plan.status != 0 {
+        err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 0))
+        err.push(plan.err.clone())
+        err.push("\n")
+        return er(1)
+    }
+    // History file read/write/append and push/pop stay on the existing
+    // implementation, which the W01 history cases cover.
+    if plan.op != 0 || plan.push || plan.pop {
+        let r = zh_fc_env(mut env, name.clone(), args.clone())
+        out.push(r.out.clone())
+        if r.err.len() > 0 {
+            err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 0))
+            err.push(r.err.clone())
+            err.push("\n")
+        }
+        return zshb_more_status(r)
+    }
+    let table = zshb_hist_load(env)
+    let entries = table.entries.clone()
+    let has_current = env.vars.contains("__zshb_hist_current".clone())
+    let base = fc_base(entries.clone())
+    let range = fc_collect(entries.clone(), base, has_current, plan.clone())
+    if !range.ok {
+        err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 0))
+        err.push(range.err.clone())
+        err.push("\n")
+        return er(1)
+    }
+    if plan.list {
+        let nums = range.nums.clone()
+        if plan.has_match {
+            let kept = Vec.new<u64>()
+            for n in nums.clone() {
+                let text = entries[n - 1].clone()
+                if glob_match(plan.match_pat.clone(), text) { kept.push(n) }
+            }
+            nums = kept
+        }
+        out.push(fc_render(entries.clone(), nums, !plan.no_numbers, plan.reverse))
+        return er(0)
+    }
+    // Editing / re-execution: refuse the current history line, which would
+    // recurse through this same `fc` invocation.
+    {
+        for n in range.nums.clone() {
+            if n == entries.len() {
+                err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 0))
+                err.push("current history line would recurse endlessly, aborted\n")
+                return er(1)
+            }
+        }
+    }
+    // Build the edited text, applying `old=new` substitutions in order.
+    let texts = Vec.new<str>()
+    let any_changed = false
+    for n in range.nums.clone() {
+        let got = fc_apply_subs(entries[n - 1].clone(), plan.subs.clone())
+        texts.push(got.0)
+        if got.1 { any_changed = true }
+    }
+    if plan.subs.len() > 0 && !any_changed {
+        err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 0))
+        err.push("no substitutions performed\n")
+        return er(1)
+    }
+    let joined = std.text.join(texts, "\n")
+    let silent_mode = plan.silent || (plan.has_editor && plan.editor == "-")
+    if silent_mode {
+        let got = fc_execute(mut env, joined, true, err.clone())
+        err = got.1
+        return got.0
+    }
+    let words = fc_editor_words(env, plan.clone())
+    let path = fc_temp_path(mut env)
+    let file_text = joined.clone()
+    file_text.push("\n")
+    let _ = std.sys.Fs.write(path.clone(), zshb_internal_to_bytes(file_text)) catch { _ => () }
+    let st = fc_run_editor(mut env, words.clone(), path.clone())
+    if st < 0 {
+        let _ = std.sys.Fs.remove(path.clone()) catch { _ => () }
+        err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 1))
+        err.push("no such file or directory: ")
+        err.push(words[0].clone())
+        err.push("\n")
+        return er(1)
+    }
+    let edited = std.sys.Fs.read_text(path.clone()) catch { _ => {
+        let _ = std.sys.Fs.remove(path.clone()) catch { _ => () }
+        err.push(zshb_builtin_err_prefix(env, "fc".clone(), args.clone(), 1))
+        err.push("can't read edited file\n")
+        return er(1)
+    } }
+    let _ = std.sys.Fs.remove(path.clone()) catch { _ => () }
+    if st != 0 {
+        return er(st)
+    }
+    let got = fc_execute(mut env, edited, true, err.clone())
+    err = got.1
+    got.0
+}
+
+/// Replace the executor history with `entries` (oldest first). The REPL calls
+/// this once after loading `$HISTFILE` so `fc` sees persisted commands.
+pub fn zshb_history_set(mut env: core.Env, entries: Vec<str>) {
+    zshb_hist_save(mut env, HistoryTable { entries: entries.clone() })
+}
+
+/// Prepend persisted history to entries already added by startup files
+/// (`print -s` in `.zshrc`), keeping file order first.
+pub fn zshb_history_seed(mut env: core.Env, entries: Vec<str>) {
+    let existing = zshb_hist_load(env).entries.clone()
+    let merged: Vec<str> = Vec.new<str>()
+    for e in entries.clone() {
+        merged.push(e.clone())
+    }
+    for e in existing {
+        merged.push(e.clone())
+    }
+    zshb_hist_save(mut env, HistoryTable { entries: merged })
+}
+
+/// Append the command about to run and mark it as the current event. `fc`
+/// treats the newest entry as current and excludes it from the default `-1`
+/// selection.
+pub fn zshb_history_begin(mut env: core.Env, line: str) {
+    zshb_history_add(mut env, line.clone())
+    env.vars.insert(
+        "__zshb_hist_current".clone(),
+        core.Variable.Scalar { value: "1".clone(), exported: false, readonly: false },
+    )
+}
+
+/// Clear the current-command marker after execution.
+pub fn zshb_history_end(mut env: core.Env) {
+    let _ = env.vars.remove("__zshb_hist_current".clone())
+}

@@ -284,7 +284,7 @@ fn zr_char_count(s: str) -> i64 {
 }
 
 fn zr_exec(mut env: core.Env, code: str) -> i32
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if code.len() == 0 { return 0 }
     let parsed = syntax.parse_lines("${code}\n") catch { _ => return 1 }
     let r = run_script_state(mut env, parsed)
@@ -323,7 +323,7 @@ fn zr_set_match(mut env: core.Env, r: expand.PatResult) {
 
 fn zr_rmatch(mut env: core.Env, states: Vec<ZrState>, branches: Vec<ZrBranch>,
     sm: ZrResult, subject: str, var1: str, var2: str, comp: bool) -> i32
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let point1: i64 = 0
     let point2: i64 = 0
     env_set_scalar(mut env, var1.clone(), "0".clone(), false)
@@ -452,7 +452,7 @@ fn zr_rmatch(mut env: core.Env, states: Vec<ZrState>, branches: Vec<ZrBranch>,
 }
 
 pub fn zshb_builtin_zregexparse(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str)
-    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let _ = out
     let comp = false
     let operands: Vec<str> = Vec.new<str>()

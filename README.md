@@ -36,7 +36,7 @@ fallbacks) wired to Tab and covered by `app/tests/pty_compsys.py`.
 | Gate | Command | Result |
 | --- | --- | --- |
 | Type/ownership check | `blood check` | ok |
-| Blood unit/integration tests | `blood test` | **523 passed**, 0 failed/refused (489 baseline + 20 compsys builtin/driver tests + 2 lineedit scripted-completion tests + 12 fuzz-robustness tests) |
+| Blood unit/integration tests | `blood test` | **540 passed**, 0 failed/refused (489 baseline + 20 compsys builtin/driver tests + 2 lineedit scripted-completion tests + 12 fuzz-robustness tests + 17 read/fc tests) |
 | Differential corpus | `tools/oracle.py` | **137/137** pass (0 fail, 0 skipped, 2 historical exclusion tags still pass, `gate_failures=0`) |
 | Mandatory extracted ztst (`A03/A04/A06/A07`) | `tools/ztst_candidate_report.py` | **209/209** pass |
 | Next-stage extracted ztst (`B03/C01/C02/C04/D08/D09`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_next` | **300/300** pass |
@@ -48,6 +48,7 @@ fallbacks) wired to Tab and covered by `app/tests/pty_compsys.py`.
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | `tools/ztst_candidate_report.py --cases-dir tests/ztst_cases_stage7 --timeout 15 --jobs 8` | **0/314** candidate pass on `09c6d42` (blocked by missing `zsh/zpty`; per-file triage in [`docs/ztst/stage7-triage.md`](docs/ztst/stage7-triage.md)); corpus extracted and oracle-validated 314/314 |
 | REPL PTY smoke + completion + compsys PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py`, `app/tests/pty_compsys.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK`) |
 | Job-control PTY + polish | `app/tests/pty_job_control.py`, `app/tests/pty_job_control_polish.py` | **pass** (`pty_job_control: OK`, `PTY JOB CONTROL POLISH OK`) |
+| Interactive `read`/`fc` PTY + differential | `app/tests/pty_read_fc.py` | **pass** (`PTY READ/FC OK`) |
 
 Every extracted case set is also oracle-validated against `/usr/bin/zsh`
 5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for
@@ -230,6 +231,18 @@ On a TTY the REPL uses `lineedit` raw-mode line editing:
   compsys layer is armed (`compinit` not run and no `compdef` entries).
 - Ctrl-C cancels the current line or continuation buffer and sets status 130;
   Ctrl-D exits with the last status.
+- `read` on a TTY uses the same line editor: the zsh `name?prompt` prompt is
+  rendered, editing keys work, Ctrl-C returns status 130 and Ctrl-D is EOF.
+  `-s` suppresses echo, `-q` and `-k` read raw keys without waiting for Enter,
+  and `-r`/`-A`/`-d`/IFS splitting keep the normal `read` semantics. Pipes,
+  redirections, `-u` and `-t` stay on the cooked reader.
+- `fc` supports `-l` with event ranges (`N`, `-N`, prefix strings), `-n`,
+  `-r` and `-m`; `-s` applies `old=new` substitutions and re-executes the
+  selected events; `-e editor` writes them to a temp file, runs the editor
+  (`FCEDIT`/`EDITOR`/`vi` fallback) and executes the edited buffer. The REPL
+  seeds `fc` history from `$HOME/.zsh_history` and marks the current command so
+  `fc -s` selects the previous event. `print -z`/`read -z` share the editor
+  buffer stack. History timestamps and `fc -p`/`-P` stacks remain partial.
 - One `core.Env` persists across commands (variables, status, cwd, functions).
 - Prompt from `PS1` (default `zsh-blood% `) supporting `%#`, `%~`, `%?`, `%n`,
   `%m`, `%d`, `%/`, `%%`; continuation prompt is `> ` for unclosed quotes,
@@ -300,12 +313,14 @@ python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" \
   --cases-dir tests/ztst_cases_stage7 --timeout 15 --jobs 8
 python3 tools/ztst_matrix_stage7.py validate --shell "$PWD/out/zsh-blood"
 
-# REPL / lineedit PTY smoke, completion, compsys, and job control PTY tests
+# REPL / lineedit PTY smoke, interactive read/fc PTY + differential tests,
+# completion, and job control PTY tests
 python3 app/tests/pty_smoke.py out/zsh-blood
 python3 app/tests/pty_completion.py out/zsh-blood
 python3 app/tests/pty_compsys.py out/zsh-blood
 python3 app/tests/pty_job_control.py out/zsh-blood
 python3 app/tests/pty_job_control_polish.py out/zsh-blood
+python3 app/tests/pty_read_fc.py out/zsh-blood
 
 # Reporter self-test
 python3 tools/ztst_candidate_report.py --self-test
@@ -355,9 +370,17 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
   history search, bracketed paste, Unicode display width, horizontal scrolling,
   and completion-backend Tab completion (path/command/quoting/menu). Missing:
   bindkey/keymap support, syntax highlighting, multiline editing, quote-aware
-  word boundaries for editing keys, mouse support, full `fc`/history expansion,
-  history timestamps, duplicate suppression, and full Unicode width/grapheme
-  handling. Completion is a practical subset: minimal
+  word boundaries for editing keys, mouse support, full history expansion,
+  history timestamps and `fc -d/-f/-E/-i` stamps, duplicate suppression,
+  `fc -p`/`-P` history stacks, and full Unicode width/grapheme handling.
+  Interactive `read` deliberately uses the raw-mode line editor rather than
+  zsh 5.9.3's canonical terminal read, so terminal echo/redraw bytes differ
+  even though the resulting values, prompts and statuses match. Non-interactive
+  `fc` numbers events 1..N and resolves negative offsets from the newest
+  event; zsh's non-interactive `curhist` quirks for explicit negative events
+  are not reproduced. `fc` re-execution writes command output directly, so a
+  redirection on the `fc` command itself is not applied to the re-run command.
+  Completion is a practical subset: minimal
   `compinit`/`compdef`/`compadd`/`compset` builtins and builtin `_files`/
   `_directories`/`_commands`/`_path_files`/`_arguments` helpers exist, but
   there is no `zstyle` configuration, no fpath/autoload completion-function

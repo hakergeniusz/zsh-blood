@@ -40,7 +40,7 @@ fn test_redirect(path: str) -> core.Redirect {
 }
 
 test "true and false builtins return their statuses" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let ok_script = core.Script { commands: [test_simple([test_lit("true")], [])] }
         assert exec.run_script(env, ok_script) == 0
@@ -52,7 +52,7 @@ test "true and false builtins return their statuses" {
 }
 
 test "assignment, parameter expansion, echo, and file redirection work" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/out.txt"
@@ -75,7 +75,7 @@ test "assignment, parameter expansion, echo, and file redirection work" {
 }
 
 test "echo -n and exit status expansion are handled" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-status")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/status.txt"
@@ -106,7 +106,7 @@ fn test_redirect_fd(path: str, kind: core.RedirectKind, fd: i32) -> core.Redirec
 }
 
 test "if branches execute the selected body" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-if")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/if.txt"
@@ -128,7 +128,7 @@ test "if branches execute the selected body" {
 }
 
 test "for loops split words and append each body output" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-for")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/for.txt"
@@ -149,7 +149,7 @@ test "for loops split words and append each body output" {
 }
 
 test "or lists run the right-hand command after failure" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-or")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/or.txt"
@@ -173,7 +173,7 @@ test "or lists run the right-hand command after failure" {
 }
 
 test "cd updates PWD and relative redirections resolve there" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-cd")?
         let dir_path = std.r#test.TempDir.path(dir)
         let relative = "pwd.txt"
@@ -193,7 +193,7 @@ test "cd updates PWD and relative redirections resolve there" {
 }
 
 test "stderr redirection captures builtin error text" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-err")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/stderr.txt"
@@ -213,7 +213,7 @@ test "stderr redirection captures builtin error text" {
 }
 
 test "external commands run and honor stdout redirection" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-ext")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/external.txt"
@@ -231,7 +231,7 @@ test "external commands run and honor stdout redirection" {
 }
 
 test "pipelines pass captured stdout between external stages" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-pipe")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/pipeline.txt"
@@ -252,7 +252,7 @@ test "pipelines pass captured stdout between external stages" {
 }
 
 test "unquoted variables split on IFS and arithmetic expands" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-split")?
         let dir_path = std.r#test.TempDir.path(dir)
         let words_path = "${dir_path}/words.txt"
@@ -293,7 +293,7 @@ test "unquoted variables split on IFS and arithmetic expands" {
 }
 
 test "set -- populates numeric and hash positional parameters" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-exec-set")?
         let dir_path = std.r#test.TempDir.path(dir)
         let path = "${dir_path}/positionals.txt"
@@ -327,7 +327,7 @@ test "stage4 trap quoting and canonicalisation" {
 }
 
 test "stage4 trap builtin set list and clear" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -371,7 +371,7 @@ test "stage4 lineno context calculation" {
 }
 
 test "hash builtin manages named directories" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let out = ""
         let err = ""
@@ -392,7 +392,7 @@ test "hash builtin manages named directories" {
 }
 
 test "shift pop and array forms" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         env.positional = ["a", "b", "c", "d"]
         assert apply_shift(mut env, ["-p", "2"]) == 0
@@ -444,7 +444,7 @@ test "stage4 signal watcher name mapping and bg variable names" {
 }
 
 test "stage4 background script serializes state and resets ordinary traps" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         env.vars.insert("counter", core.Variable.Scalar {
             value: "7".clone(), exported: false, readonly: false,
@@ -538,7 +538,7 @@ test "job spec resolution handles marks patterns and errors" {
 }
 
 test "jobs builtin formats flags and tracks seen state" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         zshb_job_add(mut env, 920001, "sleep 5".clone(), "/tmp".clone(), "".clone())
         zshb_job_add(mut env, 920002, "echo hi".clone(), "/var".clone(), "".clone())
@@ -578,7 +578,7 @@ test "jobs builtin formats flags and tracks seen state" {
 }
 
 test "job reaping archives status and disown removes or hides entries" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let dir = std.r#test.TempDir.with_prefix("zshblood-jobs")?
         let dir_path = std.r#test.TempDir.path(dir)
@@ -626,7 +626,7 @@ test "job status labels and padding match zsh formatting" {
 }
 
 test "pipeline jobs expose every stage pid and long listing" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         let pids = Vec.new<u64>()
         pids.push(940101)
@@ -667,7 +667,7 @@ test "pipeline jobs expose every stage pid and long listing" {
 }
 
 test "fg and bg require interactive monitor job control" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         env.options.insert("INTERACTIVE".clone(), false)
         env.options.insert("MONITOR".clone(), false)
@@ -694,7 +694,7 @@ test "fg and bg require interactive monitor job control" {
 }
 
 test "setopt monitor is rejected only in non-interactive shells" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         env.options.insert("INTERACTIVE".clone(), false)
         let out = ""
@@ -724,7 +724,7 @@ test "setopt monitor is rejected only in non-interactive shells" {
 }
 
 test "diagnostic prefix uses script path and line number" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-diag")?
         let base = std.r#test.TempDir.path(dir)
         let p = "${base}/case.sh"
@@ -750,7 +750,7 @@ test "diagnostic prefix uses script path and line number" {
 }
 
 test "unset and unalias empty arguments and readonly unset diagnostics" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
         let env = core.Env.new()
         env.argv0 = "zsh".clone()
         let out = ""
@@ -784,7 +784,7 @@ test "unset and unalias empty arguments and readonly unset diagnostics" {
 // ---------------------------------------------------------------------------
 
 test "read inside a heredoc loop stops at the heredoc end" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-heredoc-eof")?
         let dir_path = std.r#test.TempDir.path(dir)
         let out_path = "${dir_path}/out.txt"
@@ -804,7 +804,7 @@ test "read inside a heredoc loop stops at the heredoc end" {
 }
 
 test "read inside a redirected loop stops at the file end" {
-    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+    provide { std.sys.Stdio.Capture, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Tty.Live } {
         let dir = std.r#test.TempDir.with_prefix("zshblood-redir-eof")?
         let dir_path = std.r#test.TempDir.path(dir)
         let out_path = "${dir_path}/out.txt"

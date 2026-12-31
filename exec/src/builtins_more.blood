@@ -490,6 +490,17 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
     }
 }
 
+/// Prompt text for the zsh `name?prompt` form, extracted without touching
+/// `env`. Used by the interactive terminal path so the line editor can render
+/// the prompt before reading.
+pub fn bm_read_prompt_for(args: Vec<str>) -> str {
+    let plan = bm_read_parse(args, false)
+    if plan.status != 0 {
+        return "".clone()
+    }
+    plan.prompt
+}
+
 fn bm_all_decimal_pub(s: str) -> bool {
     if s.len() == 0 { return false }
     let i: u64 = 0
@@ -763,6 +774,7 @@ pub fn builtin_read_cfg(
         }
     }
     let ifs = env.ifs_value()
+    let had_input = input.len() > 0
     let rec = bm_build_record(input, plan.raw, plan.delim)
     let cls = bm_classify(rec.data.view_of(), rec.quoted.view_of(), ifs)
 
@@ -944,10 +956,19 @@ pub fn builtin_read_cfg(
         }
     }
 
-    if plan.echo_mode || plan.echo_assign {
-        let raw_line = bm_range(rec.data.view_of(), 0, rec.data.len())
-        output.push(raw_line)
-        output.push("\n")
+    // zsh `-e`/`-E` print the fields that would be assigned, one per line,
+    // rather than the raw input line. An empty EOF record prints nothing.
+    if (plan.echo_mode || plan.echo_assign) && had_input {
+        if assignments.len() > 0 {
+            for a in assignments.clone() {
+                output.push(a.1.clone())
+                output.push("\n")
+            }
+        } else {
+            let raw_line = bm_range(rec.data.view_of(), 0, rec.data.len())
+            output.push(raw_line)
+            output.push("\n")
+        }
     }
 
     // Apply assignments to env preserving the export attribute.

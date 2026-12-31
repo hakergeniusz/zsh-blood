@@ -949,7 +949,7 @@ priv fn word_suffix_after_cursor(line: str, cursor: u64, word_end: u64) -> str {
 /// Runs one Tab completion: delegates to the registered compsys function for
 /// the command word when one exists, otherwise computes the default path/command
 /// candidates exactly like the editor's default sources.
-pub fn zshb_compsys_tab(mut env: core.Env, req: CompSysRequest) -> CompSysReply needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+pub fn zshb_compsys_tab(mut env: core.Env, req: CompSysRequest) -> CompSysReply needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let ctx: completion.CompletionContext = completion.context_from_line(req.line.clone(), req.cursor, req.cwd.clone())
     ctx.env_path = req.path.clone()
     let ctx_env: Vec<completion.EnvVar> = [completion.EnvVar { name: "HOME", value: req.home.clone() }]
