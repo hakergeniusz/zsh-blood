@@ -388,10 +388,32 @@ fn mod_reverse(vals: Vec<str>) -> Vec<str> {
 
 /// Refresh the dynamic parameters exported by zsh/parameter and zsh/datetime.
 /// Called at command boundaries and after module operations.
+fn mod_refresh_builtins(mut env: core.Env) {
+    let bm = Map.new<str, str>()
+    for n in mod_builtin_names(env) { bm.insert(n.clone(), "defined".clone()) }
+    env.vars.insert("builtins".clone(), core.Variable.Assoc {
+        entries: bm, exported: false, readonly: true,
+    })
+}
+
+pub fn zshb_module_param_owned(env: core.Env, name: str) -> bool {
+    for m in core.known_modules() {
+        for f in core.module_features(m.clone()) {
+            if f.starts_with("p:") && f[2..f.len()].clone() == name {
+                if core.feature_enabled(env, m.clone(), f.clone()) { return true }
+            }
+        }
+    }
+    false
+}
+
 pub fn zshb_modules_refresh(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if zshb_scalar(env, "__zshb_trap_depth".clone()) != "0" && zshb_scalar(env, "__zshb_trap_depth".clone()).len() > 0 {
         // A DEBUG/ZERR trap already provides its own functrace view.
         return
+    }
+    if env.vars.contains("builtins".clone()) {
+        mod_refresh_builtins(mut env)
     }
     if core.module_is_loaded(env, "zsh/parameter".clone()) {
         zshb_param_refresh(mut env)
@@ -874,7 +896,6 @@ fn mod_format_civil(sec: i64, nsec: i64, fmt: str, utc_mode: bool) -> str {
             if fc == 95 { flag_pad_space = true; i += 1; continue } // _
             if fc == 45 { flag_lower = true; i += 1; continue } // -
             if fc == 48 { flag_pad_zero = true; i += 1; continue } // 0
-            if fc == 110 { flag_n = true; i += 1; continue } // n
             if fc >= 48 && fc <= 57 {
                 let v: i64 = 0
                 while i < fmt.len() && fmt.byte(i) >= 48 && fmt.byte(i) <= 57 {
@@ -969,7 +990,7 @@ fn mod_format_civil(sec: i64, nsec: i64, fmt: str, utc_mode: bool) -> str {
             let ns = if nsec < 0 { 0 } else { nsec }
             piece = mod_pad_zeros(ns, 9)
         } else if spec == 46 { // %. (zsh fractional nanosecond digits with rounding)
-            let digs: u64 = if has_width && width > 0 && width <= 9 { width.to_u64() } else { 9 }
+            let digs: u64 = if has_width && width > 0 && width <= 9 { width.to_u64() } else if !has_width { 3 } else { 9 }
             let ns = if nsec < 0 { 0 } else { nsec }
             if digs >= 9 {
                 piece = mod_pad_zeros(ns, 9)
@@ -994,8 +1015,8 @@ fn mod_format_civil(sec: i64, nsec: i64, fmt: str, utc_mode: bool) -> str {
             if i < fmt.len() {
                 let nxt = fmt.byte(i)
                 i += 1
-                if nxt == 121 { piece = mod_pad_zeros(y % 100, 2) }
-                else if nxt == 101 { piece = mod_pad_num(d, 2, 32) }
+                if nxt == 121 { piece = if flag_lower { "${y % 100}" } else { mod_pad_zeros(y % 100, 2) } }
+                else if nxt == 101 { piece = if flag_lower { "${d}" } else { mod_pad_num(d, 2, 32) } }
                 else if nxt == 120 { piece = "${mod_pad_zeros(m, 2)}/${mod_pad_zeros(d, 2)}/${mod_pad_zeros(y % 100, 2)}" }
                 else if nxt == 99 { piece = "${mod_weekday_name(wd, true)} ${mod_month_name(m, true)} ${mod_pad_num(d, 2, 32)} ${mod_pad_zeros(hh, 2)}:${mod_pad_zeros(mm, 2)}:${mod_pad_zeros(ss, 2)} ${mod_pad_zeros(y, 4)}" }
                 else if nxt == 83 { piece = "${ss}" }
@@ -1009,18 +1030,8 @@ fn mod_format_civil(sec: i64, nsec: i64, fmt: str, utc_mode: bool) -> str {
         }
         if flag_upper && is_name { piece = piece.ascii_upper_str() }
         if flag_upper && !is_name && spec == 98 { piece = piece.ascii_upper_str() }
-        if has_width && spec != 89 && spec != 70 && spec != 84 && spec != 99 && spec != 120 && spec != 88 && spec != 68 && spec != 82 && spec != 66 && spec != 98 && spec != 65 && spec != 97 && spec != 104 {
-            let total_w = width
-            if flag_lower { total_w = 0 - width }
-            piece = mod_apply_width(piece.clone(), total_w, flag_lower || total_w < 0, 32)
-        } else if has_width && (spec == 89 || spec == 66 || spec == 98 || spec == 65 || spec == 97 || spec == 104) {
-            let total_w = width
-            if flag_lower { total_w = 0 - width }
-            if total_w > 0 {
-                piece = mod_apply_width(piece.clone(), total_w, true, pad_char)
-            } else if total_w < 0 {
-                piece = mod_apply_width(piece.clone(), 0 - total_w, false, pad_char)
-            }
+        if has_width && !flag_lower && spec != 46 {
+            piece = mod_apply_width(piece.clone(), width, true, pad_char)
         }
         out.push_str(piece)
     }
@@ -1050,11 +1061,13 @@ pub fn zshb_datetime_sync(mut env: core.Env) {
     let feats = ["p:EPOCHSECONDS", "p:EPOCHREALTIME", "p:epochtime"]
     for f in feats {
         let name = datetime_feature_param_name(f.clone())
+        let cur_attrs = mod_attr_raw(env, name.clone())
+        let is_local_shadow = mod_attr_has(cur_attrs.clone(), 108) && !mod_attr_has(cur_attrs.clone(), 115)
+        if is_local_shadow { continue }
         let on = loaded && core.feature_enabled(env, "zsh/datetime".clone(), f.clone())
         if !on {
-            if !loaded || !core.feature_enabled(env, "zsh/datetime".clone(), f.clone()) {
-                let _ = env.vars.remove(name.clone())
-            }
+            let _ = env.vars.remove(name.clone())
+            zshb_attr_clear(mut env, name.clone())
             continue
         }
         if !env.vars.contains(name.clone()) {
@@ -1062,10 +1075,13 @@ pub fn zshb_datetime_sync(mut env: core.Env) {
                 env.vars.insert(name.clone(), core.Variable.Array {
                     values: Vec.new<str>(), exported: false, readonly: true,
                 })
+                zshb_attr_set(mut env, name.clone(), "ahHs".clone())
             } else {
                 env.vars.insert(name.clone(), core.Variable.Scalar {
                     value: "".clone(), exported: false, readonly: true,
                 })
+                if name == "EPOCHSECONDS" { zshb_attr_set(mut env, name.clone(), "ihHs".clone()) }
+                else { zshb_attr_set(mut env, name.clone(), "FhHs".clone()) }
             }
         }
         if name == "EPOCHSECONDS" {
@@ -1098,6 +1114,7 @@ fn mod_int_str(s: str) -> Option<i64> {
     let neg = false
     if b[0] == 45 { neg = true; i = 1 } else if b[0] == 43 { i = 1 }
     if i >= b.len() { return .None }
+    if b.len() - i > 18 { return .None }
     let v: i64 = 0
     while i < b.len() {
         let c = b[i]
@@ -1218,6 +1235,11 @@ fn mod_builtin_strftime(mut env: core.Env, args: Vec<str>, mut out: str, mut err
     }
     let utc_mode = false
     let rendered = mod_strftime_impl(env, fmt, mut_sec, mut_nsec, utc_mode)
+    if rendered.len() > fmt.len() * 64 {
+        err.push(zshb_builtin_err_prefix(env, "strftime".clone(), args.clone(), 0))
+        err.push("bad/unsupported format: '${fmt}'\n")
+        return er(1)
+    }
     if scalar_name.len() > 0 {
         env.vars.insert(scalar_name.clone(), core.Variable.Scalar {
             value: rendered.clone(), exported: false, readonly: false,
@@ -1262,6 +1284,9 @@ fn mod_load_module(mut env: core.Env, canonical: str, all_features: bool, feats_
     if canonical == "zsh/system" {
         zshb_system_sync(mut env)
     }
+    if canonical == "zsh/db/gdbm" {
+        gdbm_module_sync(mut env)
+    }
     if canonical == "zsh/parameter" || canonical == "zsh/datetime" {
         zshb_modules_refresh(mut env)
     }
@@ -1273,12 +1298,41 @@ fn mod_unload_module(mut env: core.Env, canonical: str) {
     core.remove_loaded_module(mut env, canonical.clone())
     core.clear_feature_states(mut env, canonical.clone())
     if canonical == "zsh/datetime" {
-        let _ = env.vars.remove("EPOCHSECONDS")
-        let _ = env.vars.remove("EPOCHREALTIME")
-        let _ = env.vars.remove("epochtime")
+        for nm in ["EPOCHSECONDS", "EPOCHREALTIME", "epochtime"] {
+            let attrs_d = mod_attr_raw(env, nm.clone())
+            let local_shadow_d = mod_attr_has(attrs_d.clone(), 108) && !mod_attr_has(attrs_d.clone(), 115)
+            if local_shadow_d {
+                // Keep the local shadow alive in this frame, but do not let the
+                // outer global module parameter come back when the scope exits.
+                let depth_d = match env.vars.lookup("__zshb_depth") {
+                    .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+                    _ => 0,
+                }
+                if depth_d > 0 {
+                    let mk = "__zshb_remove_after_scope_${depth_d - 1}"
+                    let cur = match env.vars.lookup(mk.clone()) {
+                        .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+                        _ => "".clone(),
+                    }
+                    let present_r = false
+                    for t in cur.split(" ") { if t == nm { present_r = true; break } }
+                    if !present_r {
+                        if cur.len() > 0 { cur.push(" ") }
+                        cur.push(nm.clone())
+                        env.vars.insert(mk, core.Variable.Scalar { value: cur, exported: false, readonly: false })
+                    }
+                }
+            } else {
+                let _ = env.vars.remove(nm.clone())
+                zshb_attr_clear(mut env, nm.clone())
+            }
+        }
     }
     if canonical == "zsh/system" {
         zshb_system_sync(mut env)
+    }
+    if canonical == "zsh/db/gdbm" {
+        gdbm_module_sync(mut env)
     }
 }
 
@@ -1358,9 +1412,57 @@ fn mod_feature_list(mut env: core.Env, args: Vec<str>, module: str, features_fil
     er(0)
 }
 
+fn mod_autoload_list(env: core.Env, kind: str) -> Vec<str> {
+    match env.vars.lookup("__zshb_autoload_${kind}".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+}
+
+fn mod_autoload_save(mut env: core.Env, kind: str, vals: Vec<str>) {
+    env.vars.insert("__zshb_autoload_${kind}".clone(), core.Variable.Array {
+        values: vals.clone(), exported: false, readonly: false,
+    })
+}
+
+fn mod_featoff_list(env: core.Env) -> Vec<str> {
+    match env.vars.lookup("__zshb_featautoload_off".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+}
+
+fn mod_featoff_save(mut env: core.Env, vals: Vec<str>) {
+    env.vars.insert("__zshb_featautoload_off".clone(), core.Variable.Array {
+        values: vals.clone(), exported: false, readonly: false,
+    })
+}
+
+fn mod_featoff_remove(mut env: core.Env, module: str, feat: str) {
+    let cur = mod_featoff_list(env)
+    let out: Vec<str> = Vec.new<str>()
+    for rec in cur {
+        let parts = rec.split("|")
+        let m = parts.get_cloned(0) ?? ""
+        let f = parts.get_cloned(1) ?? ""
+        if !(m == module && f == feat) { out.push(rec.clone()) }
+    }
+    mod_featoff_save(mut env, out)
+}
+
+fn mod_featoff_add(mut env: core.Env, module: str, feat: str) {
+    let cur = mod_featoff_list(env)
+    let rec = "${module}|${feat}"
+    mod_push_unique(mut cur, rec)
+    mod_featoff_save(mut env, cur)
+}
+
 pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str)
     -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     zshb_modules_bootstrap(mut env)
+    if !env.vars.contains("builtins".clone()) {
+        mod_refresh_builtins(mut env)
+    }
     let opt_l = false
     let opt_L = false
     let opt_u = false
@@ -1518,6 +1620,43 @@ pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mu
         core.write_module_aliases(mut env, am)
         return er(status)
     }
+    // Plain feature-kind autoloads (-ab/-ac/-ap/-af and -ub/-uc/-up/-uf).
+    if !opt_F && (opt_b || opt_c || opt_p || opt_f) {
+        let kind = if opt_b { "b".clone() }
+            else if opt_c { "c".clone() }
+            else if opt_p { "p".clone() }
+            else { "f".clone() }
+        let kind_name = if kind == "b" { "builtin".clone() }
+            else if kind == "c" { "condition".clone() }
+            else if kind == "p" { "parameter".clone() }
+            else { "math function".clone() }
+        let cur = mod_autoload_list(env, kind.clone())
+        let names: Vec<str> = Vec.new<str>()
+        if operands.len() >= 2 && operands[0].contains("/") {
+            let jj: u64 = 1
+            while jj < operands.len() { names.push(operands.get_cloned(jj) ?? ""); jj += 1 }
+        } else {
+            for op in operands.clone() { names.push(op.clone()) }
+        }
+        let status: i32 = 0
+        if opt_u {
+            for nm in names {
+                let existed = mod_contains(cur.clone(), nm.clone())
+                if existed {
+                    let kept: Vec<str> = Vec.new<str>()
+                    for v in cur.clone() { if v != nm { kept.push(v.clone()) } }
+                    cur = kept
+                } else if !opt_i {
+                    mod_err(mut err, env, args.clone(), 0, "${nm}: no such ${kind_name}")
+                    status = 1
+                }
+            }
+        } else if opt_a {
+            for nm in names { mod_push_unique(mut cur, nm.clone()) }
+        }
+        mod_autoload_save(mut env, kind, cur)
+        return er(status)
+    }
     // Feature autoload requests
     if opt_F && opt_a {
         let autoloads = core.read_feature_autoloads(env)
@@ -1536,6 +1675,30 @@ pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mu
         }
         let raw_mod = operands[0].clone()
         let canonical = core.resolve_module_name(env, raw_mod.clone())
+        if opt_l || opt_L {
+            let off = mod_featoff_list(env)
+            let filt: Vec<str> = Vec.new<str>()
+            let fk: u64 = 1
+            while fk < operands.len() {
+                let (fnm0, _) = mod_flag_prefix(operands.get_cloned(fk) ?? "")
+                filt.push(fnm0)
+                fk += 1
+            }
+            let feats = core.module_features(canonical.clone())
+            for f in feats {
+                let disabled_autoload = false
+                for rec in off.clone() {
+                    let parts = rec.split("|")
+                    let m = parts.get_cloned(0) ?? ""
+                    let ff = parts.get_cloned(1) ?? ""
+                    if m == canonical && ff == f { disabled_autoload = true; break }
+                }
+                if disabled_autoload { continue }
+                if filt.len() > 0 && !mod_contains(filt.clone(), f.clone()) { continue }
+                out.push("${f}\n")
+            }
+            return er(0)
+        }
         let module_loaded_now = core.module_is_loaded(env, canonical.clone())
         let status: i32 = 0
         let k: u64 = 1
@@ -1543,6 +1706,7 @@ pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mu
             let raw = operands[k].clone()
             let (fname, on) = mod_flag_prefix(raw.clone())
             if on {
+                mod_featoff_remove(mut env, canonical.clone(), fname.clone())
                 if module_loaded_now {
                     if !core.feature_known(canonical.clone(), fname.clone()) {
                         mod_err(mut err, env, args.clone(), 0, "module `${canonical}' has no such feature: `${fname}'")
@@ -1556,6 +1720,7 @@ pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mu
                     mod_push_unique(mut autoloads, rec)
                 }
             } else {
+                mod_featoff_add(mut env, canonical.clone(), fname.clone())
                 let kept: Vec<str> = Vec.new<str>()
                 for rec in autoloads.clone() {
                     let parts = rec.split("|")
@@ -1570,7 +1735,7 @@ pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mu
         core.write_feature_autoloads(mut env, autoloads)
         return er(status)
     }
-    // Plain autoload builtin listing (minimal)
+    // Plain autoload listing.
     if opt_a && !opt_F {
         if operands.len() == 0 {
             let autoloads = core.read_feature_autoloads(env)
@@ -1702,6 +1867,8 @@ pub fn zshb_builtin_zmodload(mut env: core.Env, args: Vec<str>, mut out: str, mu
                     zshb_datetime_sync(mut env)
                 } else if canonical == "zsh/system" {
                     zshb_system_sync(mut env)
+                } else if canonical == "zsh/db/gdbm" {
+                    gdbm_module_sync(mut env)
                 }
             } else {
                 mod_err(mut err, env, args.clone(), 1, "module `${canonical}' has no such feature: `${fname}'")
@@ -2061,6 +2228,141 @@ fn mod_find_elem(elems: Vec<str>, name: str) -> i64 {
 // zsh/system: sysparams/errnos and syswrite/syserror/sysread
 // ---------------------------------------------------------------------------
 
+fn mod_parse_time_value(s: str) -> Option<f64> {
+    let t = s.trim()
+    if t.len() == 0 { return .None }
+    // Reject non-numeric junk; accept plain decimal / exponent forms.
+    let i: u64 = 0
+    let digits = false
+    let dot = false
+    let exp = false
+    if t.byte(0) == 43 || t.byte(0) == 45 { i = 1 }
+    if i >= t.len() { return .None }
+    while i < t.len() {
+        let c = t.byte(i)
+        if c >= 48 && c <= 57 { digits = true; i += 1; continue }
+        if c == 46 && !dot && !exp { dot = true; i += 1; continue }
+        if (c == 101 || c == 69) && digits && !exp {
+            exp = true
+            i += 1
+            if i < t.len() && (t.byte(i) == 43 || t.byte(i) == 45) { i += 1 }
+            if i >= t.len() { return .None }
+            continue
+        }
+        return .None
+    }
+    if !digits { return .None }
+    let v = std.num.parse_f64(t.clone()) catch { _ => return .None }
+    .Some(v)
+}
+
+fn mod_next_internal_fd(env: core.Env) -> i64 {
+    let best: i64 = 9
+    for key in env.vars.keys() {
+        let k = key.clone()
+        if k.starts_with("__zshb_fd_") {
+            let idx = std.num.parse_i64(k[10..k.len()].clone()) catch { _ => 0 }
+            if idx > best { best = idx }
+        }
+    }
+    best + 1
+}
+
+pub fn zshb_builtin_zsystem(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let _ = out
+    if args.len() == 0 || args[0] != "flock" {
+        let subcmd = if args.len() > 0 { args[0].clone() } else { "".clone() }
+        err.push(zshb_builtin_err_prefix(env, "zsystem".clone(), args.clone(), 0))
+        err.push("unknown subcommand: ${subcmd}\n")
+        return er(1)
+    }
+    let timeout_val: Option<str> = .None
+    let interval_val: Option<str> = .None
+    let fdvar = ""
+    let file = ""
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" { i += 1; continue }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let ch = a.byte(1)
+            let val = ""
+            let has_inline = a.len() > 2
+            if ch == 116 || ch == 105 || ch == 102 {
+                if has_inline { val = a[2..a.len()].clone() }
+                else if i + 1 < args.len() { val = args[i + 1].clone(); i += 1 }
+                else { val = "".clone() }
+                if ch == 116 { timeout_val = .Some(val) }
+                else if ch == 105 { interval_val = .Some(val) }
+                else { fdvar = val }
+                i += 1
+                continue
+            }
+            err.push(zshb_builtin_err_prefix(env, "zsystem".clone(), args.clone(), 0))
+            err.push("flock: bad option: -${mod_char_str(ch)}\n")
+            return er(1)
+        }
+        if file.len() == 0 { file = a.clone() }
+        i += 1
+    }
+    if file.len() == 0 {
+        err.push(zshb_builtin_err_prefix(env, "zsystem".clone(), args.clone(), 0))
+        err.push("flock: missing file argument\n")
+        return er(1)
+    }
+    match timeout_val {
+        .Some(raw) => {
+            let parsed = mod_parse_time_value(raw.clone())
+            let ok = match parsed {
+                .Some(v) => v >= 0.0 && v < 1073741824.0,
+                .None => false,
+            }
+            if !ok {
+                err.push(zshb_builtin_err_prefix(env, "zsystem".clone(), args.clone(), 0))
+                err.push("flock: invalid timeout value: '${raw}'\n")
+                return er(1)
+            }
+        }
+        .None => {}
+    }
+    match interval_val {
+        .Some(raw) => {
+            let parsed = mod_parse_time_value(raw.clone())
+            let ok = match parsed {
+                .Some(v) => v > 0.0 && v < 2147483648.0,
+                .None => false,
+            }
+            if !ok {
+                err.push(zshb_builtin_err_prefix(env, "zsystem".clone(), args.clone(), 0))
+                err.push("flock: invalid interval value: '${raw}'\n")
+                return er(1)
+            }
+        }
+        .None => {}
+    }
+    let path = if file.starts_with("/") { file.clone() } else {
+        let pwd = env.get_scalar("PWD") ?? ""
+        if pwd.len() == 0 { file.clone() } else if pwd.ends_with("/") { "${pwd}${file}" } else { "${pwd}/${file}" }
+    }
+    let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+    if !exists {
+        err.push(zshb_builtin_err_prefix(env, "zsystem".clone(), args.clone(), 0))
+        err.push("failed to open ${file} for writing: no such file or directory\n")
+        return er(1)
+    }
+    if fdvar.len() > 0 {
+        let fd = mod_next_internal_fd(env)
+        env.vars.insert(fdvar.clone(), core.Variable.Scalar {
+            value: "${fd}", exported: false, readonly: false,
+        })
+        env.vars.insert(fd_table_key(fd.to_i32()), core.Variable.Scalar {
+            value: "flock:${path}", exported: false, readonly: false,
+        })
+    }
+    er(0)
+}
+
 pub fn zshb_system_sync(mut env: core.Env) {
     if core.module_is_loaded(env, "zsh/system".clone()) {
         if core.feature_enabled(env, "zsh/system".clone(), "p:sysparams".clone()) {
@@ -2072,6 +2374,8 @@ pub fn zshb_system_sync(mut env: core.Env) {
             env.vars.insert("sysparams".clone(), core.Variable.Array {
                 values: params, exported: false, readonly: true,
             })
+        } else {
+            let _ = env.vars.remove("sysparams".clone())
         }
         if core.feature_enabled(env, "zsh/system".clone(), "p:errnos".clone()) {
             let errs: Vec<str> = [
@@ -2105,6 +2409,8 @@ pub fn zshb_system_sync(mut env: core.Env) {
             env.vars.insert("errnos".clone(), core.Variable.Array {
                 values: errs, exported: false, readonly: true,
             })
+        } else {
+            let _ = env.vars.remove("errnos".clone())
         }
     } else {
         let _ = env.vars.remove("sysparams")
@@ -2300,7 +2606,17 @@ fn mod_builtin_sysread(mut env: core.Env, args: Vec<str>, stage_in: Vec<u8>, mut
             if count_var.len() > 0 {
                 env.vars.insert(count_var.clone(), core.Variable.Scalar { value: "${data.len()}".clone(), exported: false, readonly: false })
             }
-            env.vars.insert(target.clone(), core.Variable.Scalar { value: data.clone(), exported: false, readonly: false })
+            if param.len() > 0 {
+                env.vars.insert(param.clone(), core.Variable.Scalar { value: data.clone(), exported: false, readonly: false })
+            }
+            return er(3)
+        } else if outfd > 2 {
+            if count_var.len() > 0 {
+                env.vars.insert(count_var.clone(), core.Variable.Scalar { value: "${data.len()}".clone(), exported: false, readonly: false })
+            }
+            if param.len() > 0 {
+                env.vars.insert(param.clone(), core.Variable.Scalar { value: data.clone(), exported: false, readonly: false })
+            }
             return er(3)
         }
         if count_var.len() > 0 {

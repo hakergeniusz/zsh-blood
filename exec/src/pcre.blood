@@ -1,0 +1,734 @@
+/// A compact PCRE-compatible regular expression subset used by `zsh/pcre`
+/// (`pcre_compile`, `pcre_match`, `pcre_study`) and `[[ =~ ]]` when
+/// `REMATCH_PCRE` is set.
+namespace exec
+
+const PN_EMPTY: u64 = 0
+const PN_LIT: u64 = 1
+const PN_DOT: u64 = 2
+const PN_CLASS: u64 = 3
+const PN_SEQ: u64 = 4
+const PN_ALT: u64 = 5
+const PN_REP: u64 = 6
+const PN_GROUP: u64 = 7
+const PN_START: u64 = 8
+const PN_END: u64 = 9
+const PN_ENDZ: u64 = 10
+const PN_PRED: u64 = 11
+
+struct PItem {
+    kind: u64 // 0 single, 1 range, 2 posix, 3 pred
+    lo: u64
+    hi: u64
+    name: str
+}
+
+struct PNode {
+    kind: u64
+    cp: u64
+    kids: Vec<u64>
+    min: i64
+    max: i64
+    ci: bool
+    neg: bool
+    items: Vec<PItem>
+    cap_idx: i64
+}
+
+struct PProg {
+    nodes: Vec<PNode>
+    root: u64
+    cap_count: u64
+    ci: bool
+}
+
+struct PParser {
+    cps: Vec<u64>
+    pos: u64
+    nodes: Vec<PNode>
+    next_cap: u64
+    ci: bool
+}
+
+fn p_new_node(kind: u64) -> PNode {
+    PNode {
+        kind: kind, cp: 0, kids: Vec.new<u64>(), min: 0, max: 0,
+        ci: false, neg: false, items: Vec.new<PItem>(), cap_idx: -1,
+    }
+}
+
+fn p_push(mut pr: PParser, nd: PNode) -> u64 {
+    let id = pr.nodes.len()
+    pr.nodes.push(nd.clone())
+    id
+}
+
+fn p_bad() -> core.ParseError {
+    core.ParseError { message: "bad pcre pattern", line: 0 }
+}
+
+fn p_utf8_cont(b: u8) -> bool {
+    b >= 128 && b <= 191
+}
+
+fn p_decode_cps(s: str, utf8: bool) -> (Vec<u64>, Vec<u64>) {
+    let cps: Vec<u64> = Vec.new<u64>()
+    let offs: Vec<u64> = Vec.new<u64>()
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        offs.push(i)
+        let b = s.byte(i)
+        let mut_step: u64 = 1
+        let mut_cp: u64 = b.to_u64()
+        if utf8 && b >= 194 && b <= 223 && i + 1 < n && p_utf8_cont(s.byte(i + 1)) {
+            mut_step = 2
+            mut_cp = ((b - 192).to_u64() << 6) | (s.byte(i + 1) - 128).to_u64()
+        } else if utf8 && b >= 224 && b <= 239 && i + 2 < n && p_utf8_cont(s.byte(i + 1)) && p_utf8_cont(s.byte(i + 2)) {
+            mut_step = 3
+            mut_cp = ((b - 224).to_u64() << 12) | ((s.byte(i + 1) - 128).to_u64() << 6) | (s.byte(i + 2) - 128).to_u64()
+        } else if utf8 && b >= 240 && b <= 244 && i + 3 < n && p_utf8_cont(s.byte(i + 1)) && p_utf8_cont(s.byte(i + 2)) && p_utf8_cont(s.byte(i + 3)) {
+            mut_step = 4
+            mut_cp = ((b - 240).to_u64() << 18) | ((s.byte(i + 1) - 128).to_u64() << 12) | ((s.byte(i + 2) - 128).to_u64() << 6) | (s.byte(i + 3) - 128).to_u64()
+        }
+        cps.push(mut_cp)
+        i += mut_step
+    }
+    offs.push(n)
+    (cps, offs)
+}
+
+fn p_is_digit(cp: u64) -> bool { cp >= 48 && cp <= 57 }
+fn p_is_lower(cp: u64) -> bool { cp >= 97 && cp <= 122 }
+fn p_is_upper(cp: u64) -> bool { cp >= 65 && cp <= 90 }
+fn p_is_alpha(cp: u64) -> bool { p_is_lower(cp) || p_is_upper(cp) }
+fn p_is_word(cp: u64) -> bool { p_is_alpha(cp) || p_is_digit(cp) || cp == 95 }
+fn p_is_space(cp: u64) -> bool { cp == 32 || (cp >= 9 && cp <= 13) }
+
+fn p_lower_cp(cp: u64) -> u64 {
+    if cp >= 65 && cp <= 90 { cp + 32 } else { cp }
+}
+
+fn p_posix_match(name: str, cp: u64) -> bool {
+    if name == "ascii" { return cp < 128 }
+    if name == "digit" { return p_is_digit(cp) }
+    if name == "alpha" { return p_is_alpha(cp) }
+    if name == "alnum" { return p_is_alpha(cp) || p_is_digit(cp) }
+    if name == "lower" { return p_is_lower(cp) }
+    if name == "upper" { return p_is_upper(cp) }
+    if name == "space" { return p_is_space(cp) }
+    if name == "blank" { return cp == 32 || cp == 9 }
+    if name == "word" { return p_is_word(cp) }
+    if name == "xdigit" { return p_is_digit(cp) || (cp >= 65 && cp <= 70) || (cp >= 97 && cp <= 102) }
+    if name == "punct" { return (cp >= 33 && cp <= 47) || (cp >= 58 && cp <= 64) || (cp >= 91 && cp <= 96) || (cp >= 123 && cp <= 126) }
+    if name == "print" { return cp >= 32 && cp < 127 }
+    if name == "graph" { return cp > 32 && cp < 127 }
+    if name == "cntrl" { return cp < 32 || cp == 127 }
+    false
+}
+
+fn p_pred_match(code: u64, cp: u64) -> bool {
+    if code == 100 { return p_is_digit(cp) } // d
+    if code == 68 { return !p_is_digit(cp) }
+    if code == 119 { return p_is_word(cp) } // w
+    if code == 87 { return !p_is_word(cp) }
+    if code == 115 { return p_is_space(cp) } // s
+    if code == 83 { return !p_is_space(cp) }
+    false
+}
+
+fn p_parse_class(mut pr: PParser) -> u64 fails { core.ParseError } {
+    // pr.pos points at '['
+    pr.pos += 1
+    let nd = p_new_node(PN_CLASS)
+    if pr.pos < pr.cps.len() && (pr.cps[pr.pos] == 94 || pr.cps[pr.pos] == 33) {
+        nd.neg = true
+        pr.pos += 1
+    }
+    let first = true
+    let closed = false
+    while pr.pos < pr.cps.len() {
+        let cp = pr.cps[pr.pos]
+        if cp == 93 && !first {
+            pr.pos += 1
+            closed = true
+            break
+        }
+        first = false
+        if cp == 91 && pr.pos + 1 < pr.cps.len() && pr.cps[pr.pos + 1] == 58 {
+            // POSIX [:name:]
+            let mut_j = pr.pos + 2
+            let nm = ""
+            let found = false
+            while mut_j < pr.cps.len() {
+                if pr.cps[mut_j] == 58 && mut_j + 1 < pr.cps.len() && pr.cps[mut_j + 1] == 93 {
+                    found = true
+                    break
+                }
+                let b = if pr.cps[mut_j] < 128 { pr.cps[mut_j].to_u8() } else { 63 }
+                nm.push_byte(b)
+                mut_j += 1
+            }
+            if found {
+                nd.items.push(PItem { kind: 2, lo: 0, hi: 0, name: nm.clone() })
+                pr.pos = mut_j + 2
+                continue
+            }
+        }
+        let cp1 = cp
+        if cp == 92 && pr.pos + 1 < pr.cps.len() {
+            let ec = pr.cps[pr.pos + 1]
+            if ec == 100 || ec == 68 || ec == 119 || ec == 87 || ec == 115 || ec == 83 {
+                nd.items.push(PItem { kind: 3, lo: ec, hi: 0, name: "".clone() })
+                pr.pos += 2
+                continue
+            }
+            if ec == 110 { pr.pos += 2; nd.items.push(PItem { kind: 0, lo: 10, hi: 0, name: "".clone() }); continue }
+            if ec == 116 { pr.pos += 2; nd.items.push(PItem { kind: 0, lo: 9, hi: 0, name: "".clone() }); continue }
+            if ec == 48 { pr.pos += 2; nd.items.push(PItem { kind: 0, lo: 0, hi: 0, name: "".clone() }); continue }
+            let cp_e = ec
+            pr.pos += 2
+            // Range after escaped char?
+            if pr.pos + 1 < pr.cps.len() && pr.cps[pr.pos] == 45 && pr.cps[pr.pos + 1] != 93 {
+                let hi = pr.cps[pr.pos + 1]
+                nd.items.push(PItem { kind: 1, lo: cp_e, hi: hi, name: "".clone() })
+                pr.pos += 2
+            } else {
+                nd.items.push(PItem { kind: 0, lo: cp_e, hi: 0, name: "".clone() })
+            }
+            continue
+        }
+        pr.pos += 1
+        if pr.pos + 1 < pr.cps.len() && pr.cps[pr.pos] == 45 && pr.cps[pr.pos + 1] != 93 {
+            let hi = pr.cps[pr.pos + 1]
+            nd.items.push(PItem { kind: 1, lo: cp1, hi: hi, name: "".clone() })
+            pr.pos += 2
+            continue
+        }
+        nd.items.push(PItem { kind: 0, lo: cp1, hi: 0, name: "".clone() })
+    }
+    if !closed { fail p_bad() }
+    p_push(mut pr, nd)
+}
+
+fn p_parse_atom(mut pr: PParser, stop: bool) -> Option<u64> fails { core.ParseError } {
+    if pr.pos >= pr.cps.len() { return .None }
+    let cp = pr.cps[pr.pos]
+    if cp == 124 || (cp == 41 && stop) { return .None }
+    if cp == 40 { // '('
+        pr.pos += 1
+        let mut_cap = true
+        if pr.pos + 1 < pr.cps.len() && pr.cps[pr.pos] == 63 && pr.cps[pr.pos + 1] == 58 {
+            // (?:...)
+            mut_cap = false
+            pr.pos += 2
+        }
+        let mut_cap_idx: i64 = -1
+        if mut_cap {
+            mut_cap_idx = pr.next_cap.to_i64()
+            pr.next_cap += 1
+        }
+        let inner = p_parse_alt(mut pr, true)?
+        if pr.pos >= pr.cps.len() || pr.cps[pr.pos] != 41 { fail p_bad() }
+        pr.pos += 1
+        if mut_cap {
+            let nd = p_new_node(PN_GROUP)
+            nd.kids.push(inner)
+            nd.cap_idx = mut_cap_idx
+            return .Some(p_push(mut pr, nd))
+        }
+        return .Some(inner)
+    }
+    if cp == 91 {
+        return .Some(p_parse_class(mut pr)?)
+    }
+    if cp == 46 {
+        pr.pos += 1
+        return .Some(p_push(mut pr, p_new_node(PN_DOT)))
+    }
+    if cp == 94 {
+        pr.pos += 1
+        return .Some(p_push(mut pr, p_new_node(PN_START)))
+    }
+    if cp == 36 {
+        pr.pos += 1
+        return .Some(p_push(mut pr, p_new_node(PN_END)))
+    }
+    if cp == 92 {
+        pr.pos += 1
+        if pr.pos >= pr.cps.len() { fail p_bad() }
+        let ec = pr.cps[pr.pos]
+        pr.pos += 1
+        if ec == 100 || ec == 68 || ec == 119 || ec == 87 || ec == 115 || ec == 83 {
+            let nd = p_new_node(PN_PRED)
+            nd.cp = ec
+            return .Some(p_push(mut pr, nd))
+        }
+        if ec == 122 { return .Some(p_push(mut pr, p_new_node(PN_ENDZ))) }
+        if ec == 65 { return .Some(p_push(mut pr, p_new_node(PN_START))) }
+        if ec == 110 { let nd = p_new_node(PN_LIT); nd.cp = 10; return .Some(p_push(mut pr, nd)) }
+        if ec == 116 { let nd = p_new_node(PN_LIT); nd.cp = 9; return .Some(p_push(mut pr, nd)) }
+        if ec == 114 { let nd = p_new_node(PN_LIT); nd.cp = 13; return .Some(p_push(mut pr, nd)) }
+        if ec == 48 { let nd = p_new_node(PN_LIT); nd.cp = 0; return .Some(p_push(mut pr, nd)) }
+        let nd = p_new_node(PN_LIT)
+        nd.cp = ec
+        return .Some(p_push(mut pr, nd))
+    }
+    pr.pos += 1
+    let nd = p_new_node(PN_LIT)
+    nd.cp = cp
+    .Some(p_push(mut pr, nd))
+}
+
+fn p_parse_quant(mut pr: PParser, atom: u64) -> u64 {
+    if pr.pos >= pr.cps.len() { return atom }
+    let cp = pr.cps[pr.pos]
+    let mut_min: i64 = -1
+    let mut_max: i64 = -1
+    if cp == 42 { mut_min = 0; mut_max = -1; pr.pos += 1 }
+    else if cp == 43 { mut_min = 1; mut_max = -1; pr.pos += 1 }
+    else if cp == 63 { mut_min = 0; mut_max = 1; pr.pos += 1 }
+    else if cp == 123 {
+        // {n} or {n,m}
+        let save = pr.pos
+        pr.pos += 1
+        let nstart = pr.pos
+        while pr.pos < pr.cps.len() && pr.cps[pr.pos] >= 48 && pr.cps[pr.pos] <= 57 { pr.pos += 1 }
+        if pr.pos == nstart { pr.pos = save; return atom }
+        let mut_lo: i64 = 0
+        let mut_j = nstart
+        while mut_j < pr.pos {
+            mut_lo = mut_lo * 10 + (pr.cps[mut_j] - 48).to_i64()
+            mut_j += 1
+        }
+        let mut_hi = mut_lo
+        if pr.pos < pr.cps.len() && pr.cps[pr.pos] == 44 {
+            pr.pos += 1
+            let hstart = pr.pos
+            while pr.pos < pr.cps.len() && pr.cps[pr.pos] >= 48 && pr.cps[pr.pos] <= 57 { pr.pos += 1 }
+            if pr.pos == hstart { mut_hi = -1 }
+            else {
+                mut_hi = 0
+                let mut_k = hstart
+                while mut_k < pr.pos {
+                    mut_hi = mut_hi * 10 + (pr.cps[mut_k] - 48).to_i64()
+                    mut_k += 1
+                }
+            }
+        }
+        if pr.pos >= pr.cps.len() || pr.cps[pr.pos] != 125 {
+            pr.pos = save
+            return atom
+        }
+        pr.pos += 1
+        mut_min = mut_lo
+        mut_max = mut_hi
+    } else {
+        return atom
+    }
+    let nd = p_new_node(PN_REP)
+    nd.kids.push(atom)
+    nd.min = mut_min
+    nd.max = mut_max
+    p_push(mut pr, nd)
+}
+
+fn p_parse_seq(mut pr: PParser, stop: bool) -> u64 fails { core.ParseError } {
+    let items: Vec<u64> = Vec.new<u64>()
+    while pr.pos < pr.cps.len() {
+        let cp = pr.cps[pr.pos]
+        if cp == 124 || (cp == 41 && stop) { break }
+        let before = pr.pos
+        match p_parse_atom(mut pr, stop)? {
+            .Some(id) => {
+                let id2 = p_parse_quant(mut pr, id)
+                items.push(id2)
+            }
+            .None => break,
+        }
+        if pr.pos == before { break }
+    }
+    if items.len() == 0 { return p_push(mut pr, p_new_node(PN_EMPTY)) }
+    if items.len() == 1 { return items[0] }
+    let nd = p_new_node(PN_SEQ)
+    for id in items { nd.kids.push(id) }
+    p_push(mut pr, nd)
+}
+
+fn p_parse_alt(mut pr: PParser, stop: bool) -> u64 fails { core.ParseError } {
+    let branches: Vec<u64> = Vec.new<u64>()
+    loop {
+        let b = p_parse_seq(mut pr, stop)?
+        branches.push(b)
+        if pr.pos < pr.cps.len() && pr.cps[pr.pos] == 124 {
+            pr.pos += 1
+            continue
+        }
+        break
+    }
+    if branches.len() == 1 { return branches[0] }
+    let nd = p_new_node(PN_ALT)
+    for b in branches { nd.kids.push(b) }
+    p_push(mut pr, nd)
+}
+
+fn p_compile(pattern: str, utf8: bool, ci: bool) -> PProg fails { core.ParseError } {
+    let (cps, _offs) = p_decode_cps(pattern.clone(), utf8)
+    let pr = PParser {
+        cps: cps, pos: 0, nodes: Vec.new<PNode>(), next_cap: 0, ci: ci,
+    }
+    let root = p_parse_alt(mut pr, false)?
+    if pr.pos < pr.cps.len() { fail p_bad() }
+    PProg { nodes: pr.nodes, root: root, cap_count: pr.next_cap, ci: ci }
+}
+
+// ---- matching --------------------------------------------------------------
+
+struct PRes {
+    pos: u64
+    caps: Vec<(i64, i64)>
+}
+
+pub struct PcreMatch {
+    pub matched: bool
+    pub full: str
+    pub caps: Vec<str>
+    pub begins: Vec<str>
+    pub ends: Vec<str>
+    pub start_byte: u64
+    pub end_byte: u64
+}
+
+fn p_no_match() -> PcreMatch {
+    PcreMatch {
+        matched: false, full: "".clone(), caps: Vec.new<str>(),
+        begins: Vec.new<str>(), ends: Vec.new<str>(), start_byte: 0, end_byte: 0,
+    }
+}
+
+fn p_class_has(nd: PNode, cp: u64, ci: bool) -> bool {
+    let hit = false
+    for it in nd.items.clone() {
+        if it.kind == 0 {
+            if cp == it.lo || (ci && p_lower_cp(cp) == p_lower_cp(it.lo)) { hit = true; break }
+        } else if it.kind == 1 {
+            if cp >= it.lo && cp <= it.hi { hit = true; break }
+        } else if it.kind == 2 {
+            if p_posix_match(it.name.clone(), cp) { hit = true; break }
+        } else if it.kind == 3 {
+            if p_pred_match(it.lo, cp) { hit = true; break }
+        }
+    }
+    if nd.neg { !hit } else { hit }
+}
+
+fn p_eval_list(prog: PProg, cps: Vec<u64>, ids: Vec<u64>, idx: u64, pos: u64, caps: Vec<(i64, i64)>, limit: u64, depth: u64) -> Vec<PRes> {
+    if idx >= ids.len() {
+        let one: Vec<PRes> = [PRes { pos: pos, caps: caps.clone() }]
+        return one
+    }
+    let out: Vec<PRes> = Vec.new<PRes>()
+    let kid = ids.get_cloned(idx) ?? 0
+    let rs = p_eval_node(prog, cps.clone(), kid, pos, caps, limit, depth + 1)
+    for r in rs {
+        let tail = p_eval_list(prog, cps.clone(), ids.clone(), idx + 1, r.pos, r.caps.clone(), limit, depth + 1)
+        for t in tail { out.push(t.clone()) }
+    }
+    out
+}
+
+fn p_eval_rep_rec(prog: PProg, cps: Vec<u64>, child: u64, min: i64, max: i64,
+    count: i64, start: u64, pos: u64, caps: Vec<(i64, i64)>, limit: u64,
+    mut out: Vec<PRes>, depth: u64) {
+    if depth > 5000 || out.len() > 4096 { return }
+    let can_more = max < 0 || count < max
+    if can_more {
+        let child_rs = p_eval_node(prog, cps.clone(), child, pos, caps.clone(), limit, depth + 1)
+        for cr in child_rs {
+            if cr.pos == pos {
+                // Zero-width repetition: avoid unbounded loops.
+                if count + 1 >= min {
+                    let dup = false
+                    for ex in out.clone() {
+                        if ex.pos == cr.pos { dup = true; break }
+                    }
+                    if !dup { out.push(PRes { pos: cr.pos, caps: cr.caps.clone() }) }
+                }
+                continue
+            }
+            p_eval_rep_rec(prog, cps.clone(), child, min, max, count + 1, start,
+                cr.pos, cr.caps.clone(), limit, mut out, depth + 1)
+        }
+    }
+    if count >= min {
+        out.push(PRes { pos: pos, caps: caps.clone() })
+    }
+}
+
+fn p_eval_node(prog: PProg, cps: Vec<u64>, id: u64, pos: u64, caps: Vec<(i64, i64)>, limit: u64, depth: u64) -> Vec<PRes> {
+    if depth > 5000 { return Vec.new<PRes>() }
+    let nd = prog.nodes.get_cloned(id) ?? p_new_node(PN_EMPTY)
+    if nd.kind == PN_EMPTY {
+        let out: Vec<PRes> = [PRes { pos: pos, caps: caps.clone() }]
+        return out
+    }
+    if nd.kind == PN_LIT {
+        if pos < limit {
+            let tc = cps[pos]
+            let eq = if prog.ci { p_lower_cp(tc) == p_lower_cp(nd.cp) } else { tc == nd.cp }
+            if eq { let out: Vec<PRes> = [PRes { pos: pos + 1, caps: caps.clone() }]; return out }
+        }
+        return Vec.new<PRes>()
+    }
+    if nd.kind == PN_DOT {
+        if pos < limit && cps[pos] != 10 { let out: Vec<PRes> = [PRes { pos: pos + 1, caps: caps.clone() }]; return out }
+        return Vec.new<PRes>()
+    }
+    if nd.kind == PN_CLASS {
+        if pos < limit && p_class_has(nd, cps[pos], prog.ci) {
+            let out: Vec<PRes> = [PRes { pos: pos + 1, caps: caps.clone() }]
+            return out
+        }
+        return Vec.new<PRes>()
+    }
+    if nd.kind == PN_PRED {
+        if pos < limit && p_pred_match(nd.cp, cps[pos]) {
+            let out: Vec<PRes> = [PRes { pos: pos + 1, caps: caps.clone() }]
+            return out
+        }
+        return Vec.new<PRes>()
+    }
+    if nd.kind == PN_START {
+        if pos == 0 { let out: Vec<PRes> = [PRes { pos: pos, caps: caps.clone() }]; return out }
+        return Vec.new<PRes>()
+    }
+    if nd.kind == PN_END || nd.kind == PN_ENDZ {
+        if pos == limit { let out: Vec<PRes> = [PRes { pos: pos, caps: caps.clone() }]; return out }
+        return Vec.new<PRes>()
+    }
+    if nd.kind == PN_SEQ {
+        let out = p_eval_list(prog, cps, nd.kids.clone(), 0, pos, caps, limit, depth + 1)
+        return out
+    }
+    if nd.kind == PN_ALT {
+        let out: Vec<PRes> = Vec.new<PRes>()
+        for kid in nd.kids.clone() {
+            let rs = p_eval_node(prog, cps.clone(), kid, pos, caps.clone(), limit, depth + 1)
+            for r in rs { out.push(r.clone()) }
+        }
+        return out
+    }
+    if nd.kind == PN_GROUP {
+        let rs = p_eval_node(prog, cps, nd.kids[0], pos, caps.clone(), limit, depth + 1)
+        let out: Vec<PRes> = Vec.new<PRes>()
+        let idx = nd.cap_idx.to_u64()
+        for r in rs {
+            let nc = r.caps.clone()
+            while nc.len() <= idx { nc.push((-1, -1)) }
+            nc[idx] = (pos.to_i64(), r.pos.to_i64())
+            out.push(PRes { pos: r.pos, caps: nc })
+        }
+        return out
+    }
+    if nd.kind == PN_REP {
+        let out: Vec<PRes> = Vec.new<PRes>()
+        p_eval_rep_rec(prog, cps, nd.kids[0], nd.min, nd.max, 0, pos, pos, caps, limit, mut out, depth + 1)
+        return out
+    }
+    Vec.new<PRes>()
+}
+
+fn p_find(prog: PProg, text: str, utf8: bool, start_byte: u64, anchored: bool) -> PcreMatch {
+    let (cps, offs) = p_decode_cps(text.clone(), utf8)
+    let limit = cps.len()
+    let mut_start_cp: u64 = 0
+    if start_byte > 0 {
+        let mut_j: u64 = 0
+        while mut_j < offs.len() && offs[mut_j] < start_byte { mut_j += 1 }
+        if mut_j >= offs.len() - 1 { return p_no_match() }
+        mut_start_cp = mut_j
+    }
+    let s_end = if anchored { mut_start_cp + 1 } else { limit + 1 }
+    let mut_s = mut_start_cp
+    while mut_s < s_end && mut_s <= limit {
+        let empty_caps: Vec<(i64, i64)> = Vec.new<(i64, i64)>()
+        let rs = p_eval_node(prog, cps.clone(), prog.root, mut_s, empty_caps, limit, 0)
+        if rs.len() > 0 {
+            let out = rs.get_cloned(0) ?? PRes { pos: mut_s, caps: Vec.new<(i64, i64)>() }
+            let b0 = offs[mut_s]
+            let b1 = offs[out.pos]
+            let full = text[b0..b1].clone()
+            let caps: Vec<str> = Vec.new<str>()
+            let begins: Vec<str> = Vec.new<str>()
+            let ends: Vec<str> = Vec.new<str>()
+            let ci: u64 = 0
+            while ci < prog.cap_count {
+                let pair: (i64, i64) = if ci < out.caps.len() { out.caps.get_cloned(ci) ?? (-1, -1) } else { (-1, -1) }
+                if pair.0 >= 0 && pair.1 >= pair.0 && pair.0.to_u64() <= limit && pair.1.to_u64() <= limit {
+                    let s0 = offs[pair.0.to_u64()]
+                    let s1 = offs[pair.1.to_u64()]
+                    caps.push(text[s0..s1].clone())
+                    begins.push("${pair.0 + 1}")
+                    ends.push("${pair.1}")
+                } else {
+                    caps.push("".clone())
+                    begins.push("0".clone())
+                    ends.push("0".clone())
+                }
+                ci += 1
+            }
+            return PcreMatch {
+                matched: true, full: full, caps: caps, begins: begins, ends: ends,
+                start_byte: b0, end_byte: b1,
+            }
+        }
+        mut_s += 1
+    }
+    p_no_match()
+}
+
+pub fn pcre_locale_utf8(env: core.Env) -> bool {
+    if !env.option_enabled("MULTIBYTE") { return false }
+    let mut_loc = ""
+    match env.get_scalar("LC_ALL".clone()) {
+        .Some(v) => { if v.len() > 0 { mut_loc = v } }
+        .None => {}
+    }
+    if mut_loc.len() == 0 {
+        match env.get_scalar("LC_CTYPE".clone()) {
+            .Some(v) => { if v.len() > 0 { mut_loc = v } }
+            .None => {}
+        }
+    }
+    if mut_loc.len() == 0 {
+        match env.get_scalar("LANG".clone()) {
+            .Some(v) => { mut_loc = v }
+            .None => {}
+        }
+    }
+    let low = mut_loc.ascii_lower_str()
+    low.contains("utf-8") || low.contains("utf8")
+}
+
+pub fn pcre_search_text(env: core.Env, pattern: str, text: str, anchored: bool, ci: bool, start_byte: u64) -> PcreMatch {
+    let utf8 = pcre_locale_utf8(env)
+    let prog = p_compile(pattern.clone(), utf8, ci) catch { _ => return p_no_match() }
+    p_find(prog, text, utf8, start_byte, anchored)
+}
+
+pub fn pcre_test(env: core.Env, pattern: str, text: str, anchored: bool, ci: bool) -> bool {
+    let r = pcre_search_text(env, pattern, text, anchored, ci, 0)
+    r.matched
+}
+
+pub fn pcre_set_match_vars(mut env: core.Env, r: PcreMatch) {
+    env.vars.insert("MATCH".clone(), core.Variable.Scalar {
+        value: r.full.clone(), exported: false, readonly: false,
+    })
+    env.vars.insert("match".clone(), core.Variable.Array {
+        values: r.caps.clone(), exported: false, readonly: false,
+    })
+    env.vars.insert("mbegin".clone(), core.Variable.Array {
+        values: r.begins.clone(), exported: false, readonly: false,
+    })
+    env.vars.insert("mend".clone(), core.Variable.Array {
+        values: r.ends.clone(), exported: false, readonly: false,
+    })
+    if env.option_enabled("BASH_REMATCH") {
+        let arr: Vec<str> = Vec.new<str>()
+        arr.push(r.full.clone())
+        for c in r.caps.clone() { arr.push(c.clone()) }
+        env.vars.insert("BASH_REMATCH".clone(), core.Variable.Array {
+            values: arr, exported: false, readonly: false,
+        })
+    }
+}
+
+fn pcre_flags_get(env: core.Env) -> (bool, bool, bool) {
+    // (anchored, caseless, multiline)
+    let a = zshb_scalar(env, "__zshb_pcre_anchored".clone()) == "1"
+    let i = zshb_scalar(env, "__zshb_pcre_ci".clone()) == "1"
+    let m = zshb_scalar(env, "__zshb_pcre_multi".clone()) == "1"
+    (a, i, m)
+}
+
+pub fn zshb_builtin_pcre_compile(mut env: core.Env, args: Vec<str>, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let anchored = false
+    let ci = false
+    let multi = false
+    let patt = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" { i += 1; continue }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                let c = a.byte(j)
+                if c == 97 { anchored = true }
+                else if c == 105 { ci = true }
+                else if c == 109 { multi = true }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        if patt.len() == 0 { patt = a.clone() }
+        i += 1
+    }
+    let anch_s = if anchored { "1".clone() } else { "0".clone() }
+    let ci_s = if ci { "1".clone() } else { "0".clone() }
+    let multi_s = if multi { "1".clone() } else { "0".clone() }
+    env_set_scalar(mut env, "__zshb_pcre_pat".clone(), patt.clone(), false)
+    env_set_scalar(mut env, "__zshb_pcre_anchored".clone(), anch_s, false)
+    env_set_scalar(mut env, "__zshb_pcre_ci".clone(), ci_s, false)
+    env_set_scalar(mut env, "__zshb_pcre_multi".clone(), multi_s, false)
+    er(0)
+}
+
+pub fn zshb_builtin_pcre_study(mut env: core.Env, args: Vec<str>, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    er(0)
+}
+
+pub fn zshb_builtin_pcre_match(mut env: core.Env, args: Vec<str>, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let opt_b = false
+    let offset: u64 = 0
+    let text = ""
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !opts_done && a == "--" { opts_done = true; i += 1; continue }
+        if !opts_done && a.len() >= 2 && a.byte(0) == 45 {
+            let ch = a.byte(1)
+            if ch == 98 { opt_b = true; i += 1; continue }
+            if ch == 110 {
+                if a.len() > 2 {
+                    offset = std.num.parse_u64(a[2..a.len()].clone()) catch { _ => 0 }
+                    i += 1
+                } else if i + 1 < args.len() {
+                    offset = std.num.parse_u64(args[i + 1].clone()) catch { _ => 0 }
+                    i += 2
+                } else { return er(1) }
+                continue
+            }
+            i += 1
+            continue
+        }
+        opts_done = true
+        if text.len() == 0 { text = a.clone() }
+        i += 1
+    }
+    let pat = zshb_scalar(env, "__zshb_pcre_pat".clone())
+    let (anchored, ci, _multi) = pcre_flags_get(env)
+    let r = pcre_search_text(env, pat, text, anchored, ci, offset)
+    if !r.matched { return er(1) }
+    pcre_set_match_vars(mut env, r.clone())
+    if opt_b {
+        env_set_scalar(mut env, "ZPCRE_OP".clone(), "${r.start_byte} ${r.end_byte}".clone(), false)
+    }
+    er(0)
+}

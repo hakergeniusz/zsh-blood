@@ -4815,7 +4815,10 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             continue
         }
         let ex = inspect_var(env, name.clone())
-        if (is_assign || is_append) && ex.exists && ex.readonly {
+        let ex_attrs_pre = zshb_attr_raw(env, name.clone())
+        let hidden_module_special = local_here && ex.exists && ex.readonly &&
+            zshb_module_param_owned(env, name.clone()) && faux_attr_has(ex_attrs_pre.clone(), "h")
+        if (is_assign || is_append) && ex.exists && ex.readonly && !hidden_module_special {
             first_error = "read-only variable: ${name}"
             first_needle = tok.clone()
             continue
@@ -4825,9 +4828,9 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
             first_needle = "+r ${name}"
             continue
         }
-        let export_flag = if clear_export { false } else { ex.exported || want_export || base_export }
-        let readonly_flag = if clear_readonly { false } else { ex.readonly || want_readonly || base_readonly }
-        let ex_attrs = zshb_attr_raw(env, name.clone())
+        let export_flag = if clear_export { false } else if hidden_module_special { want_export || base_export } else { ex.exported || want_export || base_export }
+        let readonly_flag = if clear_readonly { false } else if hidden_module_special { want_readonly || base_readonly } else { ex.readonly || want_readonly || base_readonly }
+        let ex_attrs = if hidden_module_special { "".clone() } else { zshb_attr_raw(env, name.clone()) }
         let ex_is_local = faux_attr_has(ex_attrs.clone(), "l")
         let cur_d = match env.get_scalar("__zshb_depth") { .Some(v) => parse_decimal(v), .None => 0 }
         let ex_ld = zshb_meta_i64(env, name.clone(), "ldepth", 0)
@@ -5142,6 +5145,32 @@ pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
                 zshb_attr_clear(mut env, nm)
             }
             continue
+        }
+        if name.contains("[") && name.ends_with("]") {
+            let lb = name.find("[") catch { _ => 0 }
+            if lb > 0 && lb + 1 < name.len() {
+                let base = name[0..lb].clone()
+                let sub = name[lb + 1..name.len() - 1].clone()
+                let exs = inspect_var(env, base.clone())
+                if exs.exists && exs.readonly { status = 1; continue }
+                let attrs_s = zshb_attr_raw(env, base.clone())
+                let base_is_assoc = faux_attr_has(attrs_s.clone(), "A") || match env.vars.lookup(base.clone()) {
+                    .Some(core.Variable.Assoc { .. }) => true,
+                    _ => false,
+                }
+                if base_is_assoc {
+                    let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
+                        .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+                        _ => Map.new<str, str>(),
+                    }
+                    let key = expand.expand_subscript_key(mut env, sub.clone())
+                    let _ = entries.remove(key)
+                    let exported_s = env.is_exported(base.clone())
+                    let readonly_s = env.is_readonly(base.clone())
+                    decl_assoc_set(mut env, base, entries, exported_s, readonly_s, attrs_s)
+                    continue
+                }
+            }
         }
         let ex = inspect_var(env, name.clone())
         if ex.exists && ex.readonly {
@@ -5914,7 +5943,7 @@ fn is_binary_op(op: str, double_bracket: bool) -> bool {
     if op == "-nt" || op == "-ot" || op == "-ef" {
         return true
     }
-    if double_bracket && (op == "<" || op == ">" || op == "=~") {
+    if double_bracket && (op == "<" || op == ">" || op == "=~" || op == "-pcre-match") {
         return true
     }
     false
@@ -6004,7 +6033,13 @@ fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> boo
         return left != right
     }
     if op == "=~" {
+        if env.option_enabled("REMATCH_PCRE") {
+            return pcre_test(env, right, left, false, false)
+        }
         return regex_match_basic(right, left)
+    }
+    if op == "-pcre-match" {
+        return pcre_test(env, right, left, false, false)
     }
     if op == "<" {
         return left < right
@@ -6473,6 +6508,14 @@ pub fn zshb_arith_prefix(env: core.Env, needle: str) -> str needs { std.sys.Fs }
     let line: u64 = 1
     if n.len() > 0 {
         let lines = src.split("\n")
+        let cur_line = match env.get_scalar("__zshb_eval_cursor".clone()) {
+            .Some(v) => std.num.parse_u64(v) catch { _ => 0 },
+            .None => 0,
+        }
+        if cur_line > 0 && cur_line <= lines.len() {
+            let cl = lines.get_cloned(cur_line - 1) ?? ""
+            if cl.contains(n.clone()) { return "(eval):${cur_line}: " }
+        }
         let i: u64 = 0
         while i < lines.len() {
             if (lines.get_cloned(i) ?? "").contains(n.clone()) {
@@ -6775,6 +6818,24 @@ pub fn zshb_cond_apply_captures(mut env: core.Env, toks: Vec<str>) {
     let i: u64 = 0
     while i + 2 < toks.len() {
         let op = toks[i + 1].clone()
+        if op == "=~" || op == "-pcre-match" {
+            let use_pcre = op == "-pcre-match" || env.option_enabled("REMATCH_PCRE")
+            if use_pcre {
+                let pat = toks[i + 2].clone()
+                let lhs = toks[i].clone()
+                let r = pcre_search_text(env, pat, lhs, false, false, 0)
+                if r.matched {
+                    pcre_set_match_vars(mut env, r)
+                } else {
+                    let _ = env.vars.remove("MATCH".clone())
+                    let _ = env.vars.remove("match".clone())
+                    let _ = env.vars.remove("mbegin".clone())
+                    let _ = env.vars.remove("mend".clone())
+                }
+            }
+            i += 1
+            continue
+        }
         if op == "=" || op == "==" || op == "!=" {
             let pat = toks[i + 2].clone()
             if pat.contains("(#b") || pat.contains("(#B") || pat.contains("(#b") {

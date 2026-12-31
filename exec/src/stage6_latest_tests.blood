@@ -1,0 +1,54 @@
+/// Unit tests for the stage-6 module additions: zregexparse helpers, gdbm
+/// persistence helpers, pcre matching, zparseopts spec parsing and zformat.
+namespace exec
+
+test "zparseopts spec parser handles escaped leading special chars" {
+    let p = zpo_parse_spec("+".clone())
+    assert p.name == "+" && !p.plus && p.argmode == 0
+    let q = zpo_parse_spec("\\+".clone())
+    assert q.name == "+"
+    let r = zpo_parse_spec("c:-".clone())
+    assert r.name == "c" && r.argmode == 2
+    let s = zpo_parse_spec("-aaa:".clone())
+    assert s.name == "-aaa" && s.display == "--aaa" && s.argmode == 1
+}
+
+test "zstyle ANSI-C quoting escapes NUL and controls" {
+    let s = "con"
+    s.push_byte(0)
+    s.push("text")
+    assert zs_ansic_quote(s) == "$'con\\C-@text'"
+    assert zs_quote("plain".clone()) == "plain"
+}
+
+test "zregexparse char count counts codepoints" {
+    assert zr_char_count("abc".clone()) == 3
+    assert zr_char_count("aé".clone()) == 2
+}
+
+test "gdbm map encoding round trips NUL and unicode keys" {
+    let m = Map.new<str, str>()
+    let k = "ab"
+    k.push_byte(0)
+    k.push("ef")
+    m.insert(k.clone(), "val".clone())
+    m.insert("漢字".clone(), "漢字".clone())
+    let bytes = gdbm_encode_map(m.clone())
+    let back = gdbm_decode_map(bytes)
+    assert back.lookup(k.clone()) == .Some("val".clone())
+    assert back.lookup("漢字".clone()) == .Some("漢字".clone())
+}
+
+test "pcre engine handles captures, anchors, classes and NUL" {
+    let env = core.Env.new()
+    let r = pcre_search_text(env.clone(), "a(d*)bc".clone(), "abc".clone(), false, false, 0)
+    assert r.matched
+    assert r.full == "abc"
+    assert r.caps.get_cloned(0) == .Some("".clone())
+    assert pcre_test(env.clone(), "^f.+$".clone(), "foo".clone(), false, false)
+    assert !pcre_test(env.clone(), "^f.+$".clone(), "goo".clone(), false, false)
+    assert pcre_test(env.clone(), "[^[:ascii:]]+".clone(), "a→b".clone(), false, false)
+    assert pcre_test(env.clone(), "^a.b$".clone(), "a\0b".clone(), false, false)
+    let r2 = pcre_search_text(env, "\\d{5}".clone(), "zip 78884 90210".clone(), false, false, 0)
+    assert r2.matched && r2.full == "78884" && r2.start_byte == 4u64 && r2.end_byte == 9u64
+}

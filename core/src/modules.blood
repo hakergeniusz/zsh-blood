@@ -15,11 +15,16 @@ pub const MOD_KEY_AUTOLOAD: str = "__zshb_modautoload"
 pub fn known_modules() -> Vec<str> {
     [
         "zsh/datetime",
+        "zsh/db/gdbm",
         "zsh/main",
         "zsh/mathfunc",
+        "zsh/param/private",
         "zsh/parameter",
+        "zsh/pcre",
         "zsh/stat",
         "zsh/system",
+        "zsh/zpty",
+        "zsh/zselect",
         "zsh/zutil",
     ]
 }
@@ -106,6 +111,32 @@ pub fn module_features(module: str) -> Vec<str> {
         out.push("f:systell")
         out.push("p:errnos")
         out.push("p:sysparams")
+        return out
+    }
+    if module == "zsh/db/gdbm" {
+        out.push("b:ztie")
+        out.push("b:zuntie")
+        out.push("b:zgdbmpath")
+        out.push("p:zgdbm_tied")
+        return out
+    }
+    if module == "zsh/param/private" {
+        out.push("b:private")
+        return out
+    }
+    if module == "zsh/zpty" {
+        out.push("b:zpty")
+        return out
+    }
+    if module == "zsh/zselect" {
+        out.push("b:zselect")
+        return out
+    }
+    if module == "zsh/pcre" {
+        out.push("b:pcre_compile")
+        out.push("b:pcre_match")
+        out.push("b:pcre_study")
+        out.push("C:pcre-match")
         return out
     }
     out

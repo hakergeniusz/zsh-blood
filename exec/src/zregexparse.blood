@@ -1,0 +1,528 @@
+/// zsh/zutil `zregexparse` builtin, ported from zsh 5.9.3
+/// Src/Modules/zutil.c (permissive MIT).
+namespace exec
+
+struct ZrState {
+    cutoff: u8
+    has_pattern: bool
+    pattern: str
+    has_lookahead: bool
+    lookahead: str
+    has_guard: bool
+    guard: str
+    has_action: bool
+    action: str
+    branches: Vec<u64>
+}
+
+struct ZrBranch {
+    state: u64
+    actions: Vec<str>
+}
+
+struct ZrResult {
+    has_nullacts: bool
+    nullacts: Vec<str>
+    in_branches: Vec<u64>
+    out_branches: Vec<u64>
+}
+
+struct ZrParser {
+    args: Vec<str>
+    pos: u64
+    states: Vec<ZrState>
+    branches: Vec<ZrBranch>
+    failed: bool
+}
+
+fn zr_result_empty() -> ZrResult {
+    ZrResult {
+        has_nullacts: true,
+        nullacts: Vec.new<str>(),
+        in_branches: Vec.new<u64>(),
+        out_branches: Vec.new<u64>(),
+    }
+}
+
+fn zr_result_none() -> ZrResult {
+    ZrResult {
+        has_nullacts: false,
+        nullacts: Vec.new<str>(),
+        in_branches: Vec.new<u64>(),
+        out_branches: Vec.new<u64>(),
+    }
+}
+
+fn zr_new_state(mut p: ZrParser, st: ZrState) -> u64 {
+    let id = p.states.len()
+    p.states.push(st.clone())
+    id
+}
+
+fn zr_new_branch(mut p: ZrParser, state: u64, actions: Vec<str>) -> u64 {
+    let id = p.branches.len()
+    p.branches.push(ZrBranch { state: state, actions: actions.clone() })
+    id
+}
+
+fn zr_connect_states(mut p: ZrParser, out_list: Vec<u64>, in_list: Vec<u64>) {
+    for oid in out_list {
+        let obr = p.branches.get_cloned(oid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+        let out_state = obr.state
+        for iid in in_list.clone() {
+            let ibr = p.branches.get_cloned(iid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+            let acts: Vec<str> = Vec.new<str>()
+            for a in obr.actions.clone() { acts.push(a.clone()) }
+            for a in ibr.actions.clone() { acts.push(a.clone()) }
+            let bid = zr_new_branch(mut p, ibr.state, acts)
+            p.states[out_state].branches.push(bid)
+        }
+    }
+}
+
+fn zr_prepend_actions(mut p: ZrParser, acts: Vec<str>, branches: Vec<u64>) {
+    for bid in branches {
+        let br = p.branches.get_cloned(bid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+        let nw: Vec<str> = Vec.new<str>()
+        for a in acts.clone() { nw.push(a.clone()) }
+        for old in br.actions.clone() { nw.push(old.clone()) }
+        p.branches[bid].actions = nw
+    }
+}
+
+fn zr_append_actions(mut p: ZrParser, acts: Vec<str>, branches: Vec<u64>) {
+    for bid in branches {
+        let br = p.branches.get_cloned(bid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+        let nw: Vec<str> = br.actions.clone()
+        for a in acts.clone() { nw.push(a.clone()) }
+        p.branches[bid].actions = nw
+    }
+}
+
+fn zr_parse_elt(mut p: ZrParser, mut res: ZrResult) -> bool {
+    if p.pos >= p.args.len() { return false }
+    let s = p.args[p.pos].clone()
+    if s.len() == 0 { return false }
+    let c0 = s.byte(0)
+    if c0 == 47 {
+        let l = s.len()
+        let last = s.byte(l - 1)
+        let ok = (l >= 2 && last == 47) ||
+            (l >= 3 && s.byte(l - 2) == 47 && (last == 43 || last == 45))
+        if !ok { return false }
+        let cutoff = last
+        let pat = if last == 47 {
+            s[1..l - 1].clone()
+        } else {
+            s[1..l - 2].clone()
+        }
+        p.pos += 1
+        let has_look = false
+        let look = ""
+        if p.pos < p.args.len() {
+            let nx = p.args[p.pos].clone()
+            if nx.len() >= 2 && nx.byte(0) == 37 && nx.byte(nx.len() - 1) == 37 {
+                has_look = true
+                look = nx[1..nx.len() - 1].clone()
+                p.pos += 1
+            }
+        }
+        let has_pat = pat != "[]"
+        let has_guard = false
+        let guard = ""
+        if p.pos < p.args.len() {
+            let nx = p.args[p.pos].clone()
+            if nx.len() >= 1 && nx.byte(0) == 45 {
+                has_guard = true
+                guard = nx[1..nx.len()].clone()
+                p.pos += 1
+            }
+        }
+        let has_action = false
+        let action = ""
+        if p.pos < p.args.len() {
+            let nx = p.args[p.pos].clone()
+            if nx.len() >= 1 && nx.byte(0) == 58 {
+                has_action = true
+                action = nx[1..nx.len()].clone()
+                p.pos += 1
+            }
+        }
+        let st = ZrState {
+            cutoff: cutoff,
+            has_pattern: has_pat,
+            pattern: pat,
+            has_lookahead: has_look,
+            lookahead: look,
+            has_guard: has_guard,
+            guard: guard,
+            has_action: has_action,
+            action: action,
+            branches: Vec.new<u64>(),
+        }
+        let sid = zr_new_state(mut p, st)
+        let empty: Vec<str> = Vec.new<str>()
+        let inb = zr_new_branch(mut p, sid, empty.clone())
+        let outb = zr_new_branch(mut p, sid, empty)
+        res.has_nullacts = false
+        res.nullacts = Vec.new<str>()
+        res.in_branches = Vec.new<u64>()
+        res.out_branches = Vec.new<u64>()
+        res.in_branches.push(inb)
+        res.out_branches.push(outb)
+        return true
+    }
+    if c0 == 40 {
+        if s.len() != 1 { return false }
+        p.pos += 1
+        let sub = zr_result_none()
+        if !zr_parse_alt(mut p, mut sub) { return false }
+        if p.pos >= p.args.len() {
+            p.failed = true
+            return false
+        }
+        let close = p.args[p.pos].clone()
+        if close != ")" {
+            p.failed = true
+            return false
+        }
+        p.pos += 1
+        res.has_nullacts = sub.has_nullacts
+        res.nullacts = sub.nullacts.clone()
+        res.in_branches = sub.in_branches.clone()
+        res.out_branches = sub.out_branches.clone()
+        return true
+    }
+    false
+}
+
+fn zr_parse_clo(mut p: ZrParser, mut res: ZrResult) -> bool {
+    if !zr_parse_elt(mut p, mut res) { return false }
+    if p.pos < p.args.len() && p.args[p.pos] == "#" {
+        while p.pos < p.args.len() && p.args[p.pos] == "#" {
+            p.pos += 1
+        }
+        zr_connect_states(mut p, res.out_branches.clone(), res.in_branches.clone())
+        res.has_nullacts = true
+        res.nullacts = Vec.new<str>()
+    }
+    true
+}
+
+fn zr_parse_seq(mut p: ZrParser) -> ZrResult {
+    let res = zr_result_empty()
+    while true {
+        if p.pos < p.args.len() {
+            let s = p.args[p.pos].clone()
+            if s.len() >= 1 && s.byte(0) == 123 && s.byte(s.len() - 1) == 125 {
+                let action = s[1..s.len() - 1].clone()
+                p.pos += 1
+                if res.has_nullacts { res.nullacts.push(action.clone()) }
+                for oid in res.out_branches.clone() {
+                    p.branches[oid].actions.push(action.clone())
+                }
+                continue
+            }
+        }
+        let sub = zr_result_none()
+        if !zr_parse_clo(mut p, mut sub) { break }
+        zr_connect_states(mut p, res.out_branches.clone(), sub.in_branches.clone())
+        if res.has_nullacts {
+            zr_prepend_actions(mut p, res.nullacts.clone(), sub.in_branches.clone())
+            for b in sub.in_branches.clone() { res.in_branches.push(b) }
+        }
+        if sub.has_nullacts {
+            zr_append_actions(mut p, sub.nullacts.clone(), res.out_branches.clone())
+            for b in sub.out_branches.clone() { res.out_branches.push(b) }
+        } else {
+            res.out_branches = sub.out_branches.clone()
+        }
+        if res.has_nullacts && sub.has_nullacts {
+            for a in sub.nullacts.clone() { res.nullacts.push(a.clone()) }
+        } else {
+            res.has_nullacts = false
+            res.nullacts = Vec.new<str>()
+        }
+    }
+    res
+}
+
+fn zr_parse_alt(mut p: ZrParser, mut res: ZrResult) -> bool {
+    let first = zr_parse_seq(mut p)
+    res.has_nullacts = first.has_nullacts
+    res.nullacts = first.nullacts.clone()
+    res.in_branches = first.in_branches.clone()
+    res.out_branches = first.out_branches.clone()
+    while p.pos < p.args.len() && p.args[p.pos] == "|" {
+        p.pos += 1
+        let sub = zr_parse_seq(mut p)
+        if !res.has_nullacts && sub.has_nullacts {
+            res.has_nullacts = true
+            res.nullacts = sub.nullacts.clone()
+        }
+        for b in sub.in_branches.clone() { res.in_branches.push(b) }
+        for b in sub.out_branches.clone() { res.out_branches.push(b) }
+    }
+    true
+}
+
+fn zr_char_count(s: str) -> i64 {
+    let n: i64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let step: u64 = if b < 128 { 1 }
+            else if b >= 192 && b <= 223 { 2 }
+            else if b >= 224 && b <= 239 { 3 }
+            else if b >= 240 && b <= 247 { 4 }
+            else { 1 }
+        let next = if i + step <= s.len() { i + step } else { i + 1 }
+        i = next
+        n += 1
+    }
+    n
+}
+
+fn zr_exec(mut env: core.Env, code: str) -> i32
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if code.len() == 0 { return 0 }
+    let parsed = syntax.parse_lines("${code}\n") catch { _ => return 1 }
+    let r = run_script_state(mut env, parsed)
+    r.status
+}
+
+fn zr_save_var(env: core.Env, name: str) -> Option<core.Variable> {
+    match env.vars.lookup(name) {
+        .Some(v) => .Some(clone_var(v)),
+        .None => .None,
+    }
+}
+
+fn zr_restore_var(mut env: core.Env, name: str, v: Option<core.Variable>) {
+    match v {
+        .Some(x) => { env.vars.insert(name.clone(), clone_var(x)) }
+        .None => { let _ = env.vars.remove(name.clone()) }
+    }
+}
+
+fn zr_set_match(mut env: core.Env, r: expand.PatResult) {
+    env.vars.insert("match".clone(), core.Variable.Array {
+        values: r.caps.clone(), exported: false, readonly: false,
+    })
+    let mb: Vec<str> = Vec.new<str>()
+    let me: Vec<str> = Vec.new<str>()
+    for v in r.mbegin.clone() { mb.push("${v}") }
+    for v in r.mend.clone() { me.push("${v}") }
+    env.vars.insert("mbegin".clone(), core.Variable.Array {
+        values: mb, exported: false, readonly: false,
+    })
+    env.vars.insert("mend".clone(), core.Variable.Array {
+        values: me, exported: false, readonly: false,
+    })
+}
+
+fn zr_rmatch(mut env: core.Env, states: Vec<ZrState>, branches: Vec<ZrBranch>,
+    sm: ZrResult, subject: str, var1: str, var2: str, comp: bool) -> i32
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let point1: i64 = 0
+    let point2: i64 = 0
+    env_set_scalar(mut env, var1.clone(), "0".clone(), false)
+    env_set_scalar(mut env, var2.clone(), "0".clone(), false)
+    if !comp && subject.len() == 0 && sm.has_nullacts {
+        for a in sm.nullacts.clone() {
+            let _ = zr_exec(mut env, a.clone())
+        }
+        return 0
+    }
+    let nextslist: Vec<Vec<u64>> = Vec.new<Vec<u64>>()
+    let mut_nexts: Vec<u64> = sm.in_branches.clone()
+    nextslist.push(mut_nexts.clone())
+    let st: Option<u64> = .None
+    let mut_subj: u64 = 0
+    let keep_going = true
+    while keep_going {
+        keep_going = false
+        let prev_match = zr_save_var(env, "match".clone())
+        let prev_mbegin = zr_save_var(env, "mbegin".clone())
+        let prev_mend = zr_save_var(env, "mend".clone())
+        let prev_MATCH = zr_save_var(env, "MATCH".clone())
+        let found = false
+        for bid in mut_nexts.clone() {
+            let br = branches.get_cloned(bid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+            let next = states.get_cloned(br.state) ?? ZrState {
+                cutoff: 0, has_pattern: false, pattern: "", has_lookahead: false,
+                lookahead: "", has_guard: false, guard: "", has_action: false,
+                action: "", branches: Vec.new<u64>(),
+            }
+            let matched = false
+            let cap = ""
+            if next.has_pattern {
+                let rest = if mut_subj <= subject.len() {
+                    subject[mut_subj..subject.len()].clone()
+                } else { "".clone() }
+                let combined = if next.has_lookahead {
+                    "(#b)((#B)${next.pattern})(#B)${next.lookahead}*"
+                } else {
+                    "(#b)((#B)${next.pattern})*"
+                }
+                let ksh = env.option_enabled("KSH_GLOB")
+                let sh = env.option_enabled("SH_GLOB")
+                let ifs = env.get_scalar("IFS") ?? " \t\n"
+                let wc = env.get_scalar("WORDCHARS") ?? ""
+                let posix_id = env.option_enabled("POSIX_IDENTIFIERS")
+                let r = expand.pat_match_capture(combined, rest, true, ksh, sh, ifs, wc, posix_id) catch {
+                    _ => return 3
+                }
+                if r.matched {
+                    zr_set_match(mut env, r.clone())
+                    matched = true
+                    cap = r.caps.get_cloned(0) ?? ""
+                }
+            }
+            let guard_ok = true
+            if matched && next.has_guard {
+                let gs = zr_exec(mut env, next.guard.clone())
+                if gs != 0 { guard_ok = false }
+            }
+            if matched && guard_ok {
+                let clen = zr_char_count(cap.clone())
+                mut_subj += cap.len()
+                let cur_match = zr_save_var(env, "match".clone())
+                let cur_mbegin = zr_save_var(env, "mbegin".clone())
+                let cur_mend = zr_save_var(env, "mend".clone())
+                let cur_MATCH = zr_save_var(env, "MATCH".clone())
+                zr_restore_var(mut env, "match".clone(), prev_match)
+                zr_restore_var(mut env, "mbegin".clone(), prev_mbegin)
+                zr_restore_var(mut env, "mend".clone(), prev_mend)
+                zr_restore_var(mut env, "MATCH".clone(), prev_MATCH)
+                for a in br.actions.clone() {
+                    let _ = zr_exec(mut env, a.clone())
+                }
+                zr_restore_var(mut env, "match".clone(), cur_match)
+                zr_restore_var(mut env, "mbegin".clone(), cur_mbegin)
+                zr_restore_var(mut env, "mend".clone(), cur_mend)
+                zr_restore_var(mut env, "MATCH".clone(), cur_MATCH)
+                point2 += clen
+                env_set_scalar(mut env, var2.clone(), "${point2}", false)
+                st = .Some(br.state)
+                mut_nexts = next.branches.clone()
+                if next.cutoff == 45 || (next.cutoff == 47 && clen != 0) {
+                    nextslist = Vec.new<Vec<u64>>()
+                    point1 = point2
+                    env_set_scalar(mut env, var1.clone(), "${point1}", false)
+                }
+                nextslist.push(mut_nexts.clone())
+                found = true
+                keep_going = true
+                break
+            }
+        }
+        if !found { keep_going = false }
+    }
+    if !comp && mut_subj >= subject.len() {
+        match st {
+            .Some(stid) => {
+                for obid in sm.out_branches.clone() {
+                    let obr = branches.get_cloned(obid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+                    if obr.state == stid {
+                        for a in obr.actions.clone() {
+                            let _ = zr_exec(mut env, a.clone())
+                        }
+                        return 0
+                    }
+                }
+            },
+            .None => {}
+        }
+    }
+    for lst in nextslist.clone() {
+        for bid in lst.clone() {
+            let br = branches.get_cloned(bid) ?? ZrBranch { state: 0, actions: Vec.new<str>() }
+            let nst = states.get_cloned(br.state) ?? ZrState {
+                cutoff: 0, has_pattern: false, pattern: "", has_lookahead: false,
+                lookahead: "", has_guard: false, guard: "", has_action: false,
+                action: "", branches: Vec.new<u64>(),
+            }
+            if nst.has_action {
+                let _ = zr_exec(mut env, nst.action.clone())
+            }
+        }
+    }
+    if mut_nexts.len() == 0 { 2 } else { 1 }
+}
+
+pub fn zshb_builtin_zregexparse(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let _ = out
+    let comp = false
+    let operands: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    let stop_opts = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !stop_opts && a == "--" {
+            stop_opts = true
+            i += 1
+            continue
+        }
+        if !stop_opts && a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 99 { comp = true }
+                else {
+                    err.push(zshb_builtin_err_prefix(env, "zregexparse".clone(), args.clone(), 0))
+                    err.push("bad option: -${a[j..j + 1].clone()}\n")
+                    return er(1)
+                }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        stop_opts = true
+        while i < args.len() {
+            operands.push(args[i].clone())
+            i += 1
+        }
+    }
+    if operands.len() < 3 {
+        err.push(zshb_builtin_err_prefix(env, "zregexparse".clone(), args.clone(), 0))
+        err.push("not enough arguments\n")
+        return er(3)
+    }
+    let var1 = operands.get_cloned(0) ?? ""
+    let var2 = operands.get_cloned(1) ?? ""
+    let subject = operands.get_cloned(2) ?? ""
+    let rargs: Vec<str> = Vec.new<str>()
+    let k: u64 = 3
+    while k < operands.len() {
+        rargs.push(operands[k].clone())
+        k += 1
+    }
+    let p = ZrParser {
+        args: rargs,
+        pos: 0,
+        states: Vec.new<ZrState>(),
+        branches: Vec.new<ZrBranch>(),
+        failed: false,
+    }
+    let result = zr_result_none()
+    let parsed_ok = zr_parse_alt(mut p, mut result)
+    if p.failed || !parsed_ok || p.pos < p.args.len() {
+        err.push(zshb_builtin_err_prefix(env, "zregexparse".clone(), args.clone(), 0))
+        if p.failed || p.pos < p.args.len() {
+            let tok = if p.pos < p.args.len() { p.args[p.pos].clone() } else { "".clone() }
+            if tok.len() > 0 {
+                err.push("invalid regex : ${tok}\n")
+            } else {
+                err.push("not enough regex arguments\n")
+            }
+        } else {
+            err.push("not enough regex arguments\n")
+        }
+        return er(3)
+    }
+    let rc = zr_rmatch(mut env, p.states.clone(), p.branches.clone(),
+        result, subject, var1, var2, comp)
+    er(rc)
+}

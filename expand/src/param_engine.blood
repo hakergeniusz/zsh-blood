@@ -3607,7 +3607,7 @@ fn pe_var_type(env: core.Env, name: str) -> str {
     if attr_contains(attrs.clone(), "U") { parts.push("-unique") }
     if attr_contains(attrs.clone(), "h") { parts.push("-hide") }
     if attr_contains(attrs.clone(), "H") { parts.push("-hideval") }
-    if pe_meta_get(env.clone(), name.clone(), "tied_special").len() > 0 || pe_is_tied_special_name(name.clone()) {
+    if attr_contains(attrs.clone(), "s") || pe_meta_get(env.clone(), name.clone(), "tied_special").len() > 0 || pe_is_tied_special_name(name.clone()) {
         parts.push("-special")
     }
     parts
@@ -4897,7 +4897,7 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
         // subscript @ already marked separate outside; here join
         let sep = if f.join_set { f.join_sep.clone() } else { "" }
         let joined = if sep.len() > 0 { join_words(words.clone(), sep) } else { join_with_ifs(env, words.clone()) }
-        return PeOut { words: [joined], is_array: false, is_assoc: false, set: is_set, quoted: true, at_sep: false }
+        return PeOut { words: [joined], is_array: false, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false }
     }
     // splitting quoted empties handling: if split generated array and quoted without @, drop empties
     if is_array && quoted && !f.at_sep && (f.split_set || f.f_newlines) {

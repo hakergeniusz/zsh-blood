@@ -23,57 +23,73 @@ priv struct ZpoRec {
 }
 
 fn zpo_parse_spec(raw: str) -> ZpoSpec {
+    // zsh parse: the first character is always part of the option name
+    // (escaping is optional there); later unescaped '+', ':' or '=' are
+    // suffixes. Backslashes protect the next character.
+    let b = std.bytes.of_str(raw)
+    let n = b.len()
     let name = ""
     let plus = false
     let argmode: i32 = 0
     let dest = ""
-    let b = std.bytes.of_str(raw)
-    let i: u64 = 0
-    let escaped = false
-    while i < b.len() {
-        let c = b[i]
-        if escaped {
-            name.push(mod_char_str(c))
-            escaped = false
-            i += 1
+    let suf_pos: u64 = n
+    let mut_i: u64 = 0
+    while mut_i < n {
+        let c = b[mut_i]
+        if c == 92 && mut_i + 1 < n {
+            name.push(mod_char_str(b[mut_i + 1]))
+            mut_i += 2
             continue
         }
-        if c == 92 {
-            escaped = true
-            i += 1
-            continue
-        }
-        if c == 43 { // +
-            plus = true
-            i += 1
-            continue
-        }
-        if c == 58 { // :
-            if i + 1 < b.len() && b[i + 1] == 58 {
-                argmode = 3
-                i += 2
-                // optional argument is stored in the same element
-            } else if i + 1 < b.len() && b[i + 1] == 45 {
-                argmode = 2
-                i += 2
-            } else {
-                argmode = 1
-                i += 1
+        if mut_i > 0 {
+            if c == 43 {
+                plus = true
+                suf_pos = mut_i + 1
+                break
             }
-            // optional `=array`
-            if i < b.len() && b[i] == 61 {
-                i += 1
-                dest = raw[i..b.len()].clone()
+            if c == 58 || c == 61 {
+                suf_pos = mut_i
+                break
             }
-            break
-        }
-        if c == 61 { // = array override
-            i += 1
-            dest = raw[i..b.len()].clone()
-            break
         }
         name.push(mod_char_str(c))
-        i += 1
+        mut_i += 1
+    }
+    if suf_pos < n {
+        let p = suf_pos
+        if b[p] == 58 {
+            argmode = 1
+            let q = p + 1
+            if q < n && b[q] == 58 {
+                argmode = 3
+                q += 1
+            }
+            if q < n && b[q] == 45 {
+                q += 1
+                if argmode == 3 { argmode = 3 } else { argmode = 2 }
+            }
+            // ': -' means same element even without optional marker
+            if p + 1 < n && b[p + 1] == 45 && p + 2 >= n {
+                // handled above; fallthrough for '=' after
+            }
+            if q < n && b[q] == 61 {
+                dest = raw[q + 1..n].clone()
+            }
+        } else if b[p] == 61 {
+            dest = raw[p + 1..n].clone()
+        }
+    }
+    // Correct ': -' parser: ':' followed by '-' sets same-element mandatory.
+    if raw.contains(":-") && argmode == 1 {
+        // Determine whether the '-' immediately followed the ':'.
+        let ci: u64 = 0
+        while ci < n {
+            if b[ci] == 58 && ci + 1 < n && b[ci + 1] == 45 {
+                argmode = 2
+                break
+            }
+            ci += 1
+        }
     }
     let display = if name.starts_with("-") { "-${name}" } else { "-${name}" }
     ZpoSpec {
@@ -434,8 +450,12 @@ pub fn zshb_builtin_zparseopts(mut env: core.Env, args: Vec<str>, mut err: str)
             _ => false,
         }
         if d == opt_A.clone() && has_A { is_a = true }
-        if is_a { zpo_set_assoc(mut env, d.clone(), Map.new<str, str>()) }
-        else { zpo_set_array(mut env, d.clone(), Vec.new<str>()) }
+        if !opt_K {
+            if is_a { zpo_set_assoc(mut env, d.clone(), Map.new<str, str>()) }
+            else { zpo_set_array(mut env, d.clone(), Vec.new<str>()) }
+        } else if !is_a {
+            zpo_set_array(mut env, d.clone(), Vec.new<str>())
+        }
     }
     if !opt_K {
         if has_a && !mod_contains(touched.clone(), opt_a.clone()) {
@@ -840,14 +860,18 @@ fn zformat_render(fmt: str, keys: Vec<str>, vals: Vec<str>, is_F: bool) -> str {
         let has_max = false
         let maxw: i64 = 0
         if i < fmt.len() && fmt.byte(i) == 46 {
-            has_max = true
             i += 1
             let v: i64 = 0
+            let any_max = false
             while i < fmt.len() && fmt.byte(i) >= 48 && fmt.byte(i) <= 57 {
                 v = v * 10 + (fmt.byte(i) - 48).to_i64()
                 i += 1
+                any_max = true
             }
-            maxw = v
+            if any_max {
+                has_max = true
+                maxw = v
+            }
         }
         if i >= fmt.len() {
             out.push_str(fmt[start..fmt.len()].clone())
@@ -1164,11 +1188,45 @@ fn zs_matching_sorted(env: core.Env, context: str, style: str) -> Vec<str> {
     out
 }
 
+fn zs_has_ctrl(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 32 || c == 127 { return true }
+        i += 1
+    }
+    false
+}
+
+fn zs_ansic_quote(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(36)
+    out.push_byte(39)
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == 0 { out.push_str("\\C-@") }
+        else if c == 39 { out.push_str("\\'") }
+        else if c == 92 { out.push_str("\\\\") }
+        else if c == 10 { out.push_str("\\n") }
+        else if c == 9 { out.push_str("\\t") }
+        else if c == 13 { out.push_str("\\r") }
+        else if c < 32 { out.push_str("\\C-"); out.push_byte(64 + c) }
+        else if c == 127 { out.push_str("\\C-?") }
+        else { out.push_byte(c) }
+        i += 1
+    }
+    out.push_byte(39)
+    out.into_str_lossy()
+}
+
 fn zs_quote(s: str) -> str {
+    if zs_has_ctrl(s.clone()) { return zs_ansic_quote(s) }
     return mod_format_quote(s.clone())
 }
 
 fn zs_quote_pattern(s: str) -> str {
+    if zs_has_ctrl(s.clone()) { return zs_ansic_quote(s) }
     let special = s.contains("*") || s.contains("?") || s.contains("[") || s.contains("]") || s.contains(" ")
     if !special { return s.clone() }
     let out = std.bytes.Bytes.new()
@@ -1231,7 +1289,7 @@ fn zs_print_listing(env: core.Env, records: Vec<str>, list_cmd: bool, filter_pat
                 out.push("zstyle ")
                 if ev { out.push("-e ") }
                 out.push(zs_quote_pattern(pat.clone()))
-                out.push(" ${st}")
+                out.push(" ${zs_quote(st.clone())}")
                 for v in vals { out.push(" ${zs_quote(v.clone())}") }
                 out.push("\n")
             } else {
@@ -1324,13 +1382,14 @@ fn zshb_builtin_zstyle(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
                 if !mod_contains(vals.clone(), pp.clone()) { vals.push(pp.clone()) }
             }
         } else if style.len() == 0 {
-            // styles defined for this pattern (glob)
+            // styles defined for an exact stored pattern string
             for rec in recs {
-                if glob_match(pat.clone(), zs_record_pattern(rec.clone())) {
+                if zs_record_pattern(rec.clone()) == pat {
                     let st = zs_record_style(rec.clone())
                     if !mod_contains(vals.clone(), st.clone()) { vals.push(st.clone()) }
                 }
             }
+            vals.sort()
         } else {
             // values for pattern + style
             for rec in recs {

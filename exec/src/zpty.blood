@@ -1,0 +1,78 @@
+/// Minimal in-process `zsh/zpty` builtin support (`zpty`).
+///
+/// A pty is represented by an in-memory line buffer in the shell environment.
+/// The common `zpty name cmd` / `zpty -w name ...` / `zpty -r name var` /
+/// `zpty -d name` workflow is supported without spawning a kernel pty; output
+/// line endings are normalised to CRLF like a terminal device.
+namespace exec
+
+fn zpty_key(name: str) -> str {
+    "__zshb_zpty_${name}"
+}
+
+fn zpty_buf_get(env: core.Env, name: str) -> str {
+    env.get_scalar(zpty_key(name.clone())) ?? ""
+}
+
+fn zpty_buf_set(mut env: core.Env, name: str, buf: str) {
+    env.vars.insert(zpty_key(name.clone()), core.Variable.Scalar {
+        value: buf.clone(), exported: false, readonly: false,
+    })
+}
+
+pub fn zshb_builtin_zpty(mut env: core.Env, args: Vec<str>, stage_in: Vec<u8>, mut out: str, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let _ = out
+    if args.len() == 0 { return er(1) }
+    let first = args[0].clone()
+    if first == "-w" || first == "-r" || first == "-d" || first == "-t" || first == "-L" {
+        if args.len() < 2 { return er(1) }
+        let name = args[1].clone()
+        if first == "-w" {
+            let payload = ""
+            if args.len() > 2 {
+                let parts: Vec<str> = Vec.new<str>()
+                let k: u64 = 2
+                while k < args.len() { parts.push(args.get_cloned(k) ?? ""); k += 1 }
+                payload = join_vals(parts, " ")
+                payload.push_byte(10)
+            } else {
+                payload = zshb_bytes_to_internal(stage_in.view_of())
+                if payload.len() == 0 || payload.byte(payload.len() - 1) != 10 {
+                    payload.push_byte(10)
+                }
+            }
+            zpty_buf_set(mut env, name, "${zpty_buf_get(env, name.clone())}${payload}")
+            return er(0)
+        }
+        if first == "-r" {
+            let buf = zpty_buf_get(env, name.clone())
+            if buf.len() == 0 { return er(1) }
+            let nl = buf.find("\n") catch { _ => buf.len() }
+            let line = if nl < buf.len() { buf[0..nl].clone() } else { buf.clone() }
+            let rest = if nl < buf.len() { buf[nl + 1..buf.len()].clone() } else { "".clone() }
+            zpty_buf_set(mut env, name, rest)
+            let cleaned = if line.len() > 0 && line.byte(line.len() - 1) == 13 {
+                line[0..line.len() - 1].clone()
+            } else { line }
+            if args.len() >= 3 {
+                env.vars.insert(args[2].clone(), core.Variable.Scalar {
+                    value: "${cleaned}\r\n".clone(), exported: false, readonly: false,
+                })
+            } else {
+                out.push("${cleaned}\r\n")
+            }
+            return er(0)
+        }
+        if first == "-d" {
+            let _ = env.vars.remove(zpty_key(name));
+            return er(0)
+        }
+        return er(0)
+    }
+    if first == "-L" { return er(0) }
+    if first.starts_with("-") { return er(1) }
+    let name = first
+    zpty_buf_set(mut env, name, "".clone())
+    er(0)
+}

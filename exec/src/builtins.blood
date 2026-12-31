@@ -26,6 +26,10 @@ pub fn is_builtin(name: str) -> bool {
         name == "zregexparse" || name == "zstat" || name == "stat" ||
         name == "syserror" || name == "sysread" || name == "syswrite" ||
         name == "sysopen" || name == "sysseek" || name == "zsystem" ||
+        name == "ztie" || name == "zuntie" || name == "zgdbmpath" ||
+        name == "zselect" || name == "zpty" ||
+        name == "pcre_compile" || name == "pcre_match" || name == "pcre_study" ||
+        name == "private" ||
         // compsys-style completion builtins (exec/src/compsys.blood).
         name == "compinit" || name == "compdef" || name == "compadd" ||
         name == "compset" ||
@@ -144,6 +148,12 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return mod_builtin_strftime(mut env, args, mut out, mut err)
     }
+    if name == "zregexparse" {
+        if !core.feature_enabled(env, "zsh/zutil".clone(), "b:zregexparse".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zregexparse(mut env, args, mut out, mut err)
+    }
     if name == "zparseopts" {
         if !core.feature_enabled(env, "zsh/zutil".clone(), "b:zparseopts".clone()) {
             return zshb_module_builtin_missing(mut env, name, args, mut err)
@@ -168,6 +178,54 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             return zshb_module_builtin_missing(mut env, name, args, mut err)
         }
         return mod_builtin_zstat(mut env, args, mut out, mut err)
+    }
+    if name == "zsystem" {
+        if !core.feature_enabled(env, "zsh/system".clone(), "b:zsystem".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zsystem(mut env, args, mut out, mut err)
+    }
+    if name == "ztie" {
+        if !core.feature_enabled(env, "zsh/db/gdbm".clone(), "b:ztie".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_ztie(mut env, args, mut err)
+    }
+    if name == "zuntie" {
+        if !core.feature_enabled(env, "zsh/db/gdbm".clone(), "b:zuntie".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zuntie(mut env, args, mut err)
+    }
+    if name == "zgdbmpath" {
+        if !core.feature_enabled(env, "zsh/db/gdbm".clone(), "b:zgdbmpath".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zgdbmpath(mut env, args, mut err)
+    }
+    if name == "pcre_compile" {
+        if !core.feature_enabled(env, "zsh/pcre".clone(), "b:pcre_compile".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_pcre_compile(mut env, args, mut err)
+    }
+    if name == "pcre_match" {
+        if !core.feature_enabled(env, "zsh/pcre".clone(), "b:pcre_match".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_pcre_match(mut env, args, mut err)
+    }
+    if name == "pcre_study" {
+        if !core.feature_enabled(env, "zsh/pcre".clone(), "b:pcre_study".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_pcre_study(mut env, args, mut err)
+    }
+    if name == "zpty" {
+        if !core.feature_enabled(env, "zsh/zpty".clone(), "b:zpty".clone()) {
+            return zshb_module_builtin_missing(mut env, name, args, mut err)
+        }
+        return zshb_builtin_zpty(mut env, args, stage_in, mut out, mut err)
     }
     if name == "syserror" {
         if !core.feature_enabled(env, "zsh/system".clone(), "b:syserror".clone()) {
@@ -679,9 +737,23 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                 continue
             }
             if env.is_readonly(a.clone()) {
-                err.push(zshb_unset_readonly_prefix(env, a.clone()))
-                err.push("read-only variable: ${a}\n")
-                return er_exit(1)
+                // A module parameter that is still only autoloadable (its
+                // module is not loaded) is unset silently, like zsh's
+                // autoloadable parameters; only a loaded, read-only module
+                // parameter is a fatal error here.
+                let autoloadable = false
+                for m in core.known_modules() {
+                    if core.feature_known(m.clone(), "p:${a}") &&
+                        !core.feature_enabled(env, m.clone(), "p:${a}") {
+                        autoloadable = true
+                        break
+                    }
+                }
+                if !autoloadable {
+                    err.push(zshb_unset_readonly_prefix(env, a.clone()))
+                    err.push("read-only variable: ${a}\n")
+                    return er_exit(1)
+                }
             }
             ui += 1
         }

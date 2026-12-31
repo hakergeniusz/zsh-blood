@@ -2311,6 +2311,7 @@ fn zshb_bg_append_var(mut out: std.bytes.Bytes, name: str, v: core.Variable) {
     if name.starts_with("__zshb") || name.starts_with("__ZSHB") { return }
     if name == "IFS" || name == "fpath" || name == "argv" || name == "0" { return }
     if name == "jobstates" || name == "jobtexts" || name == "jobdirs" || name == "pipestatus" { return }
+    if name == "builtins" || name == "modules" { return }
     if name == "ZSH_EVAL_CONTEXT" || name == "zsh_eval_context" { return }
     if !zshb_bg_valid_var_name(name.clone()) { return }
     match v {
@@ -7847,8 +7848,21 @@ fn scope_restore_locals(mut env: core.Env, frame: u64, saved: core.Env) needs { 
     let _ = env.vars.remove(restore_marker)
     let marker = "__zshb_locals_${frame}"
     let list = env_get_scalar(env, marker.clone())
+    let remove_marker = "__zshb_remove_after_scope_${frame}"
+    let remove_list = env_get_scalar(env, remove_marker.clone())
     for nm in list.split(" ") {
         if nm.len() == 0 { continue }
+        let drop_after = false
+        if remove_list.len() > 0 {
+            for t in remove_list.split(" ") { if t == nm { drop_after = true; break } }
+        }
+        if drop_after {
+            let _ = env.vars.remove(nm.clone())
+            let akey_d = "__zshb_attr_${nm}"
+            let _ = env.vars.remove(akey_d)
+            let _ = env.vars.remove("__zshb_meta_${nm}_hidden")
+            continue
+        }
         match saved.vars.lookup(nm.clone()) {
             .Some(v) => {
                 let restored = clone_var(v)
@@ -7865,6 +7879,7 @@ fn scope_restore_locals(mut env: core.Env, frame: u64, saved: core.Env) needs { 
         }
         let _ = env.vars.remove("__zshb_meta_${nm}_hidden")
     }
+    let _ = env.vars.remove(remove_marker)
     let _ = env.vars.remove("__zshb_unsetlocals_${frame}")
     let _ = env.vars.remove(marker)
 }
@@ -10854,6 +10869,7 @@ fn zshb_redirs_override_stdin(redirs: Vec<core.Redirect>) -> bool {
 
 fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(str, core.Word)>, redirs: Vec<core.Redirect>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let is_decl = name == "typeset" || name == "declare" || name == "local"
+        || name == "private"
         || name == "integer" || name == "float" || name == "export" || name == "readonly"
     if (name == "typeset" || name == "declare") && zshb_args_have_f_option(args.clone())
         && !zshb_args_have_trace_option(args.clone()) {
@@ -10979,12 +10995,12 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
             }
             qfound
         }
-        if name == "local" {
+        if name == "local" || name == "private" {
             scope_record_locals(mut env, eff_args.clone())
         } else if name != "export" && zshb_scope_depth_raw(env) > 0 && !zshb_decl_has_g(eff_args.clone()) && rec_local && !decl_query {
             scope_record_locals(mut env, eff_args.clone())
         }
-        if name == "local" || (zshb_scope_depth_raw(env) > 0 && !zshb_decl_has_g(eff_args.clone())) {
+        if name == "local" || name == "private" || (zshb_scope_depth_raw(env) > 0 && !zshb_decl_has_g(eff_args.clone())) {
             let lit_args: Vec<str> = Vec.new<str>()
             for lit in lits.clone() {
                 let lname = lit.name.clone()
@@ -10999,7 +11015,7 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
         }
         let cmd = if name == "integer" { DeclareCmd.Integer }
             else if name == "float" { DeclareCmd.Float }
-            else if name == "local" { DeclareCmd.Local }
+            else if name == "local" || name == "private" { DeclareCmd.Local }
             else if name == "export" { DeclareCmd.Export }
             else if name == "readonly" { DeclareCmd.Readonly }
             else { DeclareCmd.Typeset }
@@ -11488,6 +11504,17 @@ fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std
             let ifs = env_get_scalar(env, "IFS")
             let sep = if ifs.len() > 0 { ifs[0..1].clone() } else { "".clone() }
             std.text.join(fs, sep)
+        }
+        if toks.len() >= 2 {
+            let lastop = toks.get_cloned(toks.len() - 1) ?? ""
+            if lastop == "=~" || lastop == "-pcre-match" {
+                let lhs = toks.get_cloned(toks.len() - 2) ?? ""
+                let use_pcre = lastop == "-pcre-match" || env.option_enabled("REMATCH_PCRE")
+                if use_pcre {
+                    let r = pcre_search_text(env, tok.clone(), lhs, false, false, 0)
+                    if r.matched { pcre_set_match_vars(mut env, r) }
+                }
+            }
         }
         let mut_tok = tok.clone()
         if raw.contains("(#q") {

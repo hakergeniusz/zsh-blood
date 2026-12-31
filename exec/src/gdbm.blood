@@ -1,0 +1,252 @@
+/// In-process `zsh/db/gdbm` tied associative array support (`ztie`,
+/// `zuntie`, `zgdbmpath`). Databases are persisted in a small length-prefixed
+/// binary map keyed by the database path.
+namespace exec
+
+fn gdbm_meta_key(name: str, key: str) -> str {
+    "__zshb_meta_${name}_${key}"
+}
+
+fn gdbm_meta_get(env: core.Env, name: str, key: str) -> str {
+    match env.get_scalar(gdbm_meta_key(name, key)) { .Some(v) => v, .None => "" }
+}
+
+fn gdbm_meta_set(mut env: core.Env, name: str, key: str, value: str) {
+    if value.len() == 0 {
+        let _ = env.vars.remove(gdbm_meta_key(name, key))
+    } else {
+        env.vars.insert(gdbm_meta_key(name, key), core.Variable.Scalar {
+            value: value.clone(), exported: false, readonly: false,
+        })
+    }
+}
+
+fn gdbm_resolve_path(env: core.Env, raw: str) -> str {
+    if raw.len() == 0 { return raw.clone() }
+    if raw.starts_with("/") { return raw.clone() }
+    let pwd = env.get_scalar("PWD") ?? ""
+    if pwd.len() == 0 { return raw.clone() }
+    if pwd.ends_with("/") { return "${pwd}${raw}" }
+    "${pwd}/${raw}"
+}
+
+fn gdbm_push_u32(mut out: std.bytes.Bytes, v: u32) {
+    out.push_byte(((v >> 24) & 255).to_u8())
+    out.push_byte(((v >> 16) & 255).to_u8())
+    out.push_byte(((v >> 8) & 255).to_u8())
+    out.push_byte((v & 255).to_u8())
+}
+
+fn gdbm_read_u32(data: Vec<u8>, pos: u64) -> (u64, bool) {
+    if pos + 4 > data.len() { return (0, false) }
+    let v: u64 = (data[pos].to_u64() << 24) |
+        (data[pos + 1].to_u64() << 16) |
+        (data[pos + 2].to_u64() << 8) |
+        data[pos + 3].to_u64()
+    (v, true)
+}
+
+fn gdbm_encode_map(entries: Map<str, str>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let keys = entries.keys()
+    keys.sort()
+    gdbm_push_u32(mut out, keys.len().to_u32())
+    for k in keys {
+        let v = entries.lookup(k.clone()) ?? ""
+        let kb = zshb_internal_to_bytes(k.clone())
+        let vb = zshb_internal_to_bytes(v.clone())
+        gdbm_push_u32(mut out, kb.len().to_u32())
+        out.push_bytes(kb.view_of())
+        gdbm_push_u32(mut out, vb.len().to_u32())
+        out.push_bytes(vb.view_of())
+    }
+    out.into_vec()
+}
+
+fn gdbm_decode_map(data: Vec<u8>) -> Map<str, str> {
+    let entries = Map.new<str, str>()
+    if data.len() < 4 { return entries }
+    let count_res = gdbm_read_u32(data.clone(), 0)
+    let count = count_res.0
+    let pos: u64 = 4
+    let i: u64 = 0
+    while i < count {
+        let kr = gdbm_read_u32(data.clone(), pos)
+        if !kr.1 { break }
+        let klen = kr.0
+        pos += 4
+        if pos + klen > data.len() { break }
+        let kb = std.bytes.Bytes.with_capacity(klen)
+        let ki: u64 = 0
+        while ki < klen { kb.push_byte(data[pos + ki]); ki += 1 }
+        let key = zshb_bytes_to_internal(kb.view_of())
+        pos += klen
+        let vr = gdbm_read_u32(data.clone(), pos)
+        if !vr.1 { break }
+        let vlen = vr.0
+        pos += 4
+        if pos + vlen > data.len() { break }
+        let vb = std.bytes.Bytes.with_capacity(vlen)
+        let vi: u64 = 0
+        while vi < vlen { vb.push_byte(data[pos + vi]); vi += 1 }
+        let val = zshb_bytes_to_internal(vb.view_of())
+        pos += vlen
+        entries.insert(key, val)
+        i += 1
+    }
+    entries
+}
+
+fn gdbm_load_file(path: str) -> Map<str, str> needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+    if !exists { return Map.new<str, str>() }
+    let data = std.sys.Fs.read(path.clone()) catch { _ => Vec.new<u8>() }
+    gdbm_decode_map(data)
+}
+
+fn gdbm_save_file(path: str, entries: Map<str, str>) needs { std.sys.Fs } {
+    let bytes = gdbm_encode_map(entries)
+    let _ = std.sys.Fs.write(path.clone(), bytes) catch { _ => () }
+}
+
+fn gdbm_tied_list(env: core.Env) -> Vec<str> {
+    match env.vars.lookup("zgdbm_tied".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+}
+
+fn gdbm_tied_save(mut env: core.Env, vals: Vec<str>) {
+    env.vars.insert("zgdbm_tied".clone(), core.Variable.Array {
+        values: vals.clone(), exported: false, readonly: true,
+    })
+    zshb_attr_set(mut env, "zgdbm_tied".clone(), "srs".clone())
+}
+
+fn gdbm_tied_add(mut env: core.Env, name: str) {
+    let vals = gdbm_tied_list(env)
+    let present = false
+    for v in vals.clone() { if v == name { present = true; break } }
+    if !present { vals.push(name.clone()) }
+    gdbm_tied_save(mut env, vals)
+}
+
+fn gdbm_tied_remove(mut env: core.Env, name: str) {
+    let vals = gdbm_tied_list(env)
+    let out: Vec<str> = Vec.new<str>()
+    for v in vals {
+        if v != name { out.push(v.clone()) }
+    }
+    gdbm_tied_save(mut env, out)
+}
+
+pub fn gdbm_module_sync(mut env: core.Env) {
+    let loaded = core.module_is_loaded(env, "zsh/db/gdbm".clone())
+    if !loaded {
+        let _ = env.vars.remove("zgdbm_tied".clone())
+        return
+    }
+    if !env.vars.contains("zgdbm_tied".clone()) {
+        gdbm_tied_save(mut env, Vec.new<str>())
+    } else {
+        // Preserve existing entries but keep the parameter readonly/special.
+        zshb_attr_set(mut env, "zgdbm_tied".clone(), "srs".clone())
+    }
+}
+
+pub fn zshb_builtin_ztie(mut env: core.Env, args: Vec<str>, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let readonly = false
+    let modname = ""
+    let dbfile = ""
+    let target = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            while i < args.len() {
+                if target.len() == 0 { target = args[i].clone() }
+                i += 1
+            }
+            break
+        }
+        if a == "-r" { readonly = true; i += 1; continue }
+        if a == "-d" && i + 1 < args.len() { modname = args[i + 1].clone(); i += 2; continue }
+        if a == "-f" && i + 1 < args.len() { dbfile = args[i + 1].clone(); i += 2; continue }
+        if a.starts_with("-d") && a.len() > 2 { modname = a[2..a.len()].clone(); i += 1; continue }
+        if a.starts_with("-f") && a.len() > 2 { dbfile = a[2..a.len()].clone(); i += 1; continue }
+        if target.len() == 0 { target = a.clone() }
+        i += 1
+    }
+    let _ = modname
+    if target.len() == 0 || dbfile.len() == 0 { return er(1) }
+    let path = gdbm_resolve_path(env, dbfile.clone())
+    let exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+    if readonly && !exists { return er(1) }
+    let entries = if exists { gdbm_load_file(path.clone()) } else { Map.new<str, str>() }
+    let ex_attrs = zshb_attr_raw(env, target.clone())
+    let was_local = zshb_str_has_byte(ex_attrs.clone(), 108)
+    env.vars.insert(target.clone(), core.Variable.Assoc {
+        entries: entries.clone(), exported: false, readonly: false,
+    })
+    let new_attrs = if was_local { "ls".clone() } else { "s".clone() }
+    zshb_attr_set(mut env, target.clone(), new_attrs)
+    gdbm_meta_set(mut env, target.clone(), "gdbmfile", path.clone())
+    gdbm_meta_set(mut env, target.clone(), "gdbmro", if readonly { "1" } else { "" })
+    gdbm_tied_add(mut env, target.clone())
+    er(0)
+}
+
+pub fn zshb_builtin_zuntie(mut env: core.Env, args: Vec<str>, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let also_unset = false
+    let target = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-u" { also_unset = true; i += 1; continue }
+        if a == "--" { i += 1; continue }
+        if target.len() == 0 { target = a.clone() }
+        i += 1
+    }
+    if target.len() == 0 { return er(1) }
+    let path = gdbm_meta_get(env, target.clone(), "gdbmfile")
+    if path.len() == 0 { return er(1) }
+    let entries: Map<str, str> = match env.vars.lookup(target.clone()) {
+        .Some(core.Variable.Assoc { entries, .. }) => entries.clone(),
+        _ => Map.new<str, str>(),
+    }
+    if gdbm_meta_get(env, target.clone(), "gdbmro").len() == 0 {
+        gdbm_save_file(path.clone(), entries)
+    }
+    let old_attrs = zshb_attr_raw(env, target.clone())
+    let was_local = zshb_str_has_byte(old_attrs, 108)
+    gdbm_meta_set(mut env, target.clone(), "gdbmfile", "")
+    gdbm_meta_set(mut env, target.clone(), "gdbmro", "")
+    gdbm_tied_remove(mut env, target.clone())
+    if also_unset {
+        let _ = env.vars.remove(target.clone())
+        zshb_attr_clear(mut env, target.clone())
+    } else {
+        let keep_attrs = if was_local { "l".clone() } else { "".clone() }
+        zshb_attr_set(mut env, target.clone(), keep_attrs)
+    }
+    er(0)
+}
+
+pub fn zshb_builtin_zgdbmpath(mut env: core.Env, args: Vec<str>, mut err: str)
+    -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let target = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if !a.starts_with("-") && target.len() == 0 { target = a.clone() }
+        i += 1
+    }
+    if target.len() == 0 { return er(1) }
+    let path = gdbm_meta_get(env, target.clone(), "gdbmfile")
+    if path.len() == 0 { return er(1) }
+    env_set_scalar(mut env, "REPLY".clone(), path, false)
+    er(0)
+}

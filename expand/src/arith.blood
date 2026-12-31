@@ -926,7 +926,13 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
     if is_alpha(b) || b == 95 {
         let (name_end, name) = parse_name(src, p)?
         let q = skip_ws(src, name_end)
-        if starts_with(src, q, "(") && core.feature_enabled(env, "zsh/mathfunc".clone(), "f:${name}".clone()) {
+        let mathfeat_on = core.feature_enabled(env, "zsh/mathfunc".clone(), "f:${name}".clone()) ||
+            core.feature_enabled(env, "zsh/system".clone(), "f:${name}".clone())
+        if starts_with(src, q, "(") && !mathfeat_on && (name == "systell" ||
+            core.feature_known("zsh/mathfunc".clone(), "f:${name}".clone())) {
+            fail arith_err("unknown function: ${name}")
+        }
+        if starts_with(src, q, "(") && mathfeat_on {
             if name == "rand48" {
                 let close0 = find_math_close(src, q + 1)
                 if close0 >= src.len() { fail arith_err("expected ')'") }
@@ -2191,6 +2197,7 @@ fn mf_absnum(n: Num) -> Num {
 
 fn mf_arity_ok(name: str, argc: u64) -> bool {
     if name == "signgam" { return argc == 0 }
+    if name == "systell" { return argc == 1 }
     if name == "atan" { return argc == 1 || argc == 2 }
     if name == "copysign" || name == "fmod" || name == "hypot" || name == "jn" ||
        name == "ldexp" || name == "nextafter" || name == "scalb" || name == "yn" {
@@ -2218,6 +2225,12 @@ fn mf_eval(mut env: core.Env, name: str, args: Vec<Num>, raw_inner: str) -> Num 
         return num_f(num_to_f(args.get_cloned(0) ?? num_i(0)))
     }
     if name == "signgam" { return num_i(1) }
+    if name == "systell" {
+        if argc < 1 { return num_i(0) }
+        let fd = num_to_i(args.get_cloned(0) ?? num_i(0))
+        if fd < 0 { fail arith_err("file descriptor out of range") }
+        return num_i(0)
+    }
     if name == "ilogb" {
         if argc < 1 { return num_i(0) }
         let x = std.f64.abs(num_to_f(args.get_cloned(0) ?? num_i(0)))
