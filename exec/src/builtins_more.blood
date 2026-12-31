@@ -905,14 +905,36 @@ pub fn builtin_getopts(
 /// Owned alias name -> expansion text table. The executor owns one of these.
 pub struct AliasTable {
     pub entries: Map<str, str>
+    pub globals: Map<str, str>
+    pub suffixes: Map<str, str>
 }
 
 pub fn AliasTable.new() -> AliasTable {
-    AliasTable { entries: Map.new<str, str>() }
+    AliasTable {
+        entries: Map.new<str, str>(),
+        globals: Map.new<str, str>(),
+        suffixes: Map.new<str, str>(),
+    }
 }
 
 pub fn alias_define(mut table: AliasTable, name: str, value: str) {
     table.entries.insert(name.clone(), value.clone())
+}
+
+pub fn alias_define_global(mut table: AliasTable, name: str, value: str) {
+    table.globals.insert(name.clone(), value.clone())
+}
+
+pub fn alias_define_suffix(mut table: AliasTable, name: str, value: str) {
+    table.suffixes.insert(name.clone(), value.clone())
+}
+
+pub fn alias_get_global(table: AliasTable, name: str) -> Option<str> {
+    table.globals.lookup(name)
+}
+
+pub fn alias_get_suffix(table: AliasTable, name: str) -> Option<str> {
+    table.suffixes.lookup(name)
 }
 
 /// Parse and store one `name=value` token. Returns false when the token has
@@ -936,10 +958,20 @@ pub fn alias_get(table: AliasTable, name: str) -> Option<str> {
 }
 
 pub fn alias_remove(mut table: AliasTable, name: str) -> bool {
-    match table.entries.remove(name) {
-        .Some(_) => true,
-        .None => false,
+    let removed = false
+    match table.entries.remove(name.clone()) {
+        .Some(_) => { removed = true },
+        .None => {}
     }
+    match table.globals.remove(name.clone()) {
+        .Some(_) => { removed = true },
+        .None => {}
+    }
+    match table.suffixes.remove(name.clone()) {
+        .Some(_) => { removed = true },
+        .None => {}
+    }
+    removed
 }
 
 /// Alias names in zsh display order (alphabetical).
@@ -978,19 +1010,36 @@ pub fn alias_format_list(table: AliasTable) -> str {
 /// name prints nothing and returns 1, matching zsh.
 pub fn builtin_alias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
     let operands = Vec.new<str>()
+    let mode_global = false
+    let mode_suffix = false
+    let list_mode = false
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
         if a == "--" {
             i += 1
-            while i < args.len() {
-                operands.push(args[i].clone())
-                i += 1
-            }
+            while i < args.len() { operands.push(args[i].clone()); i += 1 }
             break
         }
-        if a.len() >= 1 && a.byte(0) == 45 {
-            // Flags such as -p/-L are accepted; listing is the default.
+        if a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            let j: u64 = 1
+            let ok = true
+            while j < a.len() {
+                let ch = a.byte(j)
+                if a.byte(0) == 43 {
+                    ok = false
+                    break
+                }
+                if ch == 103 { mode_global = true }
+                else if ch == 115 { mode_suffix = true }
+                else if ch == 76 { list_mode = true }
+                else if ch == 114 { let _ = ch }
+                else { ok = false; break }
+                j += 1
+            }
+            if !ok {
+                return bm_mr_err(1, "bad option: ${a}", false, "alias", false)
+            }
             i += 1
             continue
         }
@@ -998,7 +1047,50 @@ pub fn builtin_alias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
         i += 1
     }
     if operands.len() == 0 {
-        return bm_mr_out(alias_format_list(table))
+        if mode_global {
+            let out = ""
+            let names = table.globals.keys()
+            names.sort()
+            for nm in names {
+                let v = table.globals.lookup(nm.clone()) ?? ""
+                out.push("${nm}=${bm_alias_quote(v)}\n")
+            }
+            return bm_mr_out(out)
+        }
+        if mode_suffix {
+            let out = ""
+            let names = table.suffixes.keys()
+            names.sort()
+            for nm in names {
+                let v = table.suffixes.lookup(nm.clone()) ?? ""
+                out.push("${nm}=${bm_alias_quote(v)}\n")
+            }
+            return bm_mr_out(out)
+        }
+        let out = ""
+        let warn = ""
+        let names = table.entries.keys()
+        names.sort()
+        for nm in names {
+            if nm.contains("=") || nm.len() == 0 {
+                if warn.len() > 0 { warn.push("\n") }
+                warn.push("invalid alias '${nm}' encountered while printing aliases")
+                continue
+            }
+            let v = table.entries.lookup(nm.clone()) ?? ""
+            if list_mode {
+                out.push("alias ")
+            }
+            out.push(alias_format_one(nm, v))
+            out.push("\n")
+        }
+        if warn.len() > 0 {
+            return MoreResult {
+                status: 0, out: out, err: warn, shell_level: true,
+                prefix: "alias", fatal: false,
+            }
+        }
+        return bm_mr_out(out)
     }
     let out = ""
     let missing = false
@@ -1006,17 +1098,41 @@ pub fn builtin_alias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
     while k < operands.len() {
         let tok = operands[k].clone()
         if tok.contains("=") {
-            let _ = alias_define_token(mut table, tok)
+            let eq = tok.find("=") catch { NotFound { .. } => 0 }
+            if eq == 0 { missing = true; k += 1; continue }
+            let nm = bm_slice(tok, 0, eq)
+            let val = bm_slice(tok, eq + 1, tok.len())
+            if mode_global {
+                table.globals.insert(nm, val)
+            } else if mode_suffix {
+                table.suffixes.insert(nm, val)
+            } else {
+                table.entries.insert(nm, val)
+            }
         } else {
-            match table.entries.lookup(tok.clone()) {
-                .Some(v) => {
-                    out.push(alias_format_one(tok, v))
-                    out.push("\n")
+            let found = false
+            let val = ""
+            if mode_global {
+                match table.globals.lookup(tok.clone()) {
+                    .Some(v) => { val = v; found = true },
+                    .None => {}
                 }
-                .None => {
-                    // zsh: `alias missing` is silent with status 1.
-                    missing = true
+            } else if mode_suffix {
+                match table.suffixes.lookup(tok.clone()) {
+                    .Some(v) => { val = v; found = true },
+                    .None => {}
                 }
+            } else {
+                match table.entries.lookup(tok.clone()) {
+                    .Some(v) => { val = v; found = true },
+                    .None => {}
+                }
+            }
+            if found {
+                out.push(alias_format_one(tok, val))
+                out.push("\n")
+            } else {
+                missing = true
             }
         }
         k += 1
@@ -1031,21 +1147,23 @@ pub fn builtin_alias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
 /// measured `no such hash table element:` diagnostic and status 1.
 pub fn builtin_unalias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
     let clear_all = false
+    let clear_suffix = false
     let names = Vec.new<str>()
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
-        if a == "-a" {
-            clear_all = true
-        } else if a == "--" {
+        if a == "--" {
             i += 1
-            while i < args.len() {
-                names.push(args[i].clone())
-                i += 1
-            }
+            while i < args.len() { names.push(args[i].clone()); i += 1 }
             break
-        } else if a.len() >= 1 && a.byte(0) == 45 {
-            // ignore other flags
+        } else if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                let ch = a.byte(j)
+                if ch == 97 { clear_all = true }
+                else if ch == 115 { clear_suffix = true }
+                j += 1
+            }
         } else {
             names.push(a)
         }
@@ -1053,7 +1171,14 @@ pub fn builtin_unalias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
     }
     if clear_all {
         table.entries = Map.new<str, str>()
+        table.globals = Map.new<str, str>()
+        table.suffixes = Map.new<str, str>()
         return bm_mr_ok()
+    }
+    if clear_suffix {
+        table.suffixes = Map.new<str, str>()
+        table.globals = Map.new<str, str>()
+        if names.len() == 0 { return bm_mr_ok() }
     }
     let err = ""
     let bad = false
@@ -1061,9 +1186,7 @@ pub fn builtin_unalias(mut table: AliasTable, args: Vec<str>) -> MoreResult {
     while k < names.len() {
         let nm = names[k].clone()
         if !alias_remove(mut table, nm.clone()) {
-            if err.len() > 0 {
-                err.push("\n")
-            }
+            if err.len() > 0 { err.push("\n") }
             err.push("no such hash table element: ")
             err.push(nm)
             bad = true

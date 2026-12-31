@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-55-basic-always-syntax",
+  "script": "A01grammar-55-basic-always-syntax.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 55,
+    "status_line": 428,
+    "code_start_line": 422
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Basic `always' syntax",
+    "stdout": [
+      "The try block.",
+      "The always block.",
+      "After the always block."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "The try block.\nThe always block.\nAfter the always block.\n",
+    "stderr": "",
+    "stdout_b64": "VGhlIHRyeSBibG9jay4KVGhlIGFsd2F5cyBibG9jay4KQWZ0ZXIgdGhlIGFsd2F5cyBibG9jay4K",
+    "stderr_b64": ""
+  }
+}

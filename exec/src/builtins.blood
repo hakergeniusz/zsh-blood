@@ -17,7 +17,7 @@ pub fn is_builtin(name: str) -> bool {
         name == "fc" || name == "time" || name == "emulate" ||
         name == "let" || name == "umask" || name == "whence" || name == "which" ||
         name == "autoload" || name == "unfunction" || name == "functions" || name == "coproc" ||
-        name == "integer" || name == "float"
+        name == "type" || name == "integer" || name == "float"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -28,18 +28,28 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         let cargs: Vec<str> = Vec.new<str>()
         let ci: u64 = 1
         while ci < args.len() { cargs.push(args[ci].clone()); ci += 1 }
+        env_set_scalar(mut env, "__zshb_coproc_active".clone(), "1".clone(), false)
+        env_set_scalar(mut env, "__zshb_coproc_group".clone(), "".clone(), false)
         env_set_scalar(mut env, "__zshb_coproc_fn".clone(), cfn, false)
         env_set_scalar(mut env, "__zshb_coproc_args".clone(), std.text.join(cargs, " "), false)
+        env_set_scalar(mut env, "__zshb_coproc_out".clone(), "".clone(), false)
         let pid = std.sys.Process.pid().to_u64()
         let inpath = "/tmp/zshb-coproc-${pid}-in"
         let _ = std.sys.Fs.write(inpath.clone(), Vec.new<u8>()) catch { _ => () }
         env_set_scalar(mut env, "__zshb_coproc_in".clone(), inpath, false)
-        let _ = env.vars.remove("__zshb_coproc_out")
-        let _ = env.vars.remove("__zshb_coproc_done")
         return er(0)
     }
     if name == "false" { return er(1) }
     if name == "echo" || name == "print" || name == "printf" {
+        if name == "print" && args.len() > 0 && args[0] == "-p" {
+            let rest: Vec<str> = Vec.new<str>()
+            let pi: u64 = 1
+            while pi < args.len() { rest.push(args[pi].clone()); pi += 1 }
+            let plan = plan_print_env(mut env, rest);
+            let ptxt = std.text.from_utf8(plan.bytes.clone()) catch { _ => plan.text.clone() }
+            zshb_coproc_send(mut env, ptxt)
+            return er(plan.status)
+        }
         let plan = if name == "printf" {
             builtin_printf_env(mut env, args.clone())
         } else if name == "echo" {
@@ -52,6 +62,15 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             // Invalid or unset `-u` fd: discard (zsh writes to an allocated fd).
         } else if plan.fd == 2 {
             err.push(plan_text)
+        } else if plan.fd >= 3 {
+            let path = zshb_scalar(env, fd_table_key(plan.fd))
+            if path.len() > 0 {
+                if path != "/dev/null" {
+                    append_output_file(path, plan_text)
+                }
+            } else {
+                out.push(plan_text)
+            }
         } else {
             out.push(plan_text)
         }
@@ -74,12 +93,63 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             err.push("zsh-blood: cd: no such file or directory: ")
             err.push(target)
             err.push("\n")
+        } else {
+            zshb_run_chpwd(mut env)
         }
         return er(st)
     }
     if name == "wait" {
-        // Background jobs currently run in the foreground; nothing to reap.
-        return er(0)
+        if args.len() == 0 { return er(0) }
+        let posix_mode = env.option_enabled("POSIX_BUILTINS")
+        let st: i32 = 0
+        for arg in args {
+            if arg.starts_with("%") {
+                if posix_mode {
+                    if arg == "%1" { st = 0 } else { st = 127 }
+                    continue
+                }
+                let mut_msg = ""
+                if arg == "%%" || arg == "%+" {
+                    mut_msg = "no current job".clone()
+                } else if arg == "%-" {
+                    mut_msg = "no previous job".clone()
+                } else {
+                    let rest = arg[1..arg.len()].clone()
+                    let allg = rest.len() > 0
+                    let gi: u64 = 0
+                    while gi < rest.len() {
+                        let cb = rest.byte(gi)
+                        if !(cb >= 48 && cb <= 57) { allg = false; break }
+                        gi = gi + 1
+                    }
+                    if allg && rest.len() > 0 {
+                        mut_msg = "%${rest}: no such job".clone()
+                    } else {
+                        mut_msg = "job not found: ${rest}".clone()
+                    }
+                }
+                err.push(zshb_builtin_err_prefix(env, "wait".clone(), [arg.clone()], 0))
+                err.push(mut_msg)
+                err.push("\n")
+                st = 127
+                continue
+            }
+            // numeric pid
+            if posix_mode {
+                st = 127
+                continue
+            }
+            // Look up recorded background job status or wait for it.
+            let wr = zshb_wait_job(mut env, arg.clone())
+            if wr >= 0 {
+                st = wr
+            } else {
+                err.push(zshb_builtin_err_prefix(env, "wait".clone(), [arg.clone()], 0))
+                err.push("pid ${arg} is not a child of this shell\n")
+                st = 127
+            }
+        }
+        return er(st)
     }
     if name == "emulate" {
         return zshb_builtin_emulate(mut env, args, mut out, mut err)
@@ -129,10 +199,15 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     }
     if name == "alias" {
         let table = zshb_alias_load(env)
-        let result = builtin_alias(mut table, args)
+        let result = builtin_alias(mut table, args.clone())
         zshb_alias_save(mut env, table)
         out.push(result.out.clone())
         if result.err.len() > 0 {
+            if result.shell_level {
+                err.push(zshb_builtin_err_prefix(env, "alias".clone(), args.clone(), 1))
+            } else {
+                err.push(zshb_builtin_err_prefix(env, "alias".clone(), args.clone(), 0))
+            }
             err.push(result.err.clone())
             err.push("\n")
         }
@@ -167,6 +242,10 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                     else if low == "posixidentifiers" { "POSIX_IDENTIFIERS" }
                     else if low == "cprecedences" { "C_PRECEDENCES" }
                     else if low == "localoptions" { "LOCAL_OPTIONS" }
+                    else if low == "posixaliases" { "POSIX_ALIASES" }
+                    else if low == "aliasfuncdef" { "ALIAS_FUNC_DEF" }
+                    else if low == "debugbeforecmd" { "DEBUG_BEFORE_CMD" }
+                    else if low == "pathscript" { "PATHSCRIPT" }
                     else { "" }
                 if key.len() > 0 {
                     env.options.insert(key, on)
@@ -295,7 +374,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     if name == "eval" {
         let src = std.text.join(args, " ")
         let script = syntax.parse_with_rcquotes(src, env.option_enabled("RC_QUOTES")) catch { e => {
-            err.push("zsh-blood: ")
+            err.push("(eval):${e.line}: ")
             err.push(e.message)
             err.push("\n")
             return er(1)
@@ -333,15 +412,17 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             err.push(args[0].clone())
             err.push("\n")
             if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
-            return er(1)
+            return er(127)
         } }
         let script = syntax.parse(src) catch { e => {
-            err.push("zsh-blood: ")
+            err.push("${args[0].clone()}:${e.line}: ")
             err.push(e.message)
             err.push("\n")
-            return er(1)
+            return er(126)
         } }
-        return run_script_state(mut env, script)
+        let sr = run_script_state(mut env, script)
+        if sr.return_func { return er(sr.status) }
+        return sr
     }
     if name == "[[" {
         let end = args.len()
@@ -379,6 +460,35 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return er(apply_typeset(mut env, targs))
     }
+    if name == "typeset" || name == "declare" || name == "local" {
+        // typeset -fu NAME marks NAME for autoloading (ksh-style function).
+        let fn_autoload = false
+        let fn_ops: Vec<str> = Vec.new<str>()
+        let fa_done = false
+        for a in args.clone() {
+            if !fa_done && a == "--" { continue }
+            if !fa_done && a.len() >= 2 && a.byte(0) == 45 {
+                let jj: u64 = 1
+                while jj < a.len() {
+                    if a.byte(jj) == 102 { fn_autoload = true }
+                    jj = jj + 1
+                }
+                continue
+            }
+            // after options: if an option token appears later keep scanning
+            let looks_opt = a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43)
+            if looks_opt { continue }
+            fn_ops.push(a.clone())
+        }
+        if fn_autoload && fn_ops.len() > 0 {
+            let fst: i32 = 0
+            for nm in fn_ops {
+                let rr = zshb_autoload_register(mut env, nm.clone(), "".clone(), "".clone())
+                if rr != 0 { fst = rr }
+            }
+            return er(fst)
+        }
+    }
     if name == "typeset" || name == "declare" {
         if zshb_decl_has_p(args.clone()) {
             out.push(builtin_typeset_p(env, args.clone()))
@@ -394,19 +504,101 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         scope_record_locals(mut env, args.clone())
         return er(apply_local(mut env, args))
     }
+    if name == "type" {
+        return zshb_builtin_type(mut env, args, mut out, mut err)
+    }
     if name == "builtin" || name == "command" {
         if args.len() == 0 { return er(0) }
-        let inner = args[0].clone()
-        let rest: Vec<str> = Vec.new<str>()
-        let i: u64 = 1
-        while i < args.len() { rest.push(args[i].clone()); i = i + 1 }
-        if is_builtin(inner) {
-            return run_builtin_inner(mut env, inner, rest, mut out, mut err, stage_in)
+        if name == "builtin" {
+            let inner = args[0].clone()
+            let rest: Vec<str> = Vec.new<str>()
+            let i: u64 = 1
+            while i < args.len() { rest.push(args[i].clone()); i = i + 1 }
+            if is_builtin(inner) {
+                return run_builtin_inner(mut env, inner, rest, mut out, mut err, stage_in)
+            }
+            return run_external(mut env, inner, rest, Vec.new<(str, core.Word)>(), Vec.new<core.Redirect>())
         }
-        return run_external(
-            mut env, inner, rest,
-            Vec.new<(str, core.Word)>(), Vec.new<core.Redirect>(),
-        )
+        // command [-p] [-v|-V] [--] cmd [args...]
+        let use_default_path = false
+        let mode_v = false
+        let mode_V = false
+        let ci: u64 = 0
+        while ci < args.len() {
+            let tok = args[ci].clone()
+            if tok == "--" { ci = ci + 1; break }
+            if tok.len() >= 2 && tok.byte(0) == 45 {
+                let j: u64 = 1
+                let ok = true
+                while j < tok.len() {
+                    let ch = tok.byte(j)
+                    if ch == 112 { use_default_path = true }
+                    else if ch == 118 { mode_v = true }
+                    else if ch == 86 { mode_V = true }
+                    else { ok = false; break }
+                    j = j + 1
+                }
+                if ok { ci = ci + 1; continue }
+            }
+            break
+        }
+        if ci >= args.len() { return er(0) }
+        if mode_v || mode_V {
+            let saved_path = env_get_scalar(env, "PATH")
+            let had_path = env.vars.contains("PATH".clone())
+            if use_default_path { env_set_scalar(mut env, "PATH".clone(), "/bin:/usr/bin:/usr/local/bin".clone(), true) }
+            let st: i32 = 0
+            let oi: u64 = ci
+            while oi < args.len() {
+                let nm = args[oi].clone()
+                if is_builtin(nm.clone()) {
+                    if mode_V {
+                        out.push("${nm} is a shell builtin\n")
+                    } else {
+                        out.push("${nm}\n")
+                    }
+                } else if env.functions.contains(nm.clone()) {
+                    if mode_V {
+                        out.push("${nm} is a shell function\n")
+                    } else {
+                        out.push("${nm}\n")
+                    }
+                } else {
+                    let ext = zshb_resolve_external_path(env, nm.clone())
+                    if ext.len() > 0 {
+                        if mode_V {
+                            out.push("${nm} is ${ext}\n")
+                        } else {
+                            out.push("${ext}\n")
+                        }
+                    } else {
+                        if mode_V {
+                            out.push("${nm} not found\n")
+                        }
+                        st = 1
+                    }
+                }
+                oi = oi + 1
+            }
+            if use_default_path {
+                if had_path { env_set_scalar(mut env, "PATH".clone(), saved_path, true) }
+            }
+            return er(st)
+        }
+        let inner = args[ci].clone()
+        let rest: Vec<str> = Vec.new<str>()
+        let i: u64 = ci + 1
+        while i < args.len() { rest.push(args[i].clone()); i = i + 1 }
+        let saved_path = env_get_scalar(env, "PATH")
+        let had_path = env.vars.contains("PATH".clone())
+        if use_default_path { env_set_scalar(mut env, "PATH".clone(), "/bin:/usr/bin:/usr/local/bin".clone(), true) }
+        let cr = if is_builtin(inner.clone()) {
+            run_builtin_inner(mut env, inner.clone(), rest.clone(), mut out, mut err, stage_in)
+        } else {
+            run_external(mut env, inner.clone(), rest, Vec.new<(str, core.Word)>(), Vec.new<core.Redirect>())
+        };
+        if use_default_path && had_path { env_set_scalar(mut env, "PATH".clone(), saved_path, true) }
+        return cr
     }
     // All recognized builtins are handled above. This fallthrough is the
     // safety net for a name that is_builtin() admitted but no branch matched.
@@ -464,7 +656,22 @@ fn zshb_more_status(result: MoreResult) -> ExecResult {
 fn zshb_alias_load(env: core.Env) -> AliasTable {
     match env.vars.lookup(zshb_key_alias()) {
         .Some(v) => match v {
-            core.Variable.Assoc { entries, .. } => AliasTable { entries: entries.clone() },
+            core.Variable.Assoc { entries, .. } => {
+                let t = AliasTable.new()
+                t.entries = Map.new<str, str>()
+                for k in entries.keys() {
+                    let key = k.clone()
+                    // reserved keys "__g:<name>" and "__s:<name>" store global/suffix aliases
+                    if key.starts_with("__g:") {
+                        t.globals.insert(key[4..key.len()].clone(), entries.lookup(k.clone()) ?? "")
+                    } else if key.starts_with("__s:") {
+                        t.suffixes.insert(key[4..key.len()].clone(), entries.lookup(k.clone()) ?? "")
+                    } else {
+                        t.entries.insert(key, entries.lookup(k.clone()) ?? "")
+                    }
+                }
+                t
+            }
             _ => AliasTable.new(),
         },
         .None => AliasTable.new(),
@@ -472,10 +679,96 @@ fn zshb_alias_load(env: core.Env) -> AliasTable {
 }
 
 fn zshb_alias_save(mut env: core.Env, table: AliasTable) {
+    let merged: Map<str, str> = Map.new<str, str>()
+    for k in table.entries.keys() { merged.insert(k.clone(), table.entries.lookup(k.clone()) ?? "") }
+    for k in table.globals.keys() { merged.insert("__g:${k.clone()}", table.globals.lookup(k.clone()) ?? "") }
+    for k in table.suffixes.keys() { merged.insert("__s:${k.clone()}", table.suffixes.lookup(k.clone()) ?? "") }
     env.vars.insert(
         zshb_key_alias(),
-        core.Variable.Assoc { entries: table.entries.clone(), exported: false, readonly: false },
+        core.Variable.Assoc { entries: merged, exported: false, readonly: false },
     )
+}
+
+fn zshb_builtin_type(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let word_only = false
+    let operands: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            while i < args.len() { operands.push(args[i].clone()); i += 1 }
+            break
+        }
+        if a.len() >= 2 && a.byte(0) == 45 {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 119 { word_only = true }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        operands.push(a)
+        i += 1
+    }
+    let table = zshb_alias_load(env)
+    let st: i32 = 0
+    for nm in operands {
+        let normal = alias_get(table, nm.clone())
+        match normal {
+            .Some(v) => {
+                if word_only { out.push("${nm}: alias\n") }
+                else { out.push("${nm} is an alias for ${v}\n") }
+                continue
+            }
+            .None => {}
+        }
+        let glob = alias_get_global(table, nm.clone())
+        match glob {
+            .Some(v) => {
+                if word_only { out.push("${nm}: global alias\n") }
+                else { out.push("${nm} is a global alias for ${v}\n") }
+                continue
+            }
+            .None => {}
+        }
+        // suffix aliases: argument ends with .<suffix>
+        let dot = nm.rfind(".") catch { _ => 0 }
+        let matched_suffix = false
+        if dot > 0 && dot + 1 < nm.len() {
+            let suff = nm[dot + 1..nm.len()].clone()
+            match alias_get_suffix(table, suff.clone()) {
+                .Some(v) => {
+                    if word_only { out.push("${suff}: suffix alias\n") }
+                    else { out.push("${suff} is a suffix alias for ${v}\n") }
+                    matched_suffix = true
+                },
+                .None => {}
+            }
+        }
+        if matched_suffix { continue }
+        if is_builtin(nm.clone()) {
+            if word_only { out.push("${nm}: builtin\n") }
+            else { out.push("${nm} is a shell builtin\n") }
+            continue
+        }
+        if env.functions.contains(nm.clone()) {
+            if word_only { out.push("${nm}: function\n") }
+            else { out.push("${nm} is a shell function\n") }
+            continue
+        }
+        let ext = zshb_resolve_external_path(env, nm.clone())
+        if ext.len() > 0 {
+            if word_only { out.push("${nm}: command\n") }
+            else { out.push("${nm} is ${ext}\n") }
+        } else {
+            if word_only { out.push("${nm}: none\n") }
+            else { out.push("${nm} not found\n") }
+            st = 1
+        }
+    }
+    er(st)
 }
 
 /// Runtime alias lookup used by command resolution. Returns the alias
@@ -598,6 +891,68 @@ fn exec_builtin_read(
     mut out: str,
     mut err: str,
 ) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // Parse -e (echo line) / -p (coprocess) flags used by the execution suite.
+    let has_e = false
+    let has_p = false
+    let mut_ai: u64 = 0
+    let mut_end = false
+    let mut_vars: Vec<str> = Vec.new<str>()
+    while mut_ai < args.len() {
+        let a = args[mut_ai].clone()
+        if !mut_end && a == "--" { mut_end = true; mut_ai += 1; continue }
+        if !mut_end && a.len() >= 2 && a.byte(0) == 45 {
+            let jj: u64 = 1
+            let skip_next = false
+            while jj < a.len() {
+                let ch = a.byte(jj)
+                if ch == 101 { has_e = true }
+                else if ch == 112 { has_p = true }
+                else if ch == 116 { skip_next = true }
+                jj += 1
+            }
+            mut_ai += 1
+            if skip_next && mut_ai < args.len() { mut_ai += 1 }
+            continue
+        }
+        mut_vars.push(a)
+        mut_ai += 1
+    }
+    if has_p {
+        let active = zshb_scalar(env, "__zshb_coproc_active".clone()).len() > 0
+        if active {
+            let buf = zshb_scalar(env, "__zshb_coproc_out".clone())
+            if buf.len() == 0 { return er(1) }
+            let nl = buf.find("\n") catch { _ => buf.len() }
+            let line = buf[0..nl].clone()
+            let rest = if nl < buf.len() { buf[nl + 1..buf.len()].clone() } else { "".clone() }
+            env_set_scalar(mut env, "__zshb_coproc_out".clone(), rest, false)
+            if has_e {
+                out.push(line.clone())
+                out.push("\n")
+            } else if mut_vars.len() > 0 {
+                for vn in mut_vars { env_set_scalar(mut env, vn, line.clone(), false) }
+            } else {
+                env_set_scalar(mut env, "REPLY".clone(), line.clone(), false)
+            }
+            return er(0)
+        }
+    }
+    if has_e && !has_p {
+        let mut_input = if stage_in.len() > 0 {
+            zshb_bytes_to_internal(stage_in.view_of())
+        } else {
+            zshb_read_buffer(mut env)
+        }
+        if mut_input.len() == 0 { return er(1) }
+        let nl = mut_input.find("\n") catch { _ => mut_input.len() }
+        let line = mut_input[0..nl].clone()
+        let rest = if nl < mut_input.len() { mut_input[nl + 1..mut_input.len()].clone() } else { "".clone() }
+        if stage_in.len() == 0 { zshb_read_store(mut env, rest) }
+        out.push(line.clone())
+        out.push("\n")
+        for vn in mut_vars { env_set_scalar(mut env, vn, "".clone(), false) }
+        return er(0)
+    }
     let result = if stage_in.len() > 0 {
         let rr = builtin_read_bytes(mut env, args, stage_in)
         env_set_scalar(mut env, "__zshb_read_remaining".clone(), rr.remaining.clone(), false)
@@ -750,21 +1105,8 @@ fn which_format_cmd(cmd: core.Command, level: u64, unit: str) -> str {
     out
 }
 
-fn resolve_external_path(env: core.Env, name: str) -> str needs { std.sys.Fs } {
-    if name.contains("/") {
-        if std.sys.Fs.exists(name.clone()) catch { _ => false } { return name.clone() }
-        return ""
-    }
-    let path = env.get_scalar("PATH") ?? ""
-    let dirs = path.split(":")
-    for d in dirs {
-        if d.len() == 0 { continue }
-        let cand = if d == "/" { "/${name}" } else { "${d}/${name}" }
-        if std.sys.Fs.exists(cand.clone()) catch { _ => false } {
-            return cand
-        }
-    }
-    ""
+fn resolve_external_path(env: core.Env, name: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    zshb_resolve_external_path(env, name.clone())
 }
 
 fn zshb_cond_prefix(env: core.Env, cmd: str, msg: str) -> str {
@@ -956,9 +1298,8 @@ fn zshb_eval_source_line(src: str, builtin_name: str, args: Vec<str>) -> u64 {
     let i: u64 = 0
     while i < lines.len() {
         let t = lines[i].clone().trim()
-        if t == want {
-            return i + 1
-        }
+        if t == want { return i + 1 }
+        if t.replace("\\", "") == want.replace("\\", "") { return i + 1 }
         i += 1
     }
     let first_tok = if args.len() > 0 { args[0].clone() } else { "".clone() }

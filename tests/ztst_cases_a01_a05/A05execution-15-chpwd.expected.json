@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-15-chpwd",
+  "script": "A05execution-15-chpwd.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 15,
+    "status_line": 139,
+    "code_start_line": 136
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "q",
+    "description": "chpwd",
+    "stdout": [
+      "Changed to $ZTST_testdir/command.tmp"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Changed to /tmp/ai-agent/zb-ztst-run-p7e2w6p6/tmp/zb-ztst-rTrdIj/command.tmp\n",
+    "stderr": "",
+    "stdout_b64": "Q2hhbmdlZCB0byAvdG1wL2FpLWFnZW50L3piLXp0c3QtcnVuLXA3ZTJ3NnA2L3RtcC96Yi16dHN0LXJUcmRJai9jb21tYW5kLnRtcAo=",
+    "stderr_b64": ""
+  }
+}

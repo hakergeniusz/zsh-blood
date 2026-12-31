@@ -1,0 +1,38 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-37-repeat-loop-can-use-lastval-in-the-count",
+  "script": "A05execution-37-repeat-loop-can-use-lastval-in-the-count.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 37,
+    "status_line": 417,
+    "code_start_line": 415
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "'repeat' loop can use lastval in the count",
+    "stdout": [
+      "x",
+      "x",
+      "x",
+      "y",
+      "y",
+      "y"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "x\nx\nx\ny\ny\ny\n",
+    "stderr": "",
+    "stdout_b64": "eAp4CngKeQp5CnkK",
+    "stderr_b64": ""
+  }
+}

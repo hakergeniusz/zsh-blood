@@ -1,0 +1,40 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-71-case-with-mixed-and",
+  "script": "A01grammar-71-case-with-mixed-and.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 71,
+    "status_line": 591,
+    "code_start_line": 578
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`case' with mixed ;& and ;|",
+    "stdout": [
+      "artichoke begins with a",
+      "artichoke either begins with a or an upper case letter",
+      "artichoke begins with a lower case letter",
+      "artichoke contains an e",
+      "bladderwort contains the forbidden incantation der",
+      "chrysanthemum begins with a lower case letter",
+      "chrysanthemum contains an e",
+      "Zanzibar either begins with a or an upper case letter"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "artichoke begins with a\nartichoke either begins with a or an upper case letter\nartichoke begins with a lower case letter\nartichoke contains an e\nbladderwort contains the forbidden incantation der\nchrysanthemum begins with a lower case letter\nchrysanthemum contains an e\nZanzibar either begins with a or an upper case letter\n",
+    "stderr": "",
+    "stdout_b64": "YXJ0aWNob2tlIGJlZ2lucyB3aXRoIGEKYXJ0aWNob2tlIGVpdGhlciBiZWdpbnMgd2l0aCBhIG9yIGFuIHVwcGVyIGNhc2UgbGV0dGVyCmFydGljaG9rZSBiZWdpbnMgd2l0aCBhIGxvd2VyIGNhc2UgbGV0dGVyCmFydGljaG9rZSBjb250YWlucyBhbiBlCmJsYWRkZXJ3b3J0IGNvbnRhaW5zIHRoZSBmb3JiaWRkZW4gaW5jYW50YXRpb24gZGVyCmNocnlzYW50aGVtdW0gYmVnaW5zIHdpdGggYSBsb3dlciBjYXNlIGxldHRlcgpjaHJ5c2FudGhlbXVtIGNvbnRhaW5zIGFuIGUKWmFuemliYXIgZWl0aGVyIGJlZ2lucyB3aXRoIGEgb3IgYW4gdXBwZXIgY2FzZSBsZXR0ZXIK",
+    "stderr_b64": ""
+  }
+}

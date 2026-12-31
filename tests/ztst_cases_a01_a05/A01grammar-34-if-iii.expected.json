@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-34-if-iii",
+  "script": "A01grammar-34-if-iii.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 34,
+    "status_line": 238,
+    "code_start_line": 231
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`if ...' (iii)",
+    "stdout": [
+      "false"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "false\n",
+    "stderr": "",
+    "stdout_b64": "ZmFsc2UK",
+    "stderr_b64": ""
+  }
+}

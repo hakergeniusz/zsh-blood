@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-100-case-sets-exit-status-to-zero-if-no-patter",
+  "script": "A01grammar-100-case-sets-exit-status-to-zero-if-no-patter.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 100,
+    "status_line": 880,
+    "code_start_line": 874
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "case sets exit status to zero if no patterns are matched",
+    "stdout": [
+      "0"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0\n",
+    "stderr": "",
+    "stdout_b64": "MAo=",
+    "stderr_b64": ""
+  }
+}

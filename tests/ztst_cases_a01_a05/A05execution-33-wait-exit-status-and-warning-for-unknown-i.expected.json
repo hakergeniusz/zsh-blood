@@ -1,0 +1,46 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-33-wait-exit-status-and-warning-for-unknown-i",
+  "script": "A05execution-33-wait-exit-status-and-warning-for-unknown-i.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 33,
+    "status_line": 362,
+    "code_start_line": 349
+  },
+  "ztst": {
+    "status": "127",
+    "flags": "",
+    "description": "'wait' exit status and warning for unknown ID",
+    "stdout": [
+      "127",
+      "127",
+      "127",
+      "127",
+      "127",
+      "127"
+    ],
+    "stderr": [
+      "(eval):wait:1: pid 1 is not a child of this shell",
+      "(eval):wait:3: %%: no such job",
+      "(eval):wait:5: %+: no such job",
+      "(eval):wait:7: %-: no such job",
+      "(eval):wait:9: %1: no such job",
+      "(eval):wait:11: job not found: foo",
+      "(eval):wait:13: job not found: ?bar"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 127,
+    "timed_out": false,
+    "stdout": "127\n127\n127\n127\n127\n127\n",
+    "stderr": "(eval):wait:1: pid 1 is not a child of this shell\n(eval):wait:3: no current job\n(eval):wait:5: no current job\n(eval):wait:7: no previous job\n(eval):wait:9: %1: no such job\n(eval):wait:11: job not found: foo\n(eval):wait:13: job not found: ?bar\n",
+    "stdout_b64": "MTI3CjEyNwoxMjcKMTI3CjEyNwoxMjcK",
+    "stderr_b64": "KGV2YWwpOndhaXQ6MTogcGlkIDEgaXMgbm90IGEgY2hpbGQgb2YgdGhpcyBzaGVsbAooZXZhbCk6d2FpdDozOiBubyBjdXJyZW50IGpvYgooZXZhbCk6d2FpdDo1OiBubyBjdXJyZW50IGpvYgooZXZhbCk6d2FpdDo3OiBubyBwcmV2aW91cyBqb2IKKGV2YWwpOndhaXQ6OTogJTE6IG5vIHN1Y2ggam9iCihldmFsKTp3YWl0OjExOiBqb2Igbm90IGZvdW5kOiBmb28KKGV2YWwpOndhaXQ6MTM6IGpvYiBub3QgZm91bmQ6ID9iYXIK"
+  }
+}

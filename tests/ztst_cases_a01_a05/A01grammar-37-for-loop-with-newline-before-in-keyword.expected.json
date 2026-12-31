@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-37-for-loop-with-newline-before-in-keyword",
+  "script": "A01grammar-37-for-loop-with-newline-before-in-keyword.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 37,
+    "status_line": 259,
+    "code_start_line": 255
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`for' loop with newline before in keyword",
+    "stdout": [
+      "word",
+      "to",
+      "term"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "word\nto\nterm\n",
+    "stderr": "",
+    "stdout_b64": "d29yZAp0bwp0ZXJtCg==",
+    "stderr_b64": ""
+  }
+}

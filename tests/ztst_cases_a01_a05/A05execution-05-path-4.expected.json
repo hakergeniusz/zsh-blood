@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-05-path-4",
+  "script": "A05execution-05-path-4.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 5,
+    "status_line": 55,
+    "code_start_line": 54
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "path (4)",
+    "stdout": [
+      "foo */command.tmp/tstcmd-arg"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": true,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "foo /tmp/ai-agent/zb-ztst-run-8v1q_yjv/tmp/zb-ztst-2isSH4/command.tmp/tstcmd-arg\n",
+    "stderr": "",
+    "stdout_b64": "Zm9vIC90bXAvYWktYWdlbnQvemItenRzdC1ydW4tOHYxcV95anYvdG1wL3piLXp0c3QtMmlzU0g0L2NvbW1hbmQudG1wL3RzdGNtZC1hcmcK",
+    "stderr_b64": ""
+  }
+}

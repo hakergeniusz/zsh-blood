@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-32-return-in-if-or-while-conditional",
+  "script": "A05execution-32-return-in-if-or-while-conditional.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 32,
+    "status_line": 342,
+    "code_start_line": 338
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "\"return\" in \"if\" or \"while\" conditional",
+    "stdout": [
+      "11",
+      "13",
+      "17",
+      "19"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "11\n13\n17\n19\n",
+    "stderr": "",
+    "stdout_b64": "MTEKMTMKMTcKMTkK",
+    "stderr_b64": ""
+  }
+}

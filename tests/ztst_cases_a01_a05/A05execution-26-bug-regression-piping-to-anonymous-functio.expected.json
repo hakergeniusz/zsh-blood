@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-26-bug-regression-piping-to-anonymous-functio",
+  "script": "A05execution-26-bug-regression-piping-to-anonymous-functio.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 26,
+    "status_line": 264,
+    "code_start_line": 254
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Bug regression: piping to anonymous function; piping to background function",
+    "stdout": [
+      "\\[<->\\] <-> <->"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": true,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "[0] 0 0\n",
+    "stderr": "",
+    "stdout_b64": "WzBdIDAgMAo=",
+    "stderr_b64": ""
+  }
+}

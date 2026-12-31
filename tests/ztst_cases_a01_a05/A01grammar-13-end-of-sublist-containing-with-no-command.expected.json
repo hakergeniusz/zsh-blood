@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-13-end-of-sublist-containing-with-no-command",
+  "script": "A01grammar-13-end-of-sublist-containing-with-no-command.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 13,
+    "status_line": 82,
+    "code_start_line": 79
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "End of sublist containing ! with no command",
+    "stdout": [
+      "fn () {",
+      "   : && !",
+      "   :",
+      "}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "fn () {\n   : && !\n   :\n}\n",
+    "stderr": "",
+    "stdout_b64": "Zm4gKCkgewogICA6ICYmICEKICAgOgp9Cg==",
+    "stderr_b64": ""
+  }
+}

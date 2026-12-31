@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-48-case-new-syntax-cascaded",
+  "script": "A01grammar-48-case-new-syntax-cascaded.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 48,
+    "status_line": 368,
+    "code_start_line": 357
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`case', new syntax, cascaded",
+    "stdout": [
+      "1",
+      "2",
+      "3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1\n2\n3\n",
+    "stderr": "",
+    "stdout_b64": "MQoyCjMK",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-15-exclamation-marks-without-following-comman",
+  "script": "A01grammar-15-exclamation-marks-without-following-comman.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 15,
+    "status_line": 97,
+    "code_start_line": 94
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "exclamation marks without following commands",
+    "stdout": [
+      "fn () {",
+      "  ! {",
+      "    !",
+      "  } && ! (",
+      "    !",
+      "  ) || ! {",
+      "    !",
+      "  }",
+      "}"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "fn () {\n  ! {\n    !\n  } && ! (\n    !\n  ) || ! {\n    !\n  }\n}\n",
+    "stderr": "",
+    "stdout_b64": "Zm4gKCkgewogICEgewogICAgIQogIH0gJiYgISAoCiAgICAhCiAgKSB8fCAhIHsKICAgICEKICB9Cn0K",
+    "stderr_b64": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-80-attempt-to-non-existent-file",
+  "script": "A01grammar-80-attempt-to-non-existent-file.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 80,
+    "status_line": 656,
+    "code_start_line": 655
+  },
+  "ztst": {
+    "status": "127",
+    "flags": "",
+    "description": "Attempt to \".\" non-existent file.",
+    "stdout": [],
+    "stderr": [
+      "(eval):.:1: no such file or directory: ./nonexistent"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 127,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):.:1: no such file or directory: ./nonexistent\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOi46MTogbm8gc3VjaCBmaWxlIG9yIGRpcmVjdG9yeTogLi9ub25leGlzdGVudAo="
+  }
+}

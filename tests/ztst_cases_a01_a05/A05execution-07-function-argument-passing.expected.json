@@ -1,0 +1,42 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A05execution-07-function-argument-passing",
+  "script": "A05execution-07-function-argument-passing.sh",
+  "source": {
+    "file": "A05execution.ztst",
+    "block": 7,
+    "status_line": 80,
+    "code_start_line": 70
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "function argument passing",
+    "stdout": [
+      "2 arguments:",
+      "Eines Morgens",
+      "als Gregor Samsa",
+      "1 arguments:",
+      "",
+      "1 arguments:",
+      "aus unr�higen Tr�umen erwachte",
+      "2 arguments:",
+      "fand er sich in seinem Bett",
+      "zu einem ungeheuren Ungeziefer verwandelt."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "2 arguments:\nEines Morgens\nals Gregor Samsa\n1 arguments:\n\n1 arguments:\naus unr�higen Tr�umen erwachte\n2 arguments:\nfand er sich in seinem Bett\nzu einem ungeheuren Ungeziefer verwandelt.\n",
+    "stderr": "",
+    "stdout_b64": "MiBhcmd1bWVudHM6CkVpbmVzIE1vcmdlbnMKYWxzIEdyZWdvciBTYW1zYQoxIGFyZ3VtZW50czoKCjEgYXJndW1lbnRzOgphdXMgdW5y77+9aGlnZW4gVHLvv711bWVuIGVyd2FjaHRlCjIgYXJndW1lbnRzOgpmYW5kIGVyIHNpY2ggaW4gc2VpbmVtIEJldHQKenUgZWluZW0gdW5nZWhldXJlbiBVbmdlemllZmVyIHZlcndhbmRlbHQuCg==",
+    "stderr_b64": ""
+  }
+}

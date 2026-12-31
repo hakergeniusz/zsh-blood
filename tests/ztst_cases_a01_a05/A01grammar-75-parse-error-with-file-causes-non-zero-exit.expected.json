@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-75-parse-error-with-file-causes-non-zero-exit",
+  "script": "A01grammar-75-parse-error-with-file-causes-non-zero-exit.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 75,
+    "status_line": 630,
+    "code_start_line": 629
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "Parse error with file causes non-zero exit status",
+    "stdout": [],
+    "stderr": [
+      "unmatched_quote.txt:2: unmatched '"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "unmatched_quote.txt:2: unmatched '\n",
+    "stdout_b64": "",
+    "stderr_b64": "dW5tYXRjaGVkX3F1b3RlLnR4dDoyOiB1bm1hdGNoZWQgJwo="
+  }
+}

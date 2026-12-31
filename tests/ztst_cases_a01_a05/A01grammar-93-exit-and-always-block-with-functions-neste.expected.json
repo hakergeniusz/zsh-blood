@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-93-exit-and-always-block-with-functions-neste",
+  "script": "A01grammar-93-exit-and-always-block-with-functions-neste.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 93,
+    "status_line": 754,
+    "code_start_line": 747
+  },
+  "ztst": {
+    "status": "4",
+    "flags": "",
+    "description": "Exit and always block with functions: nested",
+    "stdout": [
+      "BEGIN",
+      "mytrue",
+      "END"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 4,
+    "timed_out": false,
+    "stdout": "BEGIN\nmytrue\nEND\n",
+    "stderr": "",
+    "stdout_b64": "QkVHSU4KbXl0cnVlCkVORAo=",
+    "stderr_b64": ""
+  }
+}

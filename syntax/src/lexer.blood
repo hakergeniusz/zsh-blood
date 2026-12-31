@@ -41,10 +41,27 @@ fn Lexer.peek_at(l: Lexer, off: u64) -> u8 {
     l.src.byte(j)
 }
 
+fn utf8_len_at(b: u8) -> u64 {
+    if b < 0xC2 { 1 }
+    else if b < 0xE0 { 2 }
+    else if b < 0xF0 { 3 }
+    else { 4 }
+}
+
+fn Lexer.char_chunk(l: Lexer) -> str {
+    if l.i >= l.len { return "".clone() }
+    let b = l.src.byte(l.i)
+    let n = utf8_len_at(b)
+    let end = if l.i + n > l.len { l.len } else { l.i + n }
+    l.src[l.i..end].clone()
+}
+
 fn Lexer.bump(mut l: Lexer) -> u8 {
     if l.i >= l.len { return 0 }
     let b = l.src.byte(l.i)
-    l.i = l.i + 1
+    let n = utf8_len_at(b)
+    let end = if l.i + n > l.len { l.len } else { l.i + n }
+    l.i = end
     if b == 10 { l.line = l.line + 1 }
     b
 }
@@ -274,7 +291,7 @@ fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
                 out.push("'")
                 return out
             }
-            body.push(l.src[l.i..l.i + 1].clone())
+            body.push(l.char_chunk().clone())
             let _ = l.bump()
         }
     }
@@ -289,7 +306,7 @@ fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
             return out
         }
         // push raw byte
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -311,16 +328,16 @@ fn Lexer.lex_dollar_single_quoted(mut l: Lexer, move out: str) -> str fails { co
             return out
         }
         if b == 92 {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
             if l.at_end() { fail err("unterminated dollar-single quote", start_line) }
-            let chunk2 = l.src[l.i..l.i + 1]
+            let chunk2 = l.char_chunk()
             out.push(chunk2)
             let _ = l.bump()
             continue
         }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -343,11 +360,11 @@ fn Lexer.lex_double_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
         }
         if b == 92 {
             // backslash in double quotes: keep both chars (parser/expander decides)
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
             if l.at_end() { fail err("unterminated double quote", l.line) }
-            let chunk2 = l.src[l.i..l.i + 1]
+            let chunk2 = l.char_chunk()
             out.push(chunk2)
             let _ = l.bump()
             continue
@@ -360,7 +377,7 @@ fn Lexer.lex_double_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
             out = l.lex_backtick(move out)?
             continue
         }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -380,17 +397,17 @@ fn Lexer.lex_backtick(mut l: Lexer, move out: str) -> str fails { core.ParseErro
             return out
         }
         if b == 92 {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
             if !l.at_end() {
-                let chunk2 = l.src[l.i..l.i + 1]
+                let chunk2 = l.char_chunk()
                 out.push(chunk2)
                 let _ = l.bump()
             }
             continue
         }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -410,11 +427,11 @@ fn Lexer.lex_param_brace(mut l: Lexer, move out: str) -> str fails { core.ParseE
             return out
         }
         if b == 92 {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
             if !l.at_end() {
-                let chunk2 = l.src[l.i..l.i + 1]
+                let chunk2 = l.char_chunk()
                 out.push(chunk2)
                 let _ = l.bump()
             }
@@ -443,7 +460,7 @@ fn Lexer.lex_param_brace(mut l: Lexer, move out: str) -> str fails { core.ParseE
             out = l.lex_nested_braces_body(move out, start_line)?
             continue
         }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -467,16 +484,16 @@ fn Lexer.lex_nested_braces_body(mut l: Lexer, move out: str, start_line: u64) ->
             continue
         }
         if b == 92 {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk); let _ = l.bump()
-            if !l.at_end() { let c2 = l.src[l.i..l.i + 1]; out.push(c2); let _ = l.bump() }
+            if !l.at_end() { let c2 = l.char_chunk(); out.push(c2); let _ = l.bump() }
             continue
         }
         if b == 39 { out = l.lex_single_quoted(move out)?; continue }
         if b == 34 { out = l.lex_double_quoted(move out)?; continue }
         if b == 96 { out = l.lex_backtick(move out)?; continue }
         if b == 36 { out = l.lex_dollar(move out)?; continue }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -569,10 +586,10 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
             continue
         }
         if b == 92 {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk); let _ = l.bump()
             if !l.at_end() {
-                let c2 = l.src[l.i..l.i + 1]
+                let c2 = l.char_chunk()
                 out.push(c2); let _ = l.bump()
             }
             continue
@@ -582,25 +599,24 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
         if b == 96 { out = l.lex_backtick(move out)?; continue }
         if b == 36 { out = l.lex_dollar(move out)?; continue }
         if b == 35 {
-            // '#' starts a comment only when it is the first non-space
-            // character on a line for this raw scanner.
-            let line_start = false
-            let k = l.i
-            while k > 0 && l.src.byte(k - 1) != 10 {
-                let pk = l.src.byte(k - 1)
-                if pk != 32 && pk != 9 && pk != 13 { break }
-                k -= 1
+            // '#' starts a comment at the start of a word (after start,
+            // whitespace, newline or a shell operator).
+            let word_start = false
+            if l.i == 0 { word_start = true } else {
+                let pk = l.src.byte(l.i - 1)
+                if pk == 32 || pk == 9 || pk == 10 || pk == 13 || pk == 59 || pk == 38 || pk == 124 || pk == 40 || pk == 41 {
+                    word_start = true
+                }
             }
-            if k == 0 || l.src.byte(k - 1) == 10 { line_start = true }
-            if line_start {
+            if word_start {
                 while !l.at_end() && l.peek() != 10 {
-                    let chunk = l.src[l.i..l.i + 1]
+                    let chunk = l.char_chunk()
                     out.push(chunk)
                     let _ = l.bump()
                 }
                 continue
             }
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk); let _ = l.bump()
             continue
         }
@@ -612,7 +628,7 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
             }
             let word = l.src[ws..j].clone()
             while l.i < j {
-                let chunk = l.src[l.i..l.i + 1]
+                let chunk = l.char_chunk()
                 out.push(chunk)
                 let _ = l.bump()
             }
@@ -620,7 +636,7 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
             else if word == "esac" && case_depth > 0 { case_depth -= 1 }
             continue
         }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -663,15 +679,15 @@ fn Lexer.lex_arith_sub(mut l: Lexer, move out: str) -> str fails { core.ParseErr
             continue
         }
         if b == 92 {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk); let _ = l.bump()
-            if !l.at_end() { let c2 = l.src[l.i..l.i + 1]; out.push(c2); let _ = l.bump() }
+            if !l.at_end() { let c2 = l.char_chunk(); out.push(c2); let _ = l.bump() }
             continue
         }
         if b == 39 { out = l.lex_single_quoted(move out)?; continue }
         if b == 34 { out = l.lex_double_quoted(move out)?; continue }
         if b == 36 { out = l.lex_dollar(move out)?; continue }
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -721,7 +737,7 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
         out.push("#")
         let _ = l.bump()
         while !l.at_end() && is_name_cont(l.peek()) {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
         }
@@ -729,20 +745,20 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
         return out
     }
     if n == 63 || n == 35 || n == 64 || n == 42 || n == 33 || n == 36 || n == 45 {
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
         return out
     }
     if is_digit(n) {
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
         return out
     }
     if is_name_start(n) {
         while !l.at_end() && is_name_cont(l.peek()) {
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
         }
@@ -796,7 +812,7 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
                 // consume as process substitution word part
                 saw_any = true
                 all_digits = false
-                let chunk = l.src[l.i..l.i + 1]
+                let chunk = l.char_chunk()
                 out.push(chunk)
                 let _ = l.bump() // < or >
                 out = l.lex_cmdsub_paren(move out)?
@@ -805,16 +821,21 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
             // zsh glob qualifiers such as *(N) are attached to the word.
             // Empty () is left as operators so function definitions parse.
             if b == 40 && l.peek_at(1) != 41 {
-                let maybe_end = compact_paren_end(l)
-                if maybe_end is .Some(end) {
-                    let chunk = l.src[l.i..end + 1]
-                    out.push(chunk)
-                    while l.i <= end {
-                        let _ = l.bump()
+                // Array assignments `name=( ... )` / `name+=( ... )` keep the
+                // `(` as an operator even without spaces inside the parens.
+                let ends_assign = out.len() > 0 && out.byte(out.len() - 1) == 61
+                if !ends_assign {
+                    let maybe_end = compact_paren_end(l)
+                    if maybe_end is .Some(end) {
+                        let chunk = l.src[l.i..end + 1]
+                        out.push(chunk)
+                        while l.i <= end {
+                            let _ = l.bump()
+                        }
+                        saw_any = true
+                        all_digits = false
+                        continue
                     }
-                    saw_any = true
-                    all_digits = false
-                    continue
                 }
             }
             break
@@ -843,11 +864,11 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
         }
         if b == 92 {
             all_digits = false
-            let chunk = l.src[l.i..l.i + 1]
+            let chunk = l.char_chunk()
             out.push(chunk)
             let _ = l.bump()
             if !l.at_end() {
-                let c2 = l.src[l.i..l.i + 1]
+                let c2 = l.char_chunk()
                 out.push(c2)
                 let _ = l.bump()
             }
@@ -859,7 +880,7 @@ fn Lexer.lex_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
             break
         }
         // normal char
-        let chunk = l.src[l.i..l.i + 1]
+        let chunk = l.char_chunk()
         out.push(chunk)
         let _ = l.bump()
     }
@@ -1096,11 +1117,11 @@ fn Lexer.read_heredoc_body(mut l: Lexer, h: HeredocPending) -> core.Token fails 
         if l.at_end() {
             fail err("unterminated here-document", h.start_line)
         }
-        let line = ""
+        let line_start = l.i
         while !l.at_end() && l.peek() != 10 {
-            line.push(l.src[l.i..l.i + 1])
             let _ = l.bump()
         }
+        let line = l.src[line_start..l.i].clone()
         let skip: u64 = 0
         if h.strip_tabs {
             while skip < line.len() && line.byte(skip) == 9 {

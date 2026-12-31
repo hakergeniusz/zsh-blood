@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-24-exec-with-a-option-from-expansion",
+  "script": "A01grammar-24-exec-with-a-option-from-expansion.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 24,
+    "status_line": 149,
+    "code_start_line": 145
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`exec' with -a option from expansion",
+    "stdout": [
+      "/bin/WHOOOSH"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "/bin/WHOOOSH\n",
+    "stderr": "",
+    "stdout_b64": "L2Jpbi9XSE9PT1NICg==",
+    "stderr_b64": ""
+  }
+}

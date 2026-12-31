@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-95-case-patterns-within-words",
+  "script": "A01grammar-95-case-patterns-within-words.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 95,
+    "status_line": 810,
+    "code_start_line": 800
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "case patterns within words",
+    "stdout": [
+      "1 OK",
+      "2 OK"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 OK\n2 OK\n",
+    "stderr": "",
+    "stdout_b64": "MSBPSwoyIE9LCg==",
+    "stderr_b64": ""
+  }
+}

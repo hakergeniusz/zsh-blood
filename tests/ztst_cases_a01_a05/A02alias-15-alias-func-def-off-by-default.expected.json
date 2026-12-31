@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A02alias-15-alias-func-def-off-by-default",
+  "script": "A02alias-15-alias-func-def-off-by-default.sh",
+  "source": {
+    "file": "A02alias.ztst",
+    "block": 15,
+    "status_line": 124,
+    "code_start_line": 120
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "ALIAS_FUNC_DEF off by default.",
+    "stdout": [],
+    "stderr": [
+      "(eval):1: defining function based on alias `badalias'",
+      "(eval):1: parse error near `()'"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):1: defining function based on alias `badalias'\n(eval):1: parse error near `()'\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjE6IGRlZmluaW5nIGZ1bmN0aW9uIGJhc2VkIG9uIGFsaWFzIGBiYWRhbGlhcycKKGV2YWwpOjE6IHBhcnNlIGVycm9yIG5lYXIgYCgpJwo="
+  }
+}

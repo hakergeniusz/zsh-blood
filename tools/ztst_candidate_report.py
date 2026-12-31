@@ -29,15 +29,21 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CASES_DIR = ROOT / "tests" / "ztst_cases"
 
 SOURCE_FILES = {
+    "A01grammar": "A01",
+    "A02alias": "A02",
     "A03quoting": "A03",
     "A04redirect": "A04",
+    "A05execution": "A05",
     "A06assign": "A06",
     "A07control": "A07",
 }
 
 SOURCE_TITLES = {
+    "A01": "grammar",
+    "A02": "alias",
     "A03": "quoting",
     "A04": "redirection",
+    "A05": "execution",
     "A06": "assignment",
     "A07": "control",
 }
@@ -389,7 +395,7 @@ def build_report(shell: str, timeout: float, results: list[dict[str, Any]]) -> d
     by_source: dict[str, dict[str, Any]] = {}
     for fid in sorted(set(SOURCE_TITLES) | {r["source"] for r in results}):
         subset = [r for r in results if r["source"] == fid]
-        if not subset and fid not in SOURCE_TITLES:
+        if not subset:
             continue
         cat_counts: dict[str, int] = {}
         for r in subset:
@@ -453,13 +459,13 @@ def _md_escape(text: str) -> str:
 def render_markdown(report: dict[str, Any], top: int = 20) -> str:
     lines: list[str] = []
     add = lines.append
-    add("# ztst candidate report - extracted standalone cases (A03/A04/A06/A07)")
+    add("# ztst candidate report - extracted standalone ztst cases")
     add("")
-    add("This report is generated from the 209 standalone scripts under")
-    add("`tests/ztst_cases/` and their zsh 5.9.3 `.expected.json` sidecars.  It")
-    add("is a pre-final-wiring snapshot for the integrated candidate binary, not")
-    add("a run of upstream `ztst.zsh` (the candidate cannot run that harness")
-    add("directly; these are the extracted standalone cases).")
+    add(f"This report is generated from the {report['total']} standalone scripts and")
+    add("their zsh 5.9.3 `.expected.json` sidecars in the selected cases directory.")
+    add("It is a differential snapshot for the candidate binary, not a run of")
+    add("upstream `ztst.zsh` (the candidate cannot run that harness directly;")
+    add("these are the extracted standalone cases).")
     add("")
     add(f"- Candidate: `{report['candidate']}` -> {report['candidate_version']}")
     add(f"- Per-case timeout: {report['timeout_seconds']}s")

@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A02alias-17-no-alias-func-def-works-if-the-alias-is-a",
+  "script": "A02alias-17-no-alias-func-def-works-if-the-alias-is-a.sh",
+  "source": {
+    "file": "A02alias.ztst",
+    "block": 17,
+    "status_line": 138,
+    "code_start_line": 135
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "NO_ALIAS_FUNC_DEF works if the alias is a complete definition",
+    "stdout": [
+      "That worked"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "That worked\n",
+    "stderr": "",
+    "stdout_b64": "VGhhdCB3b3JrZWQK",
+    "stderr_b64": ""
+  }
+}

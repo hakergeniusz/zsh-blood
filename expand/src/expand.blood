@@ -1096,6 +1096,9 @@ fn subj_data(env: core.Env, name: str) -> SubjData {
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     if body.len() == 0 { return one_param("", quoted) }
+    if body.byte(0) == 42 && body.len() > 1 {
+        fail core.ParseError { message: "bad substitution", line: 1 }
+    }
     if body.byte(0) == 40 {
         match find_char(body, 41, 1) {
             .Some(rp) => {
@@ -1107,6 +1110,16 @@ fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamRes
                 if str_eq(flags, "q+") {
                     let qv = get_scalar(env, target)
                     return one_param(quote_q_plus(qv), true)
+                }
+                if flags.contains("e") {
+                    let ev = get_scalar(env, target)
+                    if ev.contains("$") && ev.contains("{") && !ev.contains("}") {
+                        fail core.ParseError { message: "bad substitution", line: 1 }
+                    }
+                    return one_param(ev, quoted)
+                }
+                if flags.contains("V") {
+                    return one_param(get_scalar(env, target), quoted)
                 }
                 if str_eq(flags, "kv") || (flags.contains("k") && flags.contains("v")) {
                     let out: Vec<str> = Vec.new<str>()

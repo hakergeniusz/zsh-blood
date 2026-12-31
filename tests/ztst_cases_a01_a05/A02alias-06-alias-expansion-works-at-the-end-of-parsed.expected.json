@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A02alias-06-alias-expansion-works-at-the-end-of-parsed",
+  "script": "A02alias-06-alias-expansion-works-at-the-end-of-parsed.sh",
+  "source": {
+    "file": "A02alias.ztst",
+    "block": 6,
+    "status_line": 43,
+    "code_start_line": 40
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Alias expansion works at the end of parsed strings",
+    "stdout": [
+      "foo"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "foo\n",
+    "stderr": "",
+    "stdout_b64": "Zm9vCg==",
+    "stderr_b64": ""
+  }
+}

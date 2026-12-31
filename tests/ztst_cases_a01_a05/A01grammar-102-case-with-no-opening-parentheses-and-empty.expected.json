@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-102-case-with-no-opening-parentheses-and-empty",
+  "script": "A01grammar-102-case-with-no-opening-parentheses-and-empty.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 102,
+    "status_line": 922,
+    "code_start_line": 891
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "case with no opening parentheses and empty string",
+    "stdout": [
+      "Yes!",
+      "Wow!",
+      "Yikes!",
+      "Ok."
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Yes!\nWow!\nYikes!\nOk.\n",
+    "stderr": "",
+    "stdout_b64": "WWVzIQpXb3chCllpa2VzIQpPay4K",
+    "stderr_b64": ""
+  }
+}

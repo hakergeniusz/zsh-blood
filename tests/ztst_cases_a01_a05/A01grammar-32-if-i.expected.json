@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-32-if-i",
+  "script": "A01grammar-32-if-i.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 32,
+    "status_line": 218,
+    "code_start_line": 211
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "`if ...' (i)",
+    "stdout": [
+      "true-1"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "true-1\n",
+    "stderr": "",
+    "stdout_b64": "dHJ1ZS0xCg==",
+    "stderr_b64": ""
+  }
+}

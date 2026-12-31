@@ -3899,7 +3899,40 @@ fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> boo
         }
         return a.exists && b.exists && a.dev == b.dev && a.inode == b.inode
     }
+    if db && (op == "-eq" || op == "-ne" || op == "-lt" || op == "-le" || op == "-gt" || op == "-ge") {
+        let av = parse_test_int(left.clone()) catch { _ => cond_num_lookup(env, left.clone()) }
+        let bv = parse_test_int(right.clone()) catch { _ => cond_num_lookup(env, right.clone()) }
+        if op == "-eq" { return av == bv }
+        if op == "-ne" { return av != bv }
+        if op == "-lt" { return av < bv }
+        if op == "-le" { return av <= bv }
+        if op == "-gt" { return av > bv }
+        return av >= bv
+    }
     eval_integer(left, op, right)?
+}
+
+fn cond_num_lookup(env: core.Env, raw: str) -> i64 {
+    let t = raw.trim()
+    if t.len() == 0 { return 0 }
+    // Simple variable/arithmetic names resolve to the parameter value or 0.
+    let first = t.byte(0)
+    let ok = (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first == 95
+    if ok {
+        let i: u64 = 1
+        while i < t.len() {
+            let c = t.byte(i)
+            if !((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) { return 0 }
+            i += 1
+        }
+        match env.vars.lookup(t.clone()) {
+            .Some(core.Variable.Scalar { value, .. }) => {
+                return std.num.parse_i64(value.clone()) catch { _ => 0 }
+            },
+            _ => return 0,
+        }
+    }
+    0
 }
 
 fn parse_sub_index(s: str) -> i64 {
@@ -4462,6 +4495,7 @@ fn glob_bytes(p: [u8], pi: u64, t: [u8], ti: u64) -> bool {
 /// Match a zsh-style glob pattern (`*`, `?`, `[...]`, `\` escapes) against
 /// `text`. Operates on bytes; the parity corpus is ASCII.
 pub fn glob_match(pattern: str, text: str) -> bool {
+    if expand.glob_match(pattern.clone(), text.clone()) { return true }
     let p = std.bytes.of_str(pattern)
     let t = std.bytes.of_str(text)
     glob_bytes(p.view_of(), 0, t.view_of(), 0)

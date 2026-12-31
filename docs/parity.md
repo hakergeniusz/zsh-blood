@@ -420,3 +420,32 @@ B03/C01/C02/C04/D08/D09. Remaining work is the later parity roadmap stages
 (remaining ztst categories such as A01/A02/A05/A09, B01-B13, C03/C05,
 D01-D07, E-series, V modules, W history/jobs, X ZLE, Y completion, Z helpers,
 plus full locales/emulation) tracked in PLAN.md.
+
+## A01/A02/A05 grammar, alias and execution stage 2026-12-31
+
+Measured on branch `feat/next-a01-a05` from `main` `a9f06eb` with a fresh
+Blood 0.0.26 release binary (`out/zsh-blood`):
+
+- Upstream `Test/A01grammar.ztst` has **109** blocks, `A02alias.ztst` **18**,
+  `A05execution.ztst` **39** (166 total; the task brief's 106/37 counts do not
+  match this zsh 5.9.3 tree).
+- Extracted standalone cases + zsh 5.9.3 sidecars:
+  **163** (`A01` 108, `A02` 16, `A05` 39) under
+  `tests/ztst_cases_a01_a05/`.
+- Excluded, with exact IDs/reasons in `docs/ztst/matrix-a01-a05.md`:
+  `A01#53` (nondeterministic custom `TIMEFMT` timing output), `A02#8` and
+  `A02#9` (interactive `zsh -fis` + `fc -l` history).
+- Oracle self-check: `python3 tools/ztst_matrix_a01_a05.py validate --shell /usr/bin/zsh --timeout 15`
+  -> `TOTAL 163/163 pass, 0 fail, 0 missing`.
+- Candidate parity: `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --cases-dir tests/ztst_cases_a01_a05 --timeout 10`
+  -> `TOTAL 163/163 pass, 0 fail` (`A01 108/108`, `A02 16/16`, `A05 39/39`).
+- Regression gates unchanged:
+  - corpus `total=137 passed=137 failed=0 skipped=0 excluded=2 gate_failures=0`
+  - mandatory extracted ztst `209/209 pass`
+  - next-stage extracted ztst `300/300 pass`
+  - `blood test`: `312 passed, 0 failed/refused`; `blood check`: `ok`.
+
+Tool/report integration: `tools/ztst_matrix_a01_a05.py`,
+`docs/ztst/matrix-a01-a05.{md,json}`,
+`docs/ztst/candidate-report-a01-a05.{md,json}`. No upstream ztst blocks remain
+unimplemented in these three categories beyond the three documented exclusions.

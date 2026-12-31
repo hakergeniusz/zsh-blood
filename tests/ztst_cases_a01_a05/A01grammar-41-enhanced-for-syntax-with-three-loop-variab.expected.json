@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-41-enhanced-for-syntax-with-three-loop-variab",
+  "script": "A01grammar-41-enhanced-for-syntax-with-three-loop-variab.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 41,
+    "status_line": 288,
+    "code_start_line": 285
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "enhanced `for' syntax with three loop variables",
+    "stdout": [
+      "key=keyA val=valA stuff=stuffA",
+      "key=keyB val=valB stuff=stuffB"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "key=keyA val=valA stuff=stuffA\nkey=keyB val=valB stuff=stuffB\n",
+    "stderr": "",
+    "stdout_b64": "a2V5PWtleUEgdmFsPXZhbEEgc3R1ZmY9c3R1ZmZBCmtleT1rZXlCIHZhbD12YWxCIHN0dWZmPXN0dWZmQgo=",
+    "stderr_b64": ""
+  }
+}

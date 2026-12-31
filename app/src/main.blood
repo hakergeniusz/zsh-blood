@@ -251,6 +251,7 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                         force_interactive = true
                     } else if ch == 'f' {
                         no_rcs = true
+                    } else if ch == 'l' {
                     } else {
                         return cli_usage("no such option: $tok", 1)
                     }
@@ -349,13 +350,51 @@ pub fn format_parse_error(
     "zsh-blood: ${message}"
 }
 
+/// Build a fresh shell environment from the process environment plus CLI
+/// option switches. Used by non-interactive execution and the interactive REPL.
+pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, std.sys.Process } {
+    let env = core.Env.new()
+    env.positional = invocation.positional.clone()
+    let inherited = std.sys.Env.vars()
+    env.import_environment(inherited)
+    for opt in invocation.options.clone() {
+        let raw = opt.0.clone()
+        let on = opt.1
+        if on {
+            let r = env.set_option(raw.clone())
+            match r {
+                .Ok(_) => {},
+                .Err { .. } => {
+                    let key = raw.ascii_upper_str().replace("_", "").replace("-", "")
+                    let canon = if key == "PATHSCRIPT" { "PATHSCRIPT" }
+                        else if key == "POSIXALIASES" { "POSIX_ALIASES" }
+                        else if key == "ALIASFUNCDEF" { "ALIAS_FUNC_DEF" }
+                        else if key == "DEBUGBEFORECMD" { "DEBUG_BEFORE_CMD" }
+                        else if key == "LOCALOPTIONS" { "LOCAL_OPTIONS" }
+                        else if key == "BRACECCL" { "BRACE_CCL" }
+                        else { "" }
+                    if canon.len() > 0 { env.options.insert(canon, true) }
+                },
+            }
+        } else {
+            let _ = env.unset_option(raw.clone())
+        }
+    }
+    let mut_argv0 = invocation.name.clone()
+    match env.vars.lookup("__ZSHB_ARGV0".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => {
+            mut_argv0 = value.clone()
+            let _ = env.vars.remove("__ZSHB_ARGV0".clone())
+        },
+        _ => {}
+    }
+    env.argv0 = mut_argv0
+    env.pid = std.sys.Process.pid().to_u64()
+    env
+}
+
 /// Parse and execute one complete source string with the prepared `$0` and
 /// positional parameters.
-///
-/// The worktree's exec package currently exposes the stub
-/// `exec.run_script(env, script) -> i32`. The parallel exec branch also keeps
-/// this exact wrapper (and adds `run_script_state`); if integration renames
-/// or replaces it, this single call site is the one to update.
 pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
@@ -369,35 +408,33 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
         std.sys.Stdio.eprintln(rendered)
         return 1
     } }
-
-    let env = core.Env.new()
-    env.argv0 = invocation.name.clone()
-    env.positional = invocation.positional.clone()
-
-    // Inherit the real process environment (PATH/HOME/TMPDIR/...) as exported
-    // scalars so child processes and parameter expansion see the same values
-    // zsh would. The oracle runs with a clean env that deliberately omits PWD.
-    let inherited = std.sys.Env.vars()
-    env.import_environment(inherited)
-
-    // Command-line `-o OPTION` / `+o OPTION` switches.
-    for opt in invocation.options {
-        if opt.1 {
-            let _ = env.set_option(opt.0.clone())
-        } else {
-            let _ = env.unset_option(opt.0.clone())
-        }
-    }
-
-    // Shell PID for `$$` (exec also projects it into the `$` parameter).
-    env.pid = std.sys.Process.pid().to_u64()
-
-    // The logical cwd/PWD is initialised by exec.init_env via the no-FFI
-    // `/proc/self/cwd` readlink (the oracle launches us with cwd=<sandbox>/work
-    // but a clean environment that omits PWD).
-
+    let env = prepare_env(invocation)
     let status = exec.run_script(env, script)
     normalize_status(status)
+}
+
+/// Read one line from inherited stdin without consuming bytes past the
+/// newline, so an external command spawned by the line can read the rest.
+fn read_stdin_line() -> Option<str> needs { std.sys.Stdio } {
+    let line = std.bytes.Bytes.new()
+    loop {
+        let one = std.bytes.Bytes.with_capacity(1)
+        let n = std.sys.Stdio.read_in_max(mut one, 1) catch { _ => 0 }
+        if n == 0 || one.len() == 0 {
+            if line.len() == 0 { return .None }
+            return .Some(std.text.from_utf8_lossy(line.view_of()))
+        }
+        let b = one.byte(0)
+        if b == 10 { return .Some(std.text.from_utf8_lossy(line.view_of())) }
+        line.push_byte(b)
+        let i: u64 = 1
+        while i < one.len() {
+            let c = one.byte(i)
+            if c == 10 { return .Some(std.text.from_utf8_lossy(line.view_of())) }
+            line.push_byte(c)
+            i += 1
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -644,19 +681,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let no_rcs = invocation.no_rcs
-    let env = core.Env.new()
-    env.argv0 = invocation.name.clone()
-    env.positional = invocation.positional.clone()
-    let inherited = std.sys.Env.vars()
-    env.import_environment(inherited)
-    for opt in invocation.options {
-        if opt.1 {
-            let _ = env.set_option(opt.0.clone())
-        } else {
-            let _ = env.unset_option(opt.0.clone())
-        }
-    }
-    env.pid = std.sys.Process.pid().to_u64()
+    let env = prepare_env(invocation)
     exec.init_interactive_env(mut env)
 
     if !no_rcs {
@@ -763,36 +788,78 @@ pub fn main() -> u8
 
     if invocation.mode == CliMode.Script {
         let path = invocation.script.clone()
-        let src = std.sys.Fs.read_text(path) catch {
-            std.sys.IoError { .. } => {
-                std.sys.Stdio.eprintln("zsh-blood: can't open input file: $path")
-                return 127
-            }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("zsh-blood: can't read $path: invalid UTF-8")
-                return 1
+        let mut_pathscript = false
+        for opt in invocation.options.clone() {
+            if opt.1 {
+                let key = opt.0.clone().ascii_upper_str().replace("_", "").replace("-", "")
+                if key == "PATHSCRIPT" { mut_pathscript = true }
             }
         }
-        return execute_source(src, invocation)
+        let mut_found_path = ""
+        let mut_read_ok = true
+        let mut_src = std.sys.Fs.read_text(path.clone()) catch { _ => { mut_read_ok = false; "" } }
+        if !mut_read_ok && mut_pathscript && !path.contains("/") {
+            match std.sys.Env.var("PATH".clone()) {
+                .Some(pathenv) => {
+                    for d in pathenv.split(":") {
+                        let dir = if d.len() == 0 { ".".clone() } else { d.clone() }
+                        let cand = if dir.ends_with("/") { "${dir}${path}" } else { "${dir}/${path}" }
+                        if std.sys.Fs.exists(cand.clone()) catch { _ => false } {
+                            mut_found_path = cand.clone()
+                            break
+                        }
+                    }
+                },
+                .None => {}
+            }
+            if mut_found_path.len() > 0 {
+                mut_read_ok = true
+                mut_src = std.sys.Fs.read_text(mut_found_path.clone()) catch { _ => { mut_read_ok = false; "" } }
+            }
+        }
+        if !mut_read_ok {
+            let shell_path = std.sys.Fs.read_link("/proc/self/exe") catch { _ => "zsh-blood".clone() }
+            std.sys.Stdio.eprintln("${shell_path}: can't open input file: $path")
+            return 127
+        }
+        return execute_source(mut_src, invocation)
     }
 
     // CliMode.Stdin: an interactive terminal (or explicit -i) enters the
-    // persistent REPL. Pipes without -i keep the original read-all-script path.
+    // persistent REPL. Pipes without -i run line-buffered without prompts.
     if invocation.force_interactive || std.sys.Stdio.is_tty(0) {
         return run_interactive(invocation)
     }
 
-    let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch {
-        _ => {
-            std.sys.Stdio.eprintln("zsh-blood: failed to read stdin")
-            return 1
+    // Stdin mode: read line by line so external children inherit the
+    // unconsumed remainder of the stream (line-buffered zsh semantics).
+    let env = prepare_env(invocation.clone())
+    exec.init_env(mut env)
+    let mut_status: u8 = 0
+    let pending = ""
+    let did_exit = false
+    loop {
+        match read_stdin_line() {
+            .Some(line) => {
+                pending.push(line)
+                pending.push("\n")
+            },
+            .None => break,
         }
+        let parsed = syntax.parse(pending.clone()) catch { _ => continue }
+        pending = ""
+        let r = exec.run_script_state(mut env, parsed)
+        mut_status = normalize_status(r.status)
+        if r.exit_shell { did_exit = true; break }
     }
-    let src = bytes.to_str() catch {
-        _ => {
-            std.sys.Stdio.eprintln("zsh-blood: stdin is not valid UTF-8")
+    if pending.len() > 0 && !did_exit {
+        let script = syntax.parse(pending.clone()) catch { e => {
+            let rendered = format_parse_error(CliMode.Stdin, invocation.script.clone(), e.line, e.message.clone())
+            std.sys.Stdio.eprintln(rendered)
             return 1
-        }
+        } }
+        let r = exec.run_script_state(mut env, script)
+        mut_status = normalize_status(r.status)
     }
-    execute_source(src, invocation)
+    mut_status
 }

@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A02alias-05-posix-aliases-option",
+  "script": "A02alias-05-posix-aliases-option.sh",
+  "source": {
+    "file": "A02alias.ztst",
+    "block": 5,
+    "status_line": 35,
+    "code_start_line": 29
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "",
+    "description": "POSIX_ALIASES option",
+    "stdout": [
+      "Without",
+      "This command has the argument true",
+      "With"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "Without\nThis command has the argument true\nWith\n",
+    "stderr": "",
+    "stdout_b64": "V2l0aG91dApUaGlzIGNvbW1hbmQgaGFzIHRoZSBhcmd1bWVudCB0cnVlCldpdGgK",
+    "stderr_b64": ""
+  }
+}

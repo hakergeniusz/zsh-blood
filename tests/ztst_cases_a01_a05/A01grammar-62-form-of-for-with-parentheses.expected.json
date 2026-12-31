@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-62-form-of-for-with-parentheses",
+  "script": "A01grammar-62-form-of-for-with-parentheses.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 62,
+    "status_line": 517,
+    "code_start_line": 516
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Form of `for' with parentheses.",
+    "stdout": [
+      "word1",
+      "word2",
+      "word3"
+    ],
+    "stderr": [],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "word1\nword2\nword3\n",
+    "stderr": "",
+    "stdout_b64": "d29yZDEKd29yZDIKd29yZDMK",
+    "stderr_b64": ""
+  }
+}

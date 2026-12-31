@@ -211,11 +211,142 @@ fn gl_expand_posix(pat: str) -> str {
     s
 }
 
+fn gl_find_group_close(pat: str, open: u64) -> Option<u64> {
+    let n = pat.len()
+    let mut_i = open + 1
+    let depth: i64 = 1
+    let in_br = false
+    while mut_i < n {
+        let c = pat.byte(mut_i)
+        if c == GL_BSLASH {
+            mut_i = mut_i + 2
+            continue
+        }
+        if in_br {
+            if c == GL_RBR { in_br = false }
+            mut_i = mut_i + 1
+            continue
+        }
+        if c == GL_LBR { in_br = true; mut_i = mut_i + 1; continue }
+        if c == 40 { depth = depth + 1 }
+        else if c == 41 {
+            depth = depth - 1
+            if depth == 0 { return .Some(mut_i) }
+        }
+        mut_i = mut_i + 1
+    }
+    .None
+}
+
+fn gl_split_alts(inner: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let n = inner.len()
+    let start: u64 = 0
+    let depth: i64 = 0
+    let in_br = false
+    let i: u64 = 0
+    while i < n {
+        let c = inner.byte(i)
+        if c == GL_BSLASH { i = i + 2; continue }
+        if in_br {
+            if c == GL_RBR { in_br = false }
+            i = i + 1
+            continue
+        }
+        if c == GL_LBR { in_br = true; i = i + 1; continue }
+        if c == 40 { depth = depth + 1; i = i + 1; continue }
+        if c == 41 { if depth > 0 { depth = depth - 1 }; i = i + 1; continue }
+        if c == 124 && depth == 0 {
+            out.push(inner[start..i].clone())
+            start = i + 1
+        }
+        i = i + 1
+    }
+    out.push(inner[start..n].clone())
+    out
+}
+
+fn gl_clean_unmatched_close(pat: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = pat.len()
+    let depth: i64 = 0
+    let in_br = false
+    let i: u64 = 0
+    let mut_pat = pat
+    while i < n {
+        let c = pat.byte(i)
+        if c == GL_BSLASH && i + 1 < n {
+            out.push_byte(c)
+            out.push_byte(pat.byte(i + 1))
+            i = i + 2
+            continue
+        }
+        if in_br {
+            out.push_byte(c)
+            if c == GL_RBR { in_br = false }
+            i = i + 1
+            continue
+        }
+        if c == GL_LBR { in_br = true; out.push_byte(c); i = i + 1; continue }
+        if c == 40 { depth = depth + 1; out.push_byte(c); i = i + 1; continue }
+        if c == 41 {
+            if depth > 0 { depth = depth - 1; out.push_byte(c) }
+            i = i + 1
+            continue
+        }
+        out.push_byte(c)
+        i = i + 1
+    }
+    out.to_str() catch { _ => mut_pat.clone() }
+}
+
+fn gl_expand_alts(pat: str) -> Vec<str> {
+    let n = pat.len()
+    let open: i64 = -1
+    let in_br = false
+    let i: u64 = 0
+    while i < n {
+        let c = pat.byte(i)
+        if c == GL_BSLASH { i = i + 2; continue }
+        if in_br {
+            if c == GL_RBR { in_br = false }
+            i = i + 1
+            continue
+        }
+        if c == GL_LBR { in_br = true; i = i + 1; continue }
+        if c == 40 { open = i.to_i64(); break }
+        i = i + 1
+    }
+    if open < 0 {
+        return [gl_clean_unmatched_close(pat.clone())]
+    }
+    let op = open.to_u64()
+    let close = match gl_find_group_close(pat.clone(), op) {
+        .Some(c) => c,
+        .None => return [gl_clean_unmatched_close(pat.clone())],
+    }
+    let prefix = pat[0..op].clone()
+    let inner = pat[op + 1..close].clone()
+    let suffix = pat[close + 1..n].clone()
+    let alts = gl_split_alts(inner.clone())
+    let out: Vec<str> = Vec.new<str>()
+    for a in alts {
+        let joined = "${prefix}${a}${suffix}"
+        let sub = gl_expand_alts(joined)
+        for x in sub { out.push(x.clone()) }
+    }
+    out
+}
+
 /// Pure zsh-pattern match of `pattern` against a single `name` (no filesystem
 /// leading-dot rule; see the module docs).
 pub fn glob_match(pattern: str, name: str) -> bool {
     let expanded = gl_expand_posix(pattern)
-    gl_match_at(expanded, 0, name, 0)
+    let alts = gl_expand_alts(expanded)
+    for a in alts {
+        if gl_match_at(a, 0, name, 0) { return true }
+    }
+    false
 }
 
 /// True when a path component pattern explicitly claims a leading dot: a

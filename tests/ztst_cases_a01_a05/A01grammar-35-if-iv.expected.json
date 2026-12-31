@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-35-if-iv",
+  "script": "A01grammar-35-if-iv.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 35,
+    "status_line": 244,
+    "code_start_line": 241
+  },
+  "ztst": {
+    "status": "1",
+    "flags": "d",
+    "description": "`if ...' (iv)",
+    "stdout": [],
+    "stderr": [
+      "(eval):3: parse error near `fi'"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "(eval):3: parse error near `fi'\n",
+    "stdout_b64": "",
+    "stderr_b64": "KGV2YWwpOjM6IHBhcnNlIGVycm9yIG5lYXIgYGZpJwo="
+  }
+}

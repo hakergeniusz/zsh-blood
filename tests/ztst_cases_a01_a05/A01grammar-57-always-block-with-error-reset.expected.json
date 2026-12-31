@@ -1,0 +1,37 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-57-always-block-with-error-reset",
+  "script": "A01grammar-57-always-block-with-error-reset.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 57,
+    "status_line": 463,
+    "code_start_line": 450
+  },
+  "ztst": {
+    "status": "0",
+    "flags": "",
+    "description": "Always block with error reset",
+    "stdout": [
+      "Stelle eins.",
+      "Erratum factum est. Retro ponetur.",
+      "Status after always block is 1."
+    ],
+    "stderr": [
+      "(eval):3: bad substitution"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Stelle eins.\nErratum factum est. Retro ponetur.\nStatus after always block is 1.\n",
+    "stderr": "(eval):3: bad substitution\n",
+    "stdout_b64": "U3RlbGxlIGVpbnMuCkVycmF0dW0gZmFjdHVtIGVzdC4gUmV0cm8gcG9uZXR1ci4KU3RhdHVzIGFmdGVyIGFsd2F5cyBibG9jayBpcyAxLgo=",
+    "stderr_b64": "KGV2YWwpOjM6IGJhZCBzdWJzdGl0dXRpb24K"
+  }
+}

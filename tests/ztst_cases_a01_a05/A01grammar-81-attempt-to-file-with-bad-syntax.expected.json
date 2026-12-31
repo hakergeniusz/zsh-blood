@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A01grammar-81-attempt-to-file-with-bad-syntax",
+  "script": "A01grammar-81-attempt-to-file-with-bad-syntax.sh",
+  "source": {
+    "file": "A01grammar.ztst",
+    "block": 81,
+    "status_line": 661,
+    "code_start_line": 659
+  },
+  "ztst": {
+    "status": "126",
+    "flags": "",
+    "description": "Attempt to \".\" file with bad syntax.",
+    "stdout": [],
+    "stderr": [
+      "./bad_syntax:2: parse error near `\\n'"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 126,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "./bad_syntax:2: parse error near `\\n'\n",
+    "stdout_b64": "",
+    "stderr_b64": "Li9iYWRfc3ludGF4OjI6IHBhcnNlIGVycm9yIG5lYXIgYFxuJwo="
+  }
+}

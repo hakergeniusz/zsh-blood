@@ -1,0 +1,35 @@
+{
+  "schema": "zshblood-ztst-case/1",
+  "case_id": "A02alias-13-no-endless-loop-with-suffix-alias-in-comma",
+  "script": "A02alias-13-no-endless-loop-with-suffix-alias-in-comma.sh",
+  "source": {
+    "file": "A02alias.ztst",
+    "block": 13,
+    "status_line": 111,
+    "code_start_line": 109
+  },
+  "ztst": {
+    "status": "127",
+    "flags": "",
+    "description": "No endless loop with suffix alias in command position",
+    "stdout": [
+      "You said it."
+    ],
+    "stderr": [
+      "(eval):1: command not found: thingummy.mysuff"
+    ],
+    "stdin": [],
+    "stdout_pattern": false,
+    "stderr_pattern": false
+  },
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 127,
+    "timed_out": false,
+    "stdout": "You said it.\n",
+    "stderr": "(eval):1: command not found: thingummy.mysuff\n",
+    "stdout_b64": "WW91IHNhaWQgaXQuCg==",
+    "stderr_b64": "KGV2YWwpOjE6IGNvbW1hbmQgbm90IGZvdW5kOiB0aGluZ3VtbXkubXlzdWZmCg=="
+  }
+}
