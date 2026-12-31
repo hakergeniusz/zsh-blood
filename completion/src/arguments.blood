@@ -1,0 +1,443 @@
+/// Practical subset of zsh `_arguments` specification parsing and simple
+/// option/positional suggestion helpers. This is intentionally limited and
+/// documented in `completion/README.md`.
+namespace completion
+
+/// Whether an option/argument takes a value.
+@derive(Eq, Show, Copy)
+pub enum ArgMode {
+    None
+    Required
+    Optional
+}
+
+/// One parsed `_arguments`-like specification.
+pub struct OptionSpec {
+    /// Option spellings (empty for positional specifications).
+    pub names: Vec<str>
+    pub description: str
+    pub arg_mode: ArgMode
+    /// Argument action such as `_files`, `->state`, or `(one two three)`.
+    pub action: str
+    pub message: str
+    /// State name extracted from `->state`, or "".
+    pub state: str
+    /// Option names excluded when already present, from a `(group)` prefix.
+    pub exclusions: Vec<str>
+    /// Leading `*` marks a repeatable option or positional specification.
+    pub repeat: bool
+    /// `=` marker: argument is optional and may be attached with `=`.
+    pub attached_equals: bool
+    /// True for positional specifications.
+    pub positional: bool
+}
+
+/// Parses one practical `_arguments` spec:
+/// `[*(exclusions)](-x|--long)[+|=][[description]][:<message>:<action>]`.
+/// Positional forms: `*:message:action`, `:message:action`,
+/// `::message:action`, and `->state`. Returns `.None` only when the spec is
+/// empty after trimming.
+pub fn parse_argument_spec(raw: str) -> Option<OptionSpec> {
+    let s: str = raw.trim()
+    if s.is_empty() {
+        return .None
+    }
+    let repeat: bool = s.starts_with("*")
+    let start_after_star: u64 = if repeat { 1u64 } else { 0u64 }
+    let after_star: str = s[start_after_star..s.len()].clone()
+    let exclusions: Vec<str> = []
+    let body: str = if after_star.starts_with("(") {
+        match find_byte_in(after_star, 41u8) {
+            .Some(close) => {
+                let inner: str = after_star[1u64..close].clone()
+                for part in inner.split(" ") {
+                    if !part.is_empty() {
+                        exclusions.push(part.clone())
+                    }
+                }
+                after_star[close + 1u64..after_star.len()].clone()
+            },
+            .None => after_star.clone(),
+        }
+    } else {
+        after_star.clone()
+    }
+    if body.starts_with("->") {
+        let state_name: str = body[2u64..body.len()].clone()
+        return .Some(OptionSpec {
+            names: []
+            description: ""
+            arg_mode: ArgMode.None
+            action: body.clone()
+            message: ""
+            state: state_name
+            exclusions
+            repeat
+            attached_equals: false
+            positional: true
+        })
+    }
+    let positional: bool = !body.starts_with("-") && !body.starts_with("+")
+    if positional {
+        if !body.starts_with(":") {
+            // Bare positional action, e.g. `*:...` handled above or a simple action.
+            return .Some(OptionSpec {
+                names: []
+                description: ""
+                arg_mode: ArgMode.Required
+                action: body.clone()
+                message: ""
+                state: if body.starts_with("->") { body[2u64..body.len()].clone() } else { "" }
+                exclusions
+                repeat
+                attached_equals: false
+                positional: true
+            })
+        }
+        let opt_arg: bool = body.starts_with("::")
+        let colon_skip: u64 = if opt_arg { 2u64 } else { 1u64 }
+        let rest: str = body[colon_skip..body.len()].clone()
+        let (message, action) = split_message_action(rest)
+        let state_name: str = if action.starts_with("->") { action[2u64..action.len()].clone() } else { "" }
+        return .Some(OptionSpec {
+            names: []
+            description: ""
+            arg_mode: if opt_arg { ArgMode.Optional } else { ArgMode.Required }
+            action
+            message
+            state: state_name
+            exclusions
+            repeat
+            attached_equals: false
+            positional: true
+        })
+    }
+    // Option specification: scan the option name until a marker or '['.
+    let mut_name_end: u64 = 0u64
+    let n: u64 = body.len()
+    while mut_name_end < n {
+        let b: u8 = body.byte(mut_name_end)
+        if b == 91u8 || b == 43u8 || b == 61u8 || b == 58u8 {
+            break
+        }
+        mut_name_end = mut_name_end + 1u64
+    }
+    let opt_name: str = body[0u64..mut_name_end].clone()
+    let mut_arg_mode: ArgMode = ArgMode.None
+    let mut_arg_pos: u64 = mut_name_end
+    let attached_equals: bool = mut_arg_pos < n && body.byte(mut_arg_pos) == 61u8
+    if mut_arg_pos < n && body.byte(mut_arg_pos) == 43u8 {
+        mut_arg_mode = ArgMode.Required
+        mut_arg_pos = mut_arg_pos + 1u64
+    } else if attached_equals {
+        mut_arg_mode = ArgMode.Optional
+        mut_arg_pos = mut_arg_pos + 1u64
+    }
+    let mut_description: str = ""
+    if mut_arg_pos < n && body.byte(mut_arg_pos) == 91u8 {
+        match find_byte_from(body, 93u8, mut_arg_pos + 1u64) {
+            .Some(close) => {
+                mut_description = body[mut_arg_pos + 1u64..close].clone()
+                mut_arg_pos = close + 1u64
+            },
+            .None => {
+                mut_description = body[mut_arg_pos + 1u64..n].clone()
+                mut_arg_pos = n
+            },
+        }
+    }
+    let mut_message: str = ""
+    let mut_action: str = ""
+    if mut_arg_pos < n && body.byte(mut_arg_pos) == 58u8 {
+        let opt_colon: bool = mut_arg_pos + 1u64 < n && body.byte(mut_arg_pos + 1u64) == 58u8
+        if opt_colon {
+            mut_arg_mode = ArgMode.Optional
+            mut_arg_pos = mut_arg_pos + 2u64
+        } else {
+            if mut_arg_mode == ArgMode.None {
+                mut_arg_mode = ArgMode.Required
+            }
+            mut_arg_pos = mut_arg_pos + 1u64
+        }
+        if mut_arg_pos <= n {
+            let rest: str = body[mut_arg_pos..n].clone()
+            let (m, a) = split_message_action(rest)
+            mut_message = m
+            mut_action = a
+        }
+    }
+    let mut_state: str = ""
+    if mut_action.starts_with("->") {
+        mut_state = mut_action[2u64..mut_action.len()].clone()
+    }
+    let names: Vec<str> = if opt_name.is_empty() { [] } else { [opt_name] }
+    return .Some(OptionSpec {
+        names
+        description: mut_description
+        arg_mode: mut_arg_mode
+        action: mut_action
+        message: mut_message
+        state: mut_state
+        exclusions
+        repeat
+        attached_equals
+        positional: false
+    })
+}
+
+priv fn find_byte_in(s: str, needle: u8) -> Option<u64> {
+    find_byte_from(s, needle, 0u64)
+}
+
+priv fn find_byte_from(s: str, needle: u8, from: u64) -> Option<u64> {
+    let i: u64 = from
+    while i < s.len() {
+        if s.byte(i) == needle {
+            return .Some(i)
+        }
+        i = i + 1u64
+    }
+    .None
+}
+
+/// Splits `message:action` at the first colon; without a colon the whole
+/// string is the message and the action is empty.
+priv fn split_message_action(rest: str) -> (str, str) {
+    match find_byte_in(rest, 58u8) {
+        .Some(at) => {
+            let msg: str = rest[0u64..at].clone()
+            let act: str = rest[at + 1u64..rest.len()].clone()
+            (msg, act)
+        },
+        .None => (rest.clone(), ""),
+    }
+}
+
+/// Parses a list of specifications, skipping empty entries.
+pub fn parse_arguments(specs: Vec<str>) -> Vec<OptionSpec> {
+    let out: Vec<OptionSpec> = []
+    for s in specs {
+        match parse_argument_spec(s) {
+            .Some(spec) => out.push(spec),
+            .None => {},
+        }
+    }
+    out
+}
+
+/// Result of suggesting argument candidates, including a requested state
+/// transition (`->state`) and whether the current word is an option argument.
+pub struct ArgumentCompletion {
+    pub candidates: Vec<Candidate>
+    /// State name requested by a `->state` action, or "".
+    pub state: str
+    pub expects_argument: bool
+    /// Matched option name when expecting that option's argument, or "".
+    pub option: str
+    pub message: str
+}
+
+/// Extracts the alternatives from a `(a b c)` action, or returns empty for
+/// non-literal actions.
+pub fn action_alternatives(action: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !action.starts_with("(") {
+        return out
+    }
+    let close: u64 = if action.ends_with(")") && action.len() >= 2u64 {
+        action.len() - 1u64
+    } else {
+        action.len()
+    }
+    if close <= 1u64 {
+        return out
+    }
+    let inner: str = action[1u64..close].clone()
+    for part in inner.split(" ") {
+        if !part.is_empty() {
+            out.push(part.clone())
+        }
+    }
+    out
+}
+
+priv fn option_candidate(name: str, spec: OptionSpec) -> Candidate {
+    Candidate {
+        name: name.clone()
+        description: spec.description.clone()
+        group: "options"
+        priority: 0i64
+        kind: CandidateKind.Option
+        suffix: ""
+        display: ""
+        insertion: name.clone()
+        unique: true
+    }
+}
+
+priv fn contains_name(names: Vec<str>, needle: str) -> bool {
+    for n in names {
+        if n == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn spec_excluded(spec: OptionSpec, used: Vec<str>) -> bool {
+    for ex in spec.exclusions {
+        if contains_name(used.clone(), ex) {
+            return true
+        }
+    }
+    if !spec.repeat {
+        for name in spec.names {
+            if contains_name(used.clone(), name) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Completes a single option/positional argument action against `prefix`.
+/// Handles literal `(a b)` alternatives and `->state`; filesystem and command
+/// actions are caller-resolved (returns an honest empty candidate list).
+pub fn complete_action(spec: OptionSpec, prefix: str, option_name: str) -> ArgumentCompletion {
+    let alts: Vec<str> = action_alternatives(spec.action.clone())
+    if !alts.is_empty() {
+        let cands: Vec<Candidate> = []
+        for a in alts {
+            if a.starts_with(prefix) {
+                cands.push(Candidate {
+                    name: a.clone()
+                    description: spec.description.clone()
+                    group: "arguments"
+                    priority: 0i64
+                    kind: CandidateKind.Other
+                    suffix: ""
+                    display: ""
+                    insertion: a.clone()
+                    unique: true
+                })
+            }
+        }
+        let sorted: Vec<Candidate> = sort_candidates(dedupe_candidates(cands), MatcherOptions {})
+        return ArgumentCompletion {
+            candidates: sorted
+            state: ""
+            expects_argument: true
+            option: option_name.clone()
+            message: spec.message.clone()
+        }
+    }
+    ArgumentCompletion {
+        candidates: []
+        state: spec.state.clone()
+        expects_argument: true
+        option: option_name.clone()
+        message: spec.message.clone()
+    }
+}
+
+/// Suggests option names matching a dash-prefixed `prefix`, skipping options in
+/// `used` (and options excluded by a `(group)` whose member is used). Non-dash
+/// prefixes consult positional literal actions instead.
+pub fn complete_arguments_with_used(
+    specs: Vec<OptionSpec>,
+    prefix: str,
+    used: Vec<str>,
+) -> ArgumentCompletion {
+    if prefix.starts_with("-") || prefix.is_empty() || prefix == "-" {
+        let cands: Vec<Candidate> = []
+        for spec in specs {
+            if spec.positional || spec_excluded(spec.clone(), used.clone()) {
+                continue
+            }
+            for name in spec.names {
+                if name.starts_with(prefix) {
+                    cands.push(option_candidate(name, spec.clone()))
+                }
+            }
+        }
+        let sorted: Vec<Candidate> = sort_candidates(dedupe_candidates(cands), MatcherOptions {})
+        return ArgumentCompletion {
+            candidates: sorted
+            state: ""
+            expects_argument: false
+            option: ""
+            message: ""
+        }
+    }
+    // Positional literal action suggestion.
+    for spec in specs {
+        if !spec.positional {
+            continue
+        }
+        if spec_excluded(spec.clone(), used.clone()) {
+            continue
+        }
+        let res: ArgumentCompletion = complete_action(spec, prefix, "")
+        if !res.candidates.is_empty() || !res.state.is_empty() {
+            return res
+        }
+    }
+    ArgumentCompletion {
+        candidates: []
+        state: ""
+        expects_argument: false
+        option: ""
+        message: ""
+    }
+}
+
+/// Convenience wrapper with no already-used options.
+pub fn complete_arguments(specs: Vec<OptionSpec>, prefix: str) -> ArgumentCompletion {
+    complete_arguments_with_used(specs, prefix, [])
+}
+
+/// Suggests completion for the current word given the already-completed
+/// argument tokens before it. If the last token is an option that requires an
+/// argument, its action is completed; otherwise options (for dash prefixes) or
+/// the first positional action are offered. Attached `--opt=value` forms are
+/// not interpreted here.
+pub fn complete_argument_line(
+    specs: Vec<OptionSpec>,
+    tokens: Vec<str>,
+    current_prefix: str,
+) -> ArgumentCompletion {
+    let pending: Option<OptionSpec> = .None
+    let pending_name: str = ""
+    let used: Vec<str> = []
+    let i: u64 = 0u64
+    while i < tokens.len() {
+        let tok: str = tokens[i].clone()
+        let matched: Option<OptionSpec> = .None
+        for spec in specs {
+            if !spec.positional && contains_name(spec.names.clone(), tok.clone()) {
+                matched = .Some(spec.clone())
+                break
+            }
+        }
+        match matched {
+            .Some(spec) => {
+                used.push(tok.clone())
+                if spec.arg_mode != ArgMode.None && i + 1u64 >= tokens.len() {
+                    pending = .Some(spec.clone())
+                    pending_name = tok.clone()
+                } else if spec.arg_mode != ArgMode.None {
+                    // The following token is consumed as the option's argument.
+                    i = i + 1u64
+                }
+            },
+            .None => {
+                used.push(tok.clone())
+            },
+        }
+        i = i + 1u64
+    }
+    match pending {
+        .Some(spec) => complete_action(spec, current_prefix, pending_name),
+        .None => complete_arguments_with_used(specs, current_prefix, used),
+    }
+}

@@ -1,0 +1,563 @@
+/// Completion result construction, grouping, listing, menu navigation and the
+/// `compadd`/`compset`-style mutable completion state.
+namespace completion
+
+/// Description metadata for one candidate group.
+pub struct GroupLabel {
+    pub name: str
+    pub description: str = ""
+}
+
+/// Candidates belonging to one group, with the group's metadata.
+pub struct CandidateGroup {
+    pub name: str
+    pub description: str
+    pub priority: i64
+    pub candidates: Vec<Candidate>
+}
+
+/// Result of completing one shell word.
+pub struct CompletionResult {
+    /// Matching candidates after filtering, deduplication and sorting.
+    pub candidates: Vec<Candidate>
+    /// Candidates grouped for menu/listing display.
+    pub groups: Vec<CandidateGroup>
+    /// Longest common prefix of the insertion texts (or the unquoted pattern
+    /// when nothing matched).
+    pub common_prefix: str
+    /// Replacement range and resulting line.
+    pub insertion: Insertion
+    /// True when more than one candidate matched.
+    pub ambiguous: bool
+    /// True when no candidate matched.
+    pub no_match: bool
+    /// True when a bell should be emitted (no match, or ambiguous with no
+    /// prefix progress).
+    pub bell: bool
+    /// Deterministic grouped listing text.
+    pub listing: str
+}
+
+/// Engine configuration.
+pub struct CompletionOptions {
+    pub matcher: MatcherOptions = MatcherOptions {}
+    pub listing_width: u64 = 0u64
+    /// Honor `Candidate.unique` by appending a trailing space to a sole match
+    /// that does not already end in `/` or a space.
+    pub unique_space: bool = true
+    pub group_labels: Vec<GroupLabel> = []
+}
+
+/// Longest common UTF-8 scalar prefix of a list of strings.
+pub fn common_prefix(strings: Vec<str>) -> str {
+    if strings.is_empty() {
+        return ""
+    }
+    let first: str = strings[0].clone()
+    if strings.len() == 1u64 {
+        return first
+    }
+    let max_len: u64 = first.len()
+    for s in strings {
+        if s.len() < max_len {
+            max_len = s.len()
+        }
+    }
+    let i: u64 = 0u64
+    let all_same: bool = true
+    while i < max_len && all_same {
+        let b: u8 = first.byte(i)
+        for s in strings {
+            if s.byte(i) != b {
+                all_same = false
+                break
+            }
+        }
+        if all_same {
+            i = i + 1u64
+        }
+    }
+    let boundary: u64 = std.text.floor_char_boundary(first, i)
+    first[0u64..boundary].clone()
+}
+
+priv fn scalar_count(s: str) -> u64 {
+    let n: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        i = i + std.text.decode_char(s, i).len
+        n = n + 1u64
+    }
+    n
+}
+
+priv fn group_description(name: str, labels: Vec<GroupLabel>) -> str {
+    for l in labels {
+        if l.name == name {
+            return l.description.clone()
+        }
+    }
+    ""
+}
+
+/// Groups already-sorted candidates by `Candidate.group`, preserving first
+/// appearance order. Group priority is the maximum priority of its members.
+pub fn group_candidates(
+    candidates: Vec<Candidate>,
+    labels: Vec<GroupLabel>,
+) -> Vec<CandidateGroup> {
+    let groups: Vec<CandidateGroup> = []
+    for c in candidates {
+        let found: Option<u64> = .None
+        let i: u64 = 0u64
+        while i < groups.len() {
+            if groups[i].name == c.group {
+                found = .Some(i)
+                break
+            }
+            i = i + 1u64
+        }
+        match found {
+            .None => {
+                let desc: str = group_description(c.group.clone(), labels.clone())
+                let members: Vec<Candidate> = [c.clone()]
+                groups.push(CandidateGroup {
+                    name: c.group.clone()
+                    description: desc
+                    priority: c.priority
+                    candidates: members
+                })
+            },
+            .Some(idx) => {
+                groups[idx].candidates.push(c.clone())
+                if c.priority > groups[idx].priority {
+                    groups[idx].priority = c.priority
+                }
+            },
+        }
+    }
+    groups
+}
+
+/// Formats grouped candidates into a deterministic listing. Each non-default
+/// group with a description or name gets a `label:` header; every candidate is
+/// shown with its display text padded to a common width (scalar count, not
+/// terminal cell width) followed by its description when present.
+pub fn format_listing(groups: Vec<CandidateGroup>, width: u64) -> str {
+    let path_out = std.text.with_capacity(64u64)
+    let auto_width: u64 = if width > 0u64 {
+        width
+    } else {
+        let maxw: u64 = 0u64
+        for g in groups {
+            for c in g.candidates {
+                let w: u64 = scalar_count(Candidate.display_text(c.clone()))
+                if w > maxw {
+                    maxw = w
+                }
+            }
+        }
+        maxw + 2u64
+    }
+    for g in groups {
+        if !g.description.is_empty() || g.name != "default" {
+            let label: str = if g.description.is_empty() { g.name.clone() } else { g.description.clone() }
+            path_out.push(label)
+            path_out.push(":\n")
+        }
+        for c in g.candidates {
+            path_out.push("  ")
+            let disp: str = Candidate.display_text(c.clone())
+            path_out.push(disp.clone())
+            let w: u64 = scalar_count(disp)
+            let pad: u64 = if w < auto_width { auto_width - w } else { 1u64 }
+            let k: u64 = 0u64
+            while k < pad {
+                path_out.push(" ")
+                k = k + 1u64
+            }
+            if !c.description.is_empty() {
+                path_out.push(c.description.clone())
+            }
+            path_out.push("\n")
+        }
+    }
+    path_out
+}
+
+/// Completion engine holding default options. A fresh engine with default
+/// options behaves like `complete`.
+pub struct CompletionEngine {
+    pub options: CompletionOptions
+}
+
+/// Engine with default options.
+pub fn CompletionEngine.new() -> CompletionEngine {
+    CompletionEngine { options: CompletionOptions {} }
+}
+
+/// Engine with explicit options.
+pub fn CompletionEngine.with_options(options: CompletionOptions) -> CompletionEngine {
+    CompletionEngine { options: options.clone() }
+}
+
+/// Runs completion for `ctx` over `candidates`.
+pub fn complete_with(
+    ctx: CompletionContext,
+    candidates: Vec<Candidate>,
+    options: CompletionOptions,
+) -> CompletionResult {
+    let pattern: str = context_unquoted_prefix(ctx.clone())
+    let opts: MatcherOptions = options.matcher.clone()
+    let filtered: Vec<Candidate> = filter_candidates(pattern.clone(), candidates, opts)
+    let groups: Vec<CandidateGroup> = group_candidates(filtered.clone(), options.group_labels.clone())
+    let listing: str = format_listing(groups.clone(), options.listing_width)
+    if filtered.is_empty() {
+        let ins: Insertion = apply_insertion(ctx.clone(), ctx.prefix.clone())
+        return CompletionResult {
+            candidates: filtered
+            groups
+            common_prefix: pattern
+            insertion: ins
+            ambiguous: false
+            no_match: true
+            bell: true
+            listing
+        }
+    }
+    if filtered.len() == 1u64 {
+        let c: Candidate = filtered[0].clone()
+        let base: str = Candidate.insertion_text(c.clone())
+        let add_space: bool = c.unique && options.unique_space && !base.ends_with("/") && !base.ends_with(" ")
+        let did: str = render_for_quote(base.clone(), ctx.quote)
+        let rendered: str = if add_space {
+            let joined = std.text.with_capacity(did.len() + 1u64)
+            joined.push(did)
+            joined.push(" ")
+            joined
+        } else {
+            did
+        }
+        let text: str = if add_space {
+            let joined = std.text.with_capacity(base.len() + 1u64)
+            joined.push(base)
+            joined.push(" ")
+            joined
+        } else {
+            base
+        }
+        let ins: Insertion = apply_insertion(ctx.clone(), rendered)
+        return CompletionResult {
+            candidates: filtered
+            groups
+            common_prefix: text
+            insertion: ins
+            ambiguous: false
+            no_match: false
+            bell: false
+            listing
+        }
+    }
+    let texts: Vec<str> = []
+    for c in filtered {
+        texts.push(Candidate.insertion_text(c.clone()))
+    }
+    let lcp: str = common_prefix(texts)
+    let rendered: str = render_for_quote(lcp.clone(), ctx.quote)
+    let ins: Insertion = apply_insertion(ctx.clone(), rendered)
+    let progress: bool = lcp.len() > pattern.len()
+    let bell: bool = !progress
+    CompletionResult {
+        candidates: filtered
+        groups
+        common_prefix: lcp
+        insertion: ins
+        ambiguous: true
+        no_match: false
+        bell
+        listing
+    }
+}
+
+/// Runs completion with default options.
+pub fn complete(ctx: CompletionContext, candidates: Vec<Candidate>) -> CompletionResult {
+    complete_with(ctx, candidates, CompletionOptions {})
+}
+
+/// Runs completion through a `CompletionEngine`.
+pub fn CompletionEngine.run(
+    eng: CompletionEngine,
+    ctx: CompletionContext,
+    candidates: Vec<Candidate>,
+) -> CompletionResult {
+    complete_with(ctx, candidates, eng.options)
+}
+
+// ---------------------------------------------------------------------------
+// Menu navigation
+// ---------------------------------------------------------------------------
+
+/// Menu-completion cursor over a fixed candidate list. Selection starts
+/// inactive; `next`/`prev` activate it and wrap around the candidate list.
+pub struct MenuState {
+    candidates: Vec<Candidate>
+    index: u64
+    original: str
+    active: bool
+}
+
+/// Inactive menu over `candidates` whose original text is `original`.
+pub fn MenuState.new(candidates: Vec<Candidate>, original: str) -> MenuState {
+    MenuState {
+        candidates: candidates.clone()
+        index: 0u64
+        original: original.clone()
+        active: false
+    }
+}
+
+/// Number of candidates in the menu.
+pub fn MenuState.len(m: MenuState) -> u64 {
+    m.candidates.len()
+}
+
+/// Whether menu navigation is active.
+pub fn MenuState.is_active(m: MenuState) -> bool {
+    m.active
+}
+
+/// The original text passed to `new` (used when leaving the menu).
+pub fn MenuState.original(m: MenuState) -> str {
+    m.original.clone()
+}
+
+/// Current candidate, or `.None` when inactive or empty.
+pub fn MenuState.current(m: MenuState) -> Option<Candidate> {
+    if !m.active || m.candidates.is_empty() {
+        return .None
+    }
+    match m.candidates.get_cloned(m.index) {
+        .Some(c) => .Some(c),
+        .None => .None,
+    }
+}
+
+/// Selects the next candidate, wrapping around. Returns `.None` when empty.
+pub fn MenuState.next(mut m: MenuState) -> Option<Candidate> {
+    if m.candidates.is_empty() {
+        return .None
+    }
+    if !m.active {
+        m.active = true
+        m.index = 0u64
+    } else {
+        m.index = (m.index + 1u64) % m.candidates.len()
+    }
+    MenuState.current(m)
+}
+
+/// Selects the previous candidate, wrapping around. From inactive state this
+/// selects the last candidate. Returns `.None` when empty.
+pub fn MenuState.prev(mut m: MenuState) -> Option<Candidate> {
+    if m.candidates.is_empty() {
+        return .None
+    }
+    if !m.active {
+        m.active = true
+        m.index = m.candidates.len() - 1u64
+    } else if m.index == 0u64 {
+        m.index = m.candidates.len() - 1u64
+    } else {
+        m.index = m.index - 1u64
+    }
+    MenuState.current(m)
+}
+
+/// Selects a specific index (wrapping modulo length) and activates the menu.
+pub fn MenuState.select(mut m: MenuState, index: u64) -> Option<Candidate> {
+    if m.candidates.is_empty() {
+        return .None
+    }
+    m.active = true
+    m.index = index % m.candidates.len()
+    MenuState.current(m)
+}
+
+/// Index of the current candidate, or `.None` when inactive/empty.
+pub fn MenuState.index(m: MenuState) -> Option<u64> {
+    if !m.active || m.candidates.is_empty() { .None } else { .Some(m.index) }
+}
+
+/// Insertion text of the current candidate, or `.None`.
+pub fn MenuState.selected_text(m: MenuState) -> Option<str> {
+    match MenuState.current(m) {
+        .Some(c) => .Some(Candidate.insertion_text(c)),
+        .None => .None,
+    }
+}
+
+/// Applies the current menu candidate to `ctx`, respecting quoting. Returns
+/// `.None` when no candidate is selected.
+pub fn MenuState.apply_current(m: MenuState, ctx: CompletionContext) -> Option<Insertion> {
+    match MenuState.selected_text(m) {
+        .Some(text) => {
+            let rendered: str = render_for_quote(text, ctx.quote)
+            let ins: Insertion = apply_insertion(ctx, rendered)
+            return .Some(ins)
+        },
+        .None => .None,
+    }
+}
+
+/// Deactivates the menu and resets the selection index.
+pub fn MenuState.clear(mut m: MenuState) {
+    m.active = false
+    m.index = 0u64
+}
+
+// ---------------------------------------------------------------------------
+// compadd / compset-like state
+// ---------------------------------------------------------------------------
+
+/// Mutable completion state modelled after zsh's `compset`/`compadd` builtins:
+/// context name, current group/description, matching prefix, matcher spec and
+/// accumulated candidate list.
+pub struct CompState {
+    pub context_name: str = ""
+    pub group: str = "default"
+    pub group_description: str = ""
+    pub prefix: str = ""
+    pub matcher: str = ""
+    pub candidates: Vec<Candidate> = []
+    pub group_labels: Vec<GroupLabel> = []
+}
+
+/// Fresh empty completion state.
+pub fn CompState.new() -> CompState {
+    CompState {}
+}
+
+/// `compset -A context`: sets the context name.
+pub fn CompState.set_context(mut s: CompState, name: str) {
+    s.context_name = name.clone()
+}
+
+/// `compset -g group`: selects the group for subsequently added candidates and
+/// remembers its description if one was set earlier.
+pub fn CompState.set_group(mut s: CompState, group: str) {
+    s.group = group.clone()
+    s.group_description = ""
+    for l in s.group_labels {
+        if l.name == group {
+            s.group_description = l.description.clone()
+        }
+    }
+}
+
+/// `compset -d desc`: sets the description for the current group.
+pub fn CompState.set_description(mut s: CompState, description: str) {
+    s.group_description = description.clone()
+    let found: bool = false
+    let i: u64 = 0u64
+    while i < s.group_labels.len() {
+        if s.group_labels[i].name == s.group {
+            s.group_labels[i].description = description.clone()
+            found = true
+            break
+        }
+        i = i + 1u64
+    }
+    if !found {
+        s.group_labels.push(GroupLabel {
+            name: s.group.clone()
+            description: description.clone()
+        })
+    }
+}
+
+/// `compset -P prefix`: sets the prefix stripped before matching.
+pub fn CompState.set_prefix(mut s: CompState, prefix: str) {
+    s.prefix = prefix.clone()
+}
+
+/// `compset -M matcher`: sets the matcher spec string used by `matches`.
+pub fn CompState.set_matcher(mut s: CompState, matcher: str) {
+    s.matcher = matcher.clone()
+}
+
+/// Adds one candidate, assigning the current group when the candidate uses the
+/// default group. Duplicates (same insertion text) are rejected unless the new
+/// candidate has a higher priority, in which case it replaces the old one.
+/// Returns `true` when the candidate is now present because of this call.
+pub fn CompState.add(mut s: CompState, c: Candidate) -> bool {
+    let mut_c: Candidate = c.clone()
+    if mut_c.group == "default" && s.group != "default" {
+        mut_c.group = s.group.clone()
+    }
+    let key: str = Candidate.insertion_text(mut_c.clone())
+    let i: u64 = 0u64
+    while i < s.candidates.len() {
+        if Candidate.insertion_text(s.candidates[i].clone()) == key {
+            if mut_c.priority > s.candidates[i].priority {
+                s.candidates[i] = mut_c
+                return true
+            }
+            return false
+        }
+        i = i + 1u64
+    }
+    s.candidates.push(mut_c)
+    true
+}
+
+/// Adds a candidate name with a kind and optional description.
+pub fn CompState.add_named(
+    mut s: CompState,
+    name: str,
+    kind: CandidateKind,
+    description: str,
+) -> bool {
+    let c = Candidate {
+        name: name.clone()
+        description: description.clone()
+        kind
+    }
+    CompState.add(mut s, c)
+}
+
+/// Adds many candidates, returning how many were newly accepted.
+pub fn CompState.add_all(mut s: CompState, cands: Vec<Candidate>) -> u64 {
+    let n: u64 = 0u64
+    for c in cands {
+        if CompState.add(mut s, c) {
+            n = n + 1u64
+        }
+    }
+    n
+}
+
+/// Filters the accumulated candidates against `pattern` (or `s.prefix` when
+/// `pattern` is empty) using `s.matcher`.
+pub fn CompState.matches(s: CompState, pattern: str) -> Vec<Candidate> {
+    let pat: str = if pattern.is_empty() { s.prefix.clone() } else { pattern.clone() }
+    let opts = MatcherOptions { matcher_spec: s.matcher.clone() }
+    filter_candidates(pat, s.candidates.clone(), opts)
+}
+
+/// Runs the engine over the accumulated candidates. The state's matcher spec
+/// and group labels are used unless `options` already specifies a matcher or
+/// labels.
+pub fn CompState.complete(
+    s: CompState,
+    ctx: CompletionContext,
+    options: CompletionOptions,
+) -> CompletionResult {
+    let mut_opts: CompletionOptions = options.clone()
+    if mut_opts.matcher.matcher_spec.is_empty() {
+        mut_opts.matcher.matcher_spec = s.matcher.clone()
+    }
+    if mut_opts.group_labels.is_empty() {
+        mut_opts.group_labels = s.group_labels.clone()
+    }
+    complete_with(ctx, s.candidates.clone(), mut_opts)
+}
