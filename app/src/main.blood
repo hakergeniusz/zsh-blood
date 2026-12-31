@@ -43,6 +43,7 @@ pub struct CliInvocation {
     pub options: Vec<(str, bool)>
     pub force_interactive: bool
     pub no_rcs: bool
+    pub emulate_mode: str
 }
 
 fn with_options(move inv: CliInvocation, move opts: Vec<(str, bool)>) -> CliInvocation {
@@ -75,6 +76,7 @@ pub fn cli_version() -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        emulate_mode: "",
     }
 }
 
@@ -91,6 +93,7 @@ pub fn cli_help() -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        emulate_mode: "",
     }
 }
 
@@ -108,6 +111,7 @@ pub fn cli_usage(message: str, code: u8) -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        emulate_mode: "",
     }
 }
 
@@ -124,6 +128,7 @@ pub fn cli_command(command: str, name: str, positional: Vec<str>) -> CliInvocati
         options: [],
         force_interactive: false,
         no_rcs: false,
+        emulate_mode: "",
     }
 }
 
@@ -141,6 +146,7 @@ pub fn cli_script(script: str, positional: Vec<str>) -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        emulate_mode: "",
     }
 }
 
@@ -158,6 +164,7 @@ pub fn cli_stdin(positional: Vec<str>) -> CliInvocation {
         options: [],
         force_interactive: false,
         no_rcs: false,
+        emulate_mode: "",
     }
 }
 
@@ -359,6 +366,10 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
     env.positional = invocation.positional.clone()
     let inherited = std.sys.Env.vars()
     env.import_environment(inherited)
+    if invocation.emulate_mode.len() > 0 {
+        let emode = exec.zshb_norm_emulation_mode(invocation.emulate_mode.clone())
+        exec.zshb_install_emulation(mut env, emode, true)
+    }
     for opt in invocation.options.clone() {
         let raw = opt.0.clone()
         let on = opt.1
@@ -418,6 +429,11 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
         }
     }
 
+    if invocation.mode == CliMode.Script && invocation.script.len() > 0 {
+        env.vars.insert("__zshb_script_path".clone(), core.Variable.Scalar {
+            value: invocation.script.clone(), exported: false, readonly: false,
+        })
+    }
     let status = exec.run_script(env, script)
     normalize_status(status)
 }
@@ -684,6 +700,18 @@ pub fn repl_editor_config(history_path: str) -> lineedit.EditorConfig {
     }
 }
 
+/// Let the terminal reader drain a command's output before the next prompt is
+/// written, so prompt bytes do not coalesce with command output on a PTY.
+fn repl_prompt_yield() needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sleep".clone())
+    std.sys.arg(mut cmd, "0.005".clone())
+    try {
+        let _out = std.sys.Process.run_status(cmd)?
+    } catch {
+        _ => {}
+    }
+}
+
 /// Persistent interactive loop. One `core.Env` survives across commands so
 /// variables, functions, options, status and cwd carry over.
 pub fn run_interactive(invocation: CliInvocation) -> u8
@@ -709,6 +737,7 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
     loop {
         let continuation = pending.len() > 0
         let prompt = current_prompt(env, host_fallback.clone(), continuation)
+        repl_prompt_yield()
         let result = editor.read_line(prompt) catch { _ => {
             let _ = (try editor.save_history()).is_ok()
             std.sys.Stdio.eprintln("zsh-blood: failed to read input")
@@ -773,11 +802,52 @@ pub fn run_interactive(invocation: CliInvocation) -> u8
 }
 
 /// Process entry point. The returned `u8` is the process exit status.
+fn zshb_argv0_path() -> str needs { std.sys.Env } {
+    match std.os.argv0_bytes() {
+        .Some(b) => std.text.from_utf8_lossy(b.view_of()),
+        .None => "zsh-blood".clone(),
+    }
+}
+
 pub fn main() -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let args = std.os.args()
-    let invocation = parse_cli(args)
+    // `--emulate MODE` must be the very first command-line token; zsh treats
+    // it as an emulation reset applied before the remaining options.
+    let emulate_mode = ""
+    let rest_args: Vec<str> = Vec.new<str>()
+    let seen_other = false
+    let ai: u64 = 0
+    while ai < args.len() {
+        let tok = args[ai].clone()
+        if tok == "--emulate" {
+            if ai != 0 && !seen_other {
+                std.sys.Stdio.eprintln("${zshb_argv0_path()}: --emulate: must precede other options")
+                return 1
+            }
+            if ai != 0 {
+                std.sys.Stdio.eprintln("${zshb_argv0_path()}: --emulate: must precede other options")
+                return 1
+            }
+            if ai + 1 >= args.len() {
+                std.sys.Stdio.eprintln("${zshb_argv0_path()}: --emulate: argument required")
+                return 1
+            }
+            emulate_mode = args[ai + 1].clone()
+            ai += 2
+            continue
+        }
+        if tok != "--" {
+            seen_other = true
+        }
+        rest_args.push(tok)
+        ai += 1
+    }
+    let invocation = parse_cli(rest_args)
+    if emulate_mode.len() > 0 {
+        invocation.emulate_mode = emulate_mode
+    }
 
     if invocation.mode == CliMode.Version {
         return write_stdout("$VERSION\n")

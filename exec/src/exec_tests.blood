@@ -367,3 +367,39 @@ test "stage4 lineno context calculation" {
     env_set_scalar(mut env, "__zshb_ctx_override".clone(), "4".clone(), false)
     assert zshb_compute_lineno(env) == 4
 }
+
+test "hash builtin manages named directories" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        assert zshb_builtin_hash(mut env, ["-d", "one=/first", "two=/second"], mut out, mut err).status == 0
+        let out2 = ""
+        let err2 = ""
+        assert zshb_builtin_hash(mut env, ["-d"], mut out2, mut err2).status == 0
+        assert out2 == "one=/first\ntwo=/second\n"
+        let out3 = ""
+        let err3 = ""
+        assert zshb_builtin_hash(mut env, ["-dm", "t*"], mut out3, mut err3).status == 0
+        assert out3 == "two=/second\n"
+        let out4 = ""
+        let err4 = ""
+        assert zshb_builtin_hash(mut env, ["-dL"], mut out4, mut err4).status == 0
+        assert out4.contains("hash -d one=/first")
+    }
+}
+
+test "shift pop and array forms" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        env.positional = ["a", "b", "c", "d"]
+        assert apply_shift(mut env, ["-p", "2"]) == 0
+        assert env.positional.len() == 2
+        assert env.positional[0] == "a"
+        assert env.positional[1] == "b"
+        let arr: Vec<str> = ["w", "x", "y", "z"]
+        env.vars.insert("arr", core.Variable.Array { values: arr, exported: false, readonly: false })
+        assert apply_shift(mut env, ["2", "arr"]) == 0
+        assert env.get_array("arr") == .Some(["y".clone(), "z".clone()])
+    }
+}

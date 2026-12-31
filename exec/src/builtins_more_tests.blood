@@ -795,3 +795,59 @@ test "bm_history_lists_pushed_entries" {
     assert r.status == 0
     assert r.out.contains("echo hi")
 }
+
+test "bm_read_array_and_keys" {
+    let env = core.Env.new()
+    let r = builtin_read(mut env, ["-A", "arr"], "one two three\n")
+    assert r.status == 0
+    let vals = env.get_array("arr") ?? []
+    assert vals.len() == 3
+    assert vals[0] == "one"
+    assert vals[2] == "three"
+    let env2 = core.Env.new()
+    let r2 = builtin_read(mut env2, ["-k3"], "foo:bar\n")
+    assert r2.status == 0
+    assert env2.get_scalar("REPLY") == .Some("foo")
+    let env3 = core.Env.new()
+    let r3 = builtin_read(mut env3, ["-Ae", "arr"], "a b\n")
+    assert r3.status == 0
+    assert r3.output == "a\nb\n"
+    assert env3.get_array("arr") == .None
+}
+
+test "bm_read_yes_no_and_echo" {
+    let env = core.Env.new()
+    let r = builtin_read(mut env, ["-q"], "y")
+    assert r.status == 0
+    assert env.get_scalar("REPLY") == .Some("y")
+    let env2 = core.Env.new()
+    let r2 = builtin_read(mut env2, ["-q"], "N")
+    assert r2.status == 1
+    let env3 = core.Env.new()
+    let r3 = builtin_read(mut env3, ["-e"], "hello\n")
+    assert r3.output == "hello\n"
+    assert env3.get_scalar("REPLY") == .None
+}
+
+test "bm_getopts_plus_variant_and_errors" {
+    let env = core.Env.new()
+    env.positional = ["-a", "+b"]
+    let st = GetoptsState.new()
+    let a = builtin_getopts(mut env, [":ab", "o"], mut st)
+    assert a.opt == "a"
+    let b = builtin_getopts(mut env, [":ab", "o"], mut st)
+    assert b.opt == "+b"
+    let env2 = core.Env.new()
+    env2.positional = ["+c"]
+    let st2 = GetoptsState.new()
+    let c = builtin_getopts(mut env2, ["abc:", "o"], mut st2)
+    assert c.status == 0
+    assert c.opt == "?"
+    assert c.err.contains("argument expected after +c option")
+    let env3 = core.Env.new()
+    env3.positional = ["+x"]
+    let st3 = GetoptsState.new()
+    let x = builtin_getopts(mut env3, ["a", "o"], mut st3)
+    assert x.opt == "?"
+    assert x.err.contains("bad option: +x")
+}

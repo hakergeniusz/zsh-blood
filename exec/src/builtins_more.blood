@@ -274,6 +274,7 @@ pub struct ReadResult {
     pub emit_prompt: bool
     pub remaining: str
     pub assignments: Vec<(str, str)>
+    pub output: str
 }
 
 struct BmReadArgs {
@@ -286,6 +287,14 @@ struct BmReadArgs {
     prompt_from_flag: bool
     status: i32
     err: str
+    array_mode: bool
+    nchars: i64
+    keys_mode: bool
+    yesno: bool
+    echo_mode: bool
+    echo_assign: bool
+    zle: bool
+    test_first: bool
 }
 
 struct BmRec {
@@ -304,6 +313,14 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
     let prompt_from_flag = false
     let status = 0
     let err = ""
+    let array_mode = false
+    let nchars: i64 = 1
+    let keys_mode = false
+    let yesno = false
+    let echo_mode = false
+    let echo_assign = false
+    let zle = false
+    let test_first = false
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
@@ -317,11 +334,10 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
             while j < a.len() {
                 let c = a.byte(j)
                 if c == 114 {
-                    // -r raw: backslash is literal, no continuation/quoting.
                     raw = true
                     j += 1
                 } else if c == 65 || c == 97 {
-                    // -A / -a array (accepted; scalar fallback documented)
+                    array_mode = true
                     j += 1
                 } else if c == 112 {
                     if bash_prompt {
@@ -334,35 +350,66 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
                             consume_next = true
                         }
                     } else {
-                        // zsh: -p reads from the coprocess, not a prompt.
                         coprocess = true
                     }
                     j += 1
                 } else if c == 100 {
-                    // -d delimiter
                     has_delim = true
                     if j + 1 < a.len() {
                         delim = a.byte(j + 1)
                         j = a.len()
                     } else if i + 1 < args.len() {
                         let dv = args[i + 1].clone()
-                        delim = dv.byte(0)
+                        delim = if dv.len() > 0 { dv.byte(0) } else { 0 }
                         consume_next = true
                         j += 1
                     } else {
                         j += 1
                     }
-                } else if c == 117 || c == 116 || c == 107 {
-                    // -u fd, -t timeout, -k chars: accepted, value skipped.
+                } else if c == 107 {
+                    keys_mode = true
+                    if j + 1 < a.len() {
+                        let rest = bm_slice(a, j + 1, a.len())
+                        nchars = bm_int_or(rest, 1)
+                        j = a.len()
+                    } else if i + 1 < args.len() && bm_all_decimal_pub(args[i + 1].clone()) {
+                        nchars = bm_int_or(args[i + 1].clone(), 1)
+                        consume_next = true
+                        j += 1
+                    } else {
+                        nchars = 1
+                        j += 1
+                    }
+                } else if c == 117 {
                     if j + 1 < a.len() {
                         j = a.len()
                     } else {
                         consume_next = true
                         j += 1
                     }
-                } else if c == 115 || c == 122 || c == 113 || c == 101 || c == 69 ||
-                    c == 99 || c == 108 || c == 110 {
-                    // -s -z -q -e -E -c -l -n: accepted no-ops for our pure read.
+                } else if c == 116 {
+                    test_first = true
+                    if j + 1 < a.len() {
+                        j = a.len()
+                    } else if i + 1 < args.len() && bm_float_or_dec_pub(args[i + 1].clone()) {
+                        consume_next = true
+                        j += 1
+                    } else {
+                        j += 1
+                    }
+                } else if c == 113 {
+                    yesno = true
+                    j += 1
+                } else if c == 101 {
+                    echo_mode = true
+                    j += 1
+                } else if c == 69 {
+                    echo_assign = true
+                    j += 1
+                } else if c == 122 {
+                    zle = true
+                    j += 1
+                } else if c == 115 || c == 99 || c == 108 || c == 110 {
                     j += 1
                 } else {
                     let mb = std.bytes.Bytes.new()
@@ -372,6 +419,8 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
                         names: Vec.new<str>(), raw: false, delim: 10, has_delim: false,
                         coprocess: false, prompt: "", prompt_from_flag: false,
                         status: 1, err: mb.into_str_lossy(),
+                        array_mode: false, nchars: 1, keys_mode: false, yesno: false,
+                        echo_mode: false, echo_assign: false, zle: false, test_first: false,
                     }
                 }
             }
@@ -392,7 +441,11 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
     }
     let names = Vec.new<str>()
     if raw_names.len() == 0 {
-        names.push("REPLY")
+        if array_mode {
+            names.push("reply")
+        } else {
+            names.push("REPLY")
+        }
     } else {
         let first = raw_names[0].clone()
         if first.contains("?") {
@@ -410,17 +463,45 @@ fn bm_read_parse(args: Vec<str>, bash_prompt: bool) -> BmReadArgs {
         } else {
             names.push(first)
         }
-        let m: u64 = 1
-        while m < raw_names.len() {
-            names.push(raw_names[m].clone())
-            m += 1
+        if !array_mode {
+            let m: u64 = 1
+            while m < raw_names.len() {
+                names.push(raw_names[m].clone())
+                m += 1
+            }
         }
     }
     BmReadArgs {
         names: names, raw: raw, delim: delim, has_delim: has_delim,
         coprocess: coprocess, prompt: prompt, prompt_from_flag: prompt_from_flag,
         status: status, err: err,
+        array_mode: array_mode, nchars: nchars, keys_mode: keys_mode, yesno: yesno,
+        echo_mode: echo_mode, echo_assign: echo_assign, zle: zle, test_first: test_first,
     }
+}
+
+fn bm_all_decimal_pub(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48 || c > 57 { return false }
+        i += 1
+    }
+    true
+}
+
+fn bm_float_or_dec_pub(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    let dots: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c >= 48 && c <= 57 { i += 1; continue }
+        if c == 46 && dots == 0 { dots = 1; i += 1; continue }
+        return false
+    }
+    true
 }
 
 /// Extract one logical record, applying backslash quoting / line continuation
@@ -582,6 +663,26 @@ fn bm_extract(data: [u8], cls: [u8], start: u64) -> (str, u64) {
 /// Core `read` implementation. `bash_prompt` opts into the bash-style
 /// `read -p PROMPT`; the default follows zsh where `-p` means coprocess.
 /// `interactive` controls whether the zsh `name?prompt` text is emitted.
+fn bm_array_fields(data: [u8], cls: [u8]) -> Vec<str> {
+    let out = Vec.new<str>()
+    let n = data.len()
+    let pos: u64 = 0
+    while pos < n {
+        while pos < n && cls[pos] == 1 { pos += 1 }
+        if pos >= n { break }
+        if cls[pos] == 2 {
+            pos += 1
+            continue
+        }
+        let got = bm_extract(data, cls, pos)
+        out.push(got.0)
+        let next = got.1
+        if next <= pos { break }
+        pos = next
+    }
+    out
+}
+
 pub fn builtin_read_cfg(
     mut env: core.Env,
     args: Vec<str>,
@@ -595,17 +696,16 @@ pub fn builtin_read_cfg(
         return ReadResult {
             status: 1, fatal: false, err: plan.err, shell_level: false,
             prompt: "", emit_prompt: false, remaining: "", assignments: empty_assigns,
+            output: "",
         }
     }
     if plan.coprocess {
         return ReadResult {
             status: 1, fatal: false, err: "-p: no coprocess", shell_level: false,
             prompt: "", emit_prompt: false, remaining: "", assignments: Vec.new<(str, str)>(),
+            output: "",
         }
     }
-    let ifs = env.ifs_value()
-    let rec = bm_build_record(input, plan.raw, plan.delim)
-    let cls = bm_classify(rec.data.view_of(), rec.quoted.view_of(), ifs)
 
     // Readonly targets are rejected before any mutation (zsh aborts the
     // non-interactive script with a shell-level read-only error).
@@ -618,17 +718,146 @@ pub fn builtin_read_cfg(
                 status: 1, fatal: true, err: msg, shell_level: true,
                 prompt: "", emit_prompt: false, remaining: "",
                 assignments: Vec.new<(str, str)>(),
+                output: "",
             }
         }
         ri += 1
     }
 
-    let assigns = Vec.new<(str, str)>()
+    let emit = if plan.prompt_from_flag {
+        plan.prompt.len() > 0
+    } else {
+        interactive && plan.prompt.len() > 0
+    }
+    let first_name = if plan.names.len() > 0 { plan.names[0].clone() } else { "REPLY".clone() }
+    let assignments = Vec.new<(str, str)>()
+    let output = ""
+
+    // -q: read one character and report whether it was y/Y.  -q cancels -k/-z.
+    if plan.yesno {
+        let consumed: u64 = if input.len() > 0 { 1 } else { 0 }
+        if consumed == 0 {
+            return ReadResult {
+                status: 2, fatal: false, err: "", shell_level: false,
+                prompt: plan.prompt, emit_prompt: emit, remaining: "",
+                assignments: assignments, output: "",
+            }
+        }
+        let ch = input.byte(0)
+        let yes = ch == 121 || ch == 89
+        let val = if yes { "y" } else { "n" }
+        let exported = env.is_exported(first_name.clone())
+        env.vars.insert(first_name.clone(), core.Variable.Scalar {
+            value: val.clone(), exported: exported, readonly: false,
+        })
+        assignments.push((first_name, val.clone()))
+        return ReadResult {
+            status: if yes { 0 } else { 1 }, fatal: false, err: "", shell_level: false,
+            prompt: plan.prompt, emit_prompt: emit,
+            remaining: bm_slice(input, 1, input.len()),
+            assignments: assignments, output: "",
+        }
+    }
+
+    // -z: pop one entry from the editor buffer stack (print -z pushes there).
+    if plan.zle && !plan.keys_mode && !plan.yesno {
+        let stack: Vec<str> = match env.vars.lookup("__zshb_zle_stack") {
+            .Some(.Array { values, .. }) => values.clone(),
+            _ => Vec.new<str>(),
+        }
+        if stack.len() == 0 {
+            return ReadResult {
+                status: 1, fatal: false, err: "", shell_level: false,
+                prompt: plan.prompt, emit_prompt: emit, remaining: input.clone(),
+                assignments: assignments, output: "",
+            }
+        }
+        let idx = stack.len() - 1
+        let val = stack[idx].clone()
+        let kept = stack.slice(0, idx)
+        env.vars.insert("__zshb_zle_stack".clone(), core.Variable.Array {
+            values: kept, exported: false, readonly: false,
+        })
+        if !plan.echo_mode {
+            let exported = env.is_exported(first_name.clone())
+            env.vars.insert(first_name.clone(), core.Variable.Scalar {
+                value: val.clone(), exported: exported, readonly: false,
+            })
+            assignments.push((first_name, val.clone()))
+        }
+        return ReadResult {
+            status: 0, fatal: false, err: "", shell_level: false,
+            prompt: plan.prompt, emit_prompt: emit, remaining: input.clone(),
+            assignments: assignments, output: output,
+        }
+    }
+
+    // -k: read a fixed number of characters with no word splitting.
+    if plan.keys_mode {
+        let want = if plan.nchars < 0 { 0 } else { plan.nchars.to_u64() }
+        let n = input.len()
+        let take = if want < n { want } else { n }
+        let val = bm_slice(input, 0, take)
+        if plan.echo_mode || plan.echo_assign {
+            output.push(val.clone())
+            output.push("\n")
+        }
+        if !plan.echo_mode {
+            let exported = env.is_exported(first_name.clone())
+            env.vars.insert(first_name.clone(), core.Variable.Scalar {
+                value: val.clone(), exported: exported, readonly: false,
+            })
+            assignments.push((first_name, val.clone()))
+        }
+        let status = if take == want && take > 0 { 0 } else if take > 0 { 0 } else { 1 }
+        return ReadResult {
+            status: status, fatal: false, err: "", shell_level: false,
+            prompt: plan.prompt, emit_prompt: emit,
+            remaining: bm_slice(input, take, input.len()),
+            assignments: assignments, output: output,
+        }
+    }
+
+    if plan.test_first && input.len() == 0 {
+        return ReadResult {
+            status: 1, fatal: false, err: "", shell_level: false,
+            prompt: plan.prompt, emit_prompt: emit, remaining: "",
+            assignments: assignments, output: "",
+        }
+    }
+
+    let ifs = env.ifs_value()
+    let rec = bm_build_record(input, plan.raw, plan.delim)
+    let cls = bm_classify(rec.data.view_of(), rec.quoted.view_of(), ifs)
+
+    if plan.array_mode {
+        let fields = bm_array_fields(rec.data.view_of(), cls.view_of())
+        if plan.echo_mode || plan.echo_assign {
+            for f in fields {
+                output.push(f.clone())
+                output.push("\n")
+            }
+        }
+        if !plan.echo_mode {
+            let exported = env.is_exported(first_name.clone())
+            env.vars.insert(first_name.clone(), core.Variable.Array {
+                values: fields, exported: exported, readonly: false,
+            })
+        }
+        let status = if rec.terminated { 0 } else { 1 }
+        let remaining = bm_slice(input, rec.consumed, input.len())
+        return ReadResult {
+            status: status, fatal: false, err: "", shell_level: false,
+            prompt: plan.prompt, emit_prompt: emit, remaining: remaining,
+            assignments: Vec.new<(str, str)>(), output: output,
+        }
+    }
+
     let nnames = plan.names.len()
     if nnames == 1 {
         let tr = bm_trim_ws(cls.view_of())
         let v = bm_range(rec.data.view_of(), tr.0, tr.1)
-        assigns.push((plan.names[0].clone(), v))
+        assignments.push((plan.names[0].clone(), v))
     } else {
         let pos: u64 = 0
         let k: u64 = 0
@@ -639,41 +868,44 @@ pub fn builtin_read_cfg(
                 let got = bm_extract(rec.data.view_of(), cls.view_of(), pos)
                 let next_pos = got.1
                 let val = got.0
-                assigns.push((nm, val))
+                assignments.push((nm, val))
                 pos = next_pos
             } else {
                 let hi = bm_rtrim_ws(cls.view_of(), pos)
                 let v = bm_range(rec.data.view_of(), pos, hi)
-                assigns.push((nm, v))
+                assignments.push((nm, v))
             }
             k += 1
         }
     }
 
+    if plan.echo_mode || plan.echo_assign {
+        let raw_line = bm_range(rec.data.view_of(), 0, rec.data.len())
+        output.push(raw_line)
+        output.push("\n")
+    }
+
     // Apply assignments to env preserving the export attribute.
-    let ai: u64 = 0
-    while ai < assigns.len() {
-        let nm = assigns[ai].0.clone()
-        let vl = assigns[ai].1.clone()
-        let exported = env.is_exported(nm)
-        env.vars.insert(
-            nm,
-            core.Variable.Scalar { value: vl, exported: exported, readonly: false },
-        )
-        ai += 1
+    if !plan.echo_mode {
+        let ai: u64 = 0
+        while ai < assignments.len() {
+            let nm = assignments[ai].0.clone()
+            let vl = assignments[ai].1.clone()
+            let exported = env.is_exported(nm.clone())
+            env.vars.insert(
+                nm,
+                core.Variable.Scalar { value: vl, exported: exported, readonly: false },
+            )
+            ai += 1
+        }
     }
 
     let status = if rec.terminated { 0 } else { 1 }
     let remaining = bm_slice(input, rec.consumed, input.len())
-    let emit = if plan.prompt_from_flag {
-        plan.prompt.len() > 0
-    } else {
-        interactive && plan.prompt.len() > 0
-    }
     ReadResult {
         status: status, fatal: false, err: "", shell_level: false,
         prompt: plan.prompt, emit_prompt: emit, remaining: remaining,
-        assignments: assigns,
+        assignments: assignments, output: output,
     }
 }
 
@@ -709,7 +941,7 @@ pub struct GetoptsState {
 }
 
 pub fn GetoptsState.new() -> GetoptsState {
-    GetoptsState { optind: 1, idx: 0, off: 1 }
+    GetoptsState { optind: 1, idx: 0, off: 0 }
 }
 
 /// One getopts result. `status` is 0 while an option / `?` / `:` result was
@@ -722,128 +954,125 @@ pub struct GetoptsStep {
     pub err: str
 }
 
-fn bm_opt_known(optstring: str, c: u8) -> bool {
+fn bm_opt_pos(optstring: str, c: u8) -> i64 {
     let i: u64 = 0
     while i < optstring.len() {
         if optstring.byte(i) == c {
-            return true
+            return i.to_i64()
         }
         i += 1
     }
-    false
+    -1
 }
 
 fn bm_opt_takes_arg(optstring: str, c: u8) -> bool {
-    let i: u64 = 0
-    while i < optstring.len() {
-        if optstring.byte(i) == c {
-            if i + 1 < optstring.len() && optstring.byte(i + 1) == 58 {
-                return true
-            }
-            return false
-        }
-        i += 1
-    }
-    false
+    let pos = bm_opt_pos(optstring.clone(), c)
+    if pos < 0 { return false }
+    let i = pos.to_u64()
+    i + 1 < optstring.len() && optstring.byte(i + 1) == 58
 }
 
-/// Advance the cursor by one getopts result, mutating `st` in place. The
-/// returned step carries the option char / OPTARG / OPTIND / diagnostic.
-fn bm_go(optstring: str, argv: Vec<str>, mut st: GetoptsState) -> GetoptsStep {
-    let silent = optstring.len() > 0 && optstring.byte(0) == 58
-    loop {
-        if st.idx >= argv.len() {
-            let endind = argv.len().to_i64() + 1
-            st.optind = endind
-            return GetoptsStep { status: 1, opt: "", optarg: "", optind: endind, err: "" }
-        }
-        let word = argv[st.idx].clone()
-        let wl = word.len()
-        if st.off >= wl {
-            st.idx += 1
-            st.off = 1
-            continue
-        }
-        if st.off == 1 {
-            if wl == 0 || word.byte(0) != 45 || word == "-" {
-                let ei = st.idx.to_i64() + 1
-                st.optind = ei
-                return GetoptsStep { status: 1, opt: "", optarg: "", optind: ei, err: "" }
-            }
-            if word == "--" {
-                st.idx += 1
-                st.off = 1
-                let ei = st.idx.to_i64() + 1
-                st.optind = ei
-                return GetoptsStep { status: 1, opt: "", optarg: "", optind: ei, err: "" }
-            }
-        }
-        let c = word.byte(st.off)
-        st.off += 1
-        let wi = st.idx.to_i64() + 1
-        if !bm_opt_known(optstring, c) {
-            st.optind = wi
-            if silent {
-                return GetoptsStep {
-                    status: 0, opt: "?", optarg: bm_char_str(c), optind: wi, err: "",
-                }
-            }
-            let mb = std.bytes.Bytes.new()
-            mb.push_str("bad option: -")
-            mb.push_byte(c)
-            return GetoptsStep {
-                status: 0, opt: "?", optarg: "", optind: wi, err: mb.into_str_lossy(),
-            }
-        }
-        if bm_opt_takes_arg(optstring, c) {
-            if st.off < wl {
-                let arg = bm_slice(word, st.off, wl)
-                st.idx += 1
-                st.off = 1
-                let ind = wi + 1
-                st.optind = ind
-                return GetoptsStep {
-                    status: 0, opt: bm_char_str(c), optarg: arg, optind: ind, err: "",
-                }
-            } else if st.idx + 1 < argv.len() {
-                let arg = argv[st.idx + 1].clone()
-                st.idx += 2
-                st.off = 1
-                let ind = wi + 2
-                st.optind = ind
-                return GetoptsStep {
-                    status: 0, opt: bm_char_str(c), optarg: arg, optind: ind, err: "",
-                }
-            } else {
-                st.idx += 1
-                st.off = 1
-                st.optind = wi
-                if silent {
-                    return GetoptsStep {
-                        status: 0, opt: ":", optarg: bm_char_str(c), optind: wi, err: "",
-                    }
-                }
-                let mb = std.bytes.Bytes.new()
-                mb.push_str("argument expected after -")
-                mb.push_byte(c)
-                mb.push_str(" option")
-                return GetoptsStep {
-                    status: 0, opt: "?", optarg: "", optind: wi, err: mb.into_str_lossy(),
-                }
-            }
-        }
-        // No-argument option.
-        st.optind = wi
-        return GetoptsStep {
-            status: 0, opt: bm_char_str(c), optarg: "", optind: wi, err: "",
-        }
+/// Advance the cursor by one getopts result, mutating `st` in place. This is
+/// a direct port of zsh's bin_getopts state machine: `optind` is 1-based
+/// `zoptind`, `off` is `optcind` (the next byte in the current word).
+fn bm_go(optstring: str, argv: Vec<str>, mut st: GetoptsState, posix: bool) -> GetoptsStep {
+    let quiet = optstring.len() > 0 && optstring.byte(0) == 58
+    let opts = if quiet { bm_slice(optstring, 1, optstring.len()) } else { optstring.clone() }
+    if st.optind < 1 {
+        st.optind = 1
+        st.off = 0
     }
+    if st.optind.to_u64() > argv.len() {
+        return GetoptsStep { status: 1, opt: "", optarg: "", optind: st.optind, err: "" }
+    }
+    let mut_str = argv.get_cloned((st.optind - 1).to_u64()) ?? ""
+    let mut_len = mut_str.len()
+    if mut_len == 0 {
+        return GetoptsStep { status: 1, opt: "", optarg: "", optind: st.optind, err: "" }
+    }
+    if st.off >= mut_len {
+        st.off = 0
+        let oldz = st.optind
+        st.optind = oldz + 1
+        if oldz.to_u64() >= argv.len() {
+            return GetoptsStep { status: 1, opt: "", optarg: "", optind: st.optind, err: "" }
+        }
+        mut_str = argv.get_cloned(oldz.to_u64()) ?? ""
+        mut_len = mut_str.len()
+    }
+    if st.off == 0 {
+        if mut_len < 2 || (mut_str.byte(0) != 45 && mut_str.byte(0) != 43) {
+            return GetoptsStep { status: 1, opt: "", optarg: "", optind: st.optind, err: "" }
+        }
+        if mut_len == 2 && mut_str.byte(0) == 45 && mut_str.byte(1) == 45 {
+            st.optind += 1
+            return GetoptsStep { status: 1, opt: "", optarg: "", optind: st.optind, err: "" }
+        }
+        st.off += 1
+    }
+    let opch = mut_str.byte(st.off)
+    st.off += 1
+    let plus = mut_str.byte(0) == 43
+    let mb = std.bytes.Bytes.new()
+    if plus { mb.push_byte(43) }
+    mb.push_byte(opch)
+    let opt_value = mb.into_str_lossy()
+    let mb_err = std.bytes.Bytes.new()
+    if plus { mb_err.push_byte(43) } else { mb_err.push_byte(45) }
+    mb_err.push_byte(opch)
+    let opt_err = mb_err.into_str_lossy()
+    let mb_short = std.bytes.Bytes.new()
+    mb_short.push_byte(opch)
+    let opt_short = mb_short.into_str_lossy()
+    let known = bm_opt_pos(opts.clone(), opch) >= 0 && opch != 58
+    if !known {
+        if posix {
+            st.off = 0
+            st.optind += 1
+        }
+        if quiet {
+            let quiet_arg = opt_value.clone()
+            return GetoptsStep { status: 0, opt: "?", optarg: quiet_arg, optind: st.optind, err: "" }
+        }
+        let mb2 = std.bytes.Bytes.new()
+        mb2.push_str("bad option: ")
+        mb2.push_str(opt_err.clone())
+        return GetoptsStep { status: 0, opt: "?", optarg: "", optind: st.optind, err: mb2.into_str_lossy() }
+    }
+    if bm_opt_takes_arg(opts.clone(), opch) {
+        if st.off == mut_len {
+            if st.optind.to_u64() >= argv.len() {
+                if posix {
+                    st.off = 0
+                    st.optind += 1
+                }
+                if quiet {
+                    let quiet_arg = opt_value.clone()
+                    return GetoptsStep { status: 0, opt: ":", optarg: quiet_arg, optind: st.optind, err: "" }
+                }
+                let mb3 = std.bytes.Bytes.new()
+                mb3.push_str("argument expected after ")
+                mb3.push_str(opt_err.clone())
+                mb3.push_str(" option")
+                return GetoptsStep { status: 0, opt: "?", optarg: "", optind: st.optind, err: mb3.into_str_lossy() }
+            }
+            let arg = argv.get_cloned(st.optind.to_u64()) ?? ""
+            st.off = 0
+            st.optind += 2
+            return GetoptsStep { status: 0, opt: opt_value, optarg: arg, optind: st.optind, err: "" }
+        }
+        let arg = bm_slice(mut_str, st.off, mut_len)
+        st.off = 0
+        st.optind += 1
+        return GetoptsStep { status: 0, opt: opt_value, optarg: arg, optind: st.optind, err: "" }
+    }
+    return GetoptsStep { status: 0, opt: opt_value, optarg: "", optind: st.optind, err: "" }
 }
 
 /// Pure getopts step over an explicit argv vector; the cursor is mutated in
 /// place through `mut st`.
 pub fn getopts_advance(optstring: str, argv: Vec<str>, mut st: GetoptsState) -> GetoptsStep {
-    bm_go(optstring, argv, mut st)
+    bm_go(optstring, argv, mut st, false)
 }
 
 /// Shell-facing getopts. `args` are the builtin arguments
@@ -874,12 +1103,15 @@ pub fn builtin_getopts(
         .None => 1,
     }
     if env_ind != st.optind {
-        let v = if env_ind < 1 { 1 } else { env_ind }
-        st.optind = v
-        st.idx = (v - 1).to_u64()
-        st.off = 1
+        st.optind = env_ind
+        if env_ind < 1 {
+            st.optind = 1
+            st.off = 0
+        }
+        st.idx = (st.optind - 1).to_u64()
     }
-    let step = bm_go(optstring, argv, mut st)
+    let posix = env.option_enabled("POSIX_BUILTINS")
+    let step = bm_go(optstring, argv, mut st, posix)
     let ind_str = bm_i64_str(step.optind)
     env.vars.insert(
         "OPTIND",
@@ -2078,13 +2310,31 @@ pub fn builtin_history(mut table: HistoryTable, args: Vec<str>) -> MoreResult {
 pub fn builtin_fc(mut table: HistoryTable, args: Vec<str>) -> MoreResult {
     // `fc` with no editing command and `fc -l` both list history.
     let want_list = args.len() == 0 || bm_args_have(args, "-l")
+    let event = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-l" || a == "--" || a == "-e" || a == "-m" || a == "-s" {
+            i += 1
+            continue
+        }
+        if a.starts_with("-") {
+            i += 1
+            continue
+        }
+        if event.len() == 0 { event = a.clone() }
+        i += 1
+    }
     if want_list {
         if table.entries.len() == 0 {
+            if event.len() > 0 && !bm_all_decimal(event.clone()) {
+                return bm_mr_err(1, "event not found: ${event}", false, "fc", false)
+            }
             return bm_mr_err(1, "no such event: 1", false, "fc", false)
         }
         return bm_mr_out(bm_history_render(table))
     }
-    bm_mr_err(1, "fc: history editing/re-execution is not supported in this build", false, "fc", false)
+    bm_mr_err(1, "history editing/re-execution is not supported in this build", false, "fc", false)
 }
 
 fn bm_args_have(args: Vec<str>, needle: str) -> bool {

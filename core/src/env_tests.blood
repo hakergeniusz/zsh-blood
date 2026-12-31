@@ -421,3 +421,35 @@ test "EnvError messages match zsh wording" {
         .Ok(_) => assert false,
     }
 }
+
+test "extended option registry aliases and emulation defaults" {
+    let env = Env.new()
+    assert env.option_enabled("BANG_HIST")
+    assert env.option_enabled("BARE_GLOB_QUAL")
+    assert env.option_enabled("ALWAYS_LAST_PROMPT")
+    assert emulation_option_default("zsh", "BANG_HIST")
+    assert !emulation_option_default("sh", "BANG_HIST")
+    assert emulation_option_default("sh", "SH_WORD_SPLIT")
+    assert !emulation_option_default("zsh", "SH_WORD_SPLIT")
+    assert emulation_option_default("csh", "CSH_NULL_GLOB")
+    assert option_is_emulation_relevant("SH_WORD_SPLIT")
+    assert !option_is_emulation_relevant("BANG_HIST")
+    assert canonical_option("braceexpand") == .Some("IGNORE_BRACES")
+    assert env.set_option("braceexpand").is_ok()
+    assert !env.option_enabled("IGNORE_BRACES")
+    assert env.option_enabled("braceexpand")
+    assert env.set_option("nobraceexpand").is_ok()
+    assert env.option_enabled("IGNORE_BRACES")
+    assert canonical_option("physical") == .Some("CHASE_LINKS")
+    assert env.set_option("histexpand").is_ok()
+    assert env.option_enabled("BANG_HIST")
+}
+
+test "option display names and default zsh list" {
+    assert normalize_option_key("SH_WORD_SPLIT") == "SHWORDSPLIT"
+    assert option_compact_name("SH_WORD_SPLIT") == "shwordsplit"
+    assert known_option_names().contains("WARN_NESTED_VAR")
+    assert known_option_names().contains("PUSHD_TO_HOME")
+    assert emulation_option_default("zsh", "MULTIOS")
+    assert emulation_option_default("zsh", "CLOBBER")
+}

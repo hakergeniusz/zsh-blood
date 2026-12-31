@@ -511,13 +511,13 @@ test "set_positionals_and_options" {
     assert apply_set(mut env, ["-e"]) == 0
     assert env.positional.len() == 1
     assert env.positional[0] == "keep"
-    assert env.options.lookup("errexit") == .Some(true)
+    assert env.option_enabled("ERREXIT")
     assert apply_set(mut env, ["+e"]) == 0
-    assert env.options.lookup("errexit") == .Some(false)
+    assert !env.option_enabled("ERREXIT")
     assert apply_set(mut env, ["-u"]) == 0
-    assert env.options.lookup("nounset") == .Some(true)
+    assert env.option_enabled("NOUNSET")
     assert apply_set(mut env, ["-o", "nounset"]) == 0
-    assert env.options.lookup("nounset") == .Some(true)
+    assert env.option_enabled("NOUNSET")
 }
 
 test "shift_positionals" {
@@ -649,3 +649,14 @@ test "eval_test_file_predicates_against_memfs" {
 
 
 
+
+test "echo_bsdecho_option_controls_default_escapes" {
+    let env = core.Env.new()
+    let p1 = plan_echo_env(mut env, ["a\\nb"])
+    assert p1.text == "a\nb\n"
+    assert env.set_option("BSD_ECHO").is_ok()
+    let p2 = plan_echo_env(mut env, ["a\\nb"])
+    assert p2.text == "a\\nb\n"
+    let p3 = plan_echo_env(mut env, ["-e", "a\\nb"])
+    assert p3.text == "a\nb\n"
+}

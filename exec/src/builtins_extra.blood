@@ -52,6 +52,7 @@ priv struct PConf {
     has_var: bool
     var_name: str
     prompt: bool
+    push_zle: bool
 }
 
 priv struct PrintParse {
@@ -365,6 +366,7 @@ fn default_print_conf() -> PConf {
         has_var: false,
         var_name: "",
         prompt: false,
+        push_zle: false,
     }
 }
 
@@ -498,6 +500,9 @@ fn parse_print(args: Vec<str>) -> PrintParse {
                     j += 1
                 } else if ch == 80 {
                     conf.prompt = true
+                    j += 1
+                } else if ch == 122 {
+                    conf.push_zle = true
                     j += 1
                 } else if ch == 99 {
                     conf.columns_mode = 1
@@ -796,8 +801,21 @@ fn expand_tabs_arg(data: Vec<u8>, width: u64, all: bool, startpos_in: u64, mut o
 // ---- prompt expansion (-P) -----------------------------------------------
 
 fn prompt_expand(env: core.Env, s: str) -> str {
+    let mut_in = s.clone()
+    if env.option_enabled("PROMPT_BANG") && mut_in.contains("!") {
+        let bb = std.bytes.Bytes.new()
+        let ib: u64 = 0
+        while ib < mut_in.len() {
+            if mut_in.byte(ib) == 33 { bb.push_byte(48) } else { bb.push_byte(mut_in.byte(ib)) }
+            ib += 1
+        }
+        mut_in = bb.into_str_lossy()
+    }
+    if !env.option_enabled("PROMPT_PERCENT") {
+        return mut_in.clone()
+    }
     let out = std.bytes.Bytes.new()
-    let bytes = std.bytes.of_str(s)
+    let bytes = std.bytes.of_str(mut_in.clone())
     let n = bytes.len()
     let i: u64 = 0
     while i < n {
@@ -814,6 +832,18 @@ fn prompt_expand(env: core.Env, s: str) -> str {
         let c = bytes[i + 1]
         if c == 37 {
             out.push_byte(37)
+            i += 2
+            continue
+        }
+        if c == 47 || c == 126 {
+            let pwd = env.get_scalar("PWD") ?? "/"
+            out.push_str(zshb_fprintdir(env, pwd))
+            i += 2
+            continue
+        }
+        if c == 100 {
+            let pwd = env.get_scalar("PWD") ?? "/"
+            out.push_str(zshb_fprintdir(env, pwd))
             i += 2
             continue
         }
@@ -2217,6 +2247,22 @@ pub fn plan_print_env(mut env: core.Env, args: Vec<str>) -> PrintPlan {
     }
     let conf = parsed.conf
     let items = parsed.rest
+    if conf.push_zle {
+        let rendered = render_plain_env(mut env, conf, items)
+        let text = rendered.text
+        let end = if text.len() > 0 && text.byte(text.len() - 1) == 10 { text.len() - 1 } else { text.len() }
+        let entry = text[0..end].clone()
+        let stack: Vec<str> = match env.vars.lookup("__zshb_zle_stack") {
+            .Some(.Array { values, .. }) => values.clone(),
+            _ => Vec.new<str>(),
+        }
+        stack.push(entry)
+        env.vars.insert("__zshb_zle_stack".clone(), core.Variable.Array {
+            values: stack, exported: false, readonly: false,
+        })
+        let empty = std.bytes.Bytes.new()
+        return finalize(move empty, 1)
+    }
     if conf.has_pattern {
         if items.len() == 0 {
             return print_error("no pattern specified")
@@ -2308,6 +2354,12 @@ pub fn plan_print(args: Vec<str>) -> PrintPlan {
 pub fn plan_echo(args: Vec<str>) -> PrintPlan {
     let parsed = parse_echo(args, true)
     let env = core.Env.new()
+    render_plain_env(mut env, parsed.conf, parsed.rest)
+}
+
+pub fn plan_echo_env(mut env: core.Env, args: Vec<str>) -> PrintPlan {
+    let default_esc = !env.option_enabled("BSD_ECHO")
+    let parsed = parse_echo(args, default_esc)
     render_plain_env(mut env, parsed.conf, parsed.rest)
 }
 
@@ -3447,6 +3499,9 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
         }
         break
     }
+    if want_int && i < args.len() && is_all_decimal(args[i].clone()) {
+        i += 1
+    }
     let oi = i
     let local_here = (cmd is .Local) || ((cmd is .Typeset || cmd is .Integer || cmd is .Float) && zshb_in_function(env) && !want_global && !want_export)
     // Printing modes (-p, -m, +m)
@@ -3960,6 +4015,39 @@ pub fn set_option_key(letter: u8) -> str {
     }
 }
 
+/// zsh option letter -> (canonical option, polarity/invert).  Letters whose
+/// zsh table entry is negative (`-GLOB`, `-CLOBBER`, `-UNSET`, ...) invert the
+/// sign of the `set`/`set +` action.
+fn set_option_letter_polarity(ch: u8) -> Option<(str, bool)> {
+    if ch == 67 { return .Some(("CLOBBER".clone(), true)) }
+    if ch == 70 { return .Some(("GLOB".clone(), true)) }
+    if ch == 75 { return .Some(("BANG_HIST".clone(), true)) }
+    if ch == 86 { return .Some(("PROMPT_CR".clone(), true)) }
+    if ch == 100 { return .Some(("GLOBAL_RCS".clone(), true)) }
+    if ch == 102 { return .Some(("RCS".clone(), true)) }
+    if ch == 110 { return .Some(("EXEC".clone(), true)) }
+    if ch == 117 { return .Some(("UNSET".clone(), true)) }
+    if ch == 50 { return .Some(("BAD_PATTERN".clone(), true)) }
+    if ch == 51 { return .Some(("NOMATCH".clone(), true)) }
+    if ch == 49 { return .Some(("PRINT_EXIT_VALUE".clone(), false)) }
+    if ch == 52 { return .Some(("GLOB_DOTS".clone(), false)) }
+    if ch == 56 { return .Some(("MARK_DIRS".clone(), false)) }
+    if ch == 71 { return .Some(("NULL_GLOB".clone(), false)) }
+    if ch == 73 { return .Some(("IGNORE_BRACES".clone(), false)) }
+    if ch == 74 { return .Some(("AUTO_CD".clone(), false)) }
+    if ch == 78 { return .Some(("AUTO_PUSHD".clone(), false)) }
+    if ch == 80 { return .Some(("RC_EXPAND_PARAM".clone(), false)) }
+    if ch == 81 { return .Some(("PATH_DIRS".clone(), false)) }
+    if ch == 84 { return .Some(("CDABLE_VARS".clone(), false)) }
+    if ch == 97 { return .Some(("ALLEXPORT".clone(), false)) }
+    if ch == 101 { return .Some(("ERREXIT".clone(), false)) }
+    if ch == 107 { return .Some(("INTERACTIVE_COMMENTS".clone(), false)) }
+    if ch == 119 { return .Some(("CHASE_LINKS".clone(), false)) }
+    if ch == 120 { return .Some(("XTRACE".clone(), false)) }
+    if ch == 121 { return .Some(("SH_WORD_SPLIT".clone(), false)) }
+    .None
+}
+
 /// `set` option/positional parsing. Writes canonical option booleans into
 /// `env.options` and replaces `env.positional` only when positional arguments
 /// are actually supplied (via `--`, `-`, or a first non-option token).
@@ -3978,8 +4066,14 @@ pub fn apply_set(mut env: core.Env, args: Vec<str>) -> i32 {
             let on = a.byte(0) == 45
             if a == "-o" || a == "+o" {
                 if i + 1 < args.len() {
-                    let key = args[i + 1].clone()
-                    env.options.insert(key, on)
+                    let raw = args[i + 1].clone()
+                    match core.resolve_option_public(raw) {
+                        .Some((canon, neg)) => {
+                            let stored = if neg { !on } else { on }
+                            env.options.insert(canon, stored)
+                        }
+                        .None => {}
+                    }
                     i += 2
                 } else {
                     i += 1
@@ -3988,8 +4082,16 @@ pub fn apply_set(mut env: core.Env, args: Vec<str>) -> i32 {
             }
             let j: u64 = 1
             while j < a.len() {
-                let key = set_option_key(a.byte(j))
-                env.options.insert(key, on)
+                match set_option_letter_polarity(a.byte(j)) {
+                    .Some(pair) => {
+                        let stored = if pair.1 { !on } else { on }
+                        env.options.insert(pair.0, stored)
+                    }
+                    .None => {
+                        let key = set_option_key(a.byte(j))
+                        env.options.insert(key, on)
+                    }
+                }
                 j += 1
             }
             i += 1
@@ -4011,22 +4113,54 @@ pub fn apply_set(mut env: core.Env, args: Vec<str>) -> i32 {
 /// (zsh form) and shifts that array, leaving positionals untouched. A count
 /// larger than `$#` is an error and changes nothing.
 pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
-    if args.len() > 0 && !is_all_decimal(args[0]) {
-        let name = args[0].clone()
-        let ex = inspect_var(env, name)
-        if ex.is_array && ex.values.len() > 0 {
-            let was_exported = ex.exported
-            let was_readonly = ex.readonly
-            let shifted = ex.values.slice(1, ex.values.len())
-            env.vars.insert(name, core.Variable.Array {
+    let pop = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            i += 1
+            break
+        }
+        if a == "-p" || a == "+p" {
+            pop = a == "-p"
+            i += 1
+            continue
+        }
+        break
+    }
+    let rest = args.slice(i, args.len())
+    let n: u64 = if rest.len() > 0 && is_all_decimal(rest[0].clone()) {
+        parse_decimal(rest[0].clone()).to_u64()
+    } else {
+        1
+    }
+    let arr_name = if rest.len() > 0 && !is_all_decimal(rest[0].clone()) {
+        rest[0].clone()
+    } else if rest.len() > 1 {
+        rest[1].clone()
+    } else {
+        "".clone()
+    }
+    if arr_name.len() > 0 {
+        let ex = inspect_var(env, arr_name.clone())
+        if ex.is_array {
+            let total = ex.values.len()
+            if n > total {
+                return 1
+            }
+            let shifted = if pop {
+                ex.values.slice(0, total - n)
+            } else {
+                ex.values.slice(n, total)
+            }
+            env.vars.insert(arr_name, core.Variable.Array {
                 values: shifted,
-                exported: was_exported,
-                readonly: was_readonly,
+                exported: ex.exported,
+                readonly: ex.readonly,
             })
         }
         return 0
     }
-    let n: u64 = if args.len() > 0 { parse_decimal(args[0]).to_u64() } else { 1 }
     let total = env.positional.len()
     if n > total {
         return 1
@@ -4034,7 +4168,11 @@ pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
     if n == 0 {
         return 0
     }
-    env.positional = env.positional.slice(n, total)
+    if pop {
+        env.positional = env.positional.slice(0, total - n)
+    } else {
+        env.positional = env.positional.slice(n, total)
+    }
     0
 }
 
@@ -4085,17 +4223,35 @@ pub fn normalize_path(path: str) -> str {
 fn path_kind(path: str) -> u8 needs { std.sys.Fs } {
     let k: u8 = 0
     try {
-        let st = std.sys.Fs.stat(path)?
-        if st.kind is .Dir {
+        let lst = std.sys.Fs.lstat(path)?
+        if lst.kind is .Dir {
             k = 2
-        } else if st.kind is .File {
+        } else if lst.kind is .File {
             k = 1
+        } else if lst.kind is .Symlink {
+            let rp = physical_path(path)
+            try {
+                let st = std.sys.Fs.stat(rp)?
+                if st.kind is .Dir { k = 2 } else if st.kind is .File { k = 1 } else { k = 3 }
+            } catch { _ => { k = 4 } }
         } else {
             k = 3
         }
     } catch {
         _ => {}
     }
+    k
+}
+
+fn path_lstat_kind(path: str) -> u8 needs { std.sys.Fs } {
+    let k: u8 = 0
+    try {
+        let lst = std.sys.Fs.lstat(path)?
+        if lst.kind is .Dir { k = 2 }
+        else if lst.kind is .File { k = 1 }
+        else if lst.kind is .Symlink { k = 3 }
+        else { k = 4 }
+    } catch { _ => {} }
     k
 }
 
@@ -4128,21 +4284,42 @@ pub fn pwd_string(env: core.Env) -> str {
     }
 }
 
+fn cd_set_err(mut env: core.Env, msg: str) {
+    env.vars.insert("__zshb_cd_err".clone(), core.Variable.Scalar {
+        value: msg.clone(), exported: false, readonly: false,
+    })
+}
+
+fn cd_check_dir(path: str, hard: bool) -> u8 needs { std.sys.Fs } {
+    // Returns 0 ok, 1 missing (ENOENT), 2 not a directory (ENOTDIR).
+    let lk = path_lstat_kind(path.clone())
+    if lk == 0 { return 1 }
+    if lk == 3 {
+        if hard { return 2 }
+        let k = path_kind(path)
+        if k == 2 { return 0 }
+        if k == 4 { return 1 }
+        return 2
+    }
+    if lk == 2 { return 0 }
+    return 2
+}
+
 /// `cd` planner/executor. Updates `PWD`/`OLDPWD` in `env` on success and
-/// returns the zsh status (0 ok, 1 failure). Supports `-L` (default, logical
-/// `..`), `-P` (physical canonicalisation via the filesystem), `-`
-/// (`$OLDPWD`), `$HOME`, basic `$CDPATH`, and the two-argument `cd old new`
-/// substitution. Non-interactive zsh prints no directory on `-`/CDPATH hits,
-/// so this helper is quiet on success too.
+/// stores a zsh-style error body in `__zshb_cd_err` on failure.
 pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs } {
+    if env.option_enabled("RESTRICTED") {
+        cd_set_err(mut env, "restricted".clone())
+        return 1
+    }
     let physical = false
+    let logical_flag = false
+    let hard = false
     let i: u64 = 0
     let opts_done = false
     while i < args.len() {
         let a = args[i].clone()
-        if opts_done {
-            break
-        }
+        if opts_done { break }
         if a == "--" {
             opts_done = true
             i += 1
@@ -4151,10 +4328,11 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
         if a.len() >= 2 && a.byte(0) == 45 {
             let j: u64 = 1
             while j < a.len() {
-                if a.byte(j) == 80 {
-                    physical = true
-                }
-                // -L is the default; other chars accepted loosely.
+                let ch = a.byte(j)
+                if ch == 80 { physical = true }
+                else if ch == 76 { logical_flag = true }
+                else if ch == 115 { hard = true }
+                else if ch == 113 { }
                 j += 1
             }
             i += 1
@@ -4162,6 +4340,8 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
         }
         opts_done = true
     }
+    let _ = logical_flag
+    let chasing = physical || (env.option_enabled("CHASE_LINKS") && !logical_flag)
     let operands = args.slice(i, args.len())
     let pwd0 = env.get_scalar("PWD") ?? ""
     let pwd = if pwd0 == "" { "/" } else { pwd0 }
@@ -4174,19 +4354,22 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
         let old = operands[0].clone()
         let new = operands[1].clone()
         if !pwd.contains(old) {
+            cd_set_err(mut env, "string not in pwd: ${old}".clone())
             return 1
         }
         let candidate = normalize_path(pwd.replace(old, new))
-        let kind = path_kind(candidate)
-        if kind != 2 {
+        if cd_check_dir(candidate.clone(), hard.clone()) != 0 {
+            cd_set_err(mut env, "no such file or directory: ${old}".clone())
             return 1
         }
-        set_pwd_var(mut env, "OLDPWD", pwd)
-        let target = if physical { physical_path(candidate) } else { candidate }
-        set_pwd_var(mut env, "PWD", target)
+        set_pwd_var(mut env, "OLDPWD", pwd.clone())
+        let target = if chasing { physical_path(candidate) } else { candidate }
+        set_pwd_var(mut env, "PWD", target.clone())
+        env.cwd = target
         return 0
     }
     if operands.len() > 2 {
+        cd_set_err(mut env, "too many arguments".clone())
         return 1
     }
 
@@ -4194,6 +4377,7 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
     let raw: str = ""
     if operands.len() == 0 {
         if home == "" {
+            cd_set_err(mut env, "HOME not set".clone())
             return 1
         }
         raw = home
@@ -4205,6 +4389,7 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
             raw = op
         }
     }
+    let raw_display = if operands.len() > 0 { operands[0].clone() } else { raw.clone() }
 
     // Build ordered candidates (CDPATH search, then local directory).
     let candidates = Vec.new<str>()
@@ -4224,31 +4409,53 @@ pub fn builtin_cd(mut env: core.Env, args: Vec<str>) -> i32 needs { std.sys.Fs }
                 }
             }
         }
-        // Current directory fallback.
         candidates.push(join_path(pwd, raw))
     }
 
     let chosen = ""
-    let chosen_kind: u8 = 0
+    let fail_kind: u8 = 0
     for cand in candidates {
-        let k = path_kind(cand)
-        if k == 2 {
+        let ck = cd_check_dir(cand.clone(), hard.clone())
+        if ck == 0 {
             chosen = cand.clone()
-            chosen_kind = k
             break
         }
-        if chosen_kind == 0 && k != 0 {
-            // Remember a non-directory existing candidate for error type.
-            chosen_kind = k
+        if fail_kind == 0 { fail_kind = ck }
+    }
+    if chosen == "" && env.option_enabled("CDABLE_VARS") && !raw.starts_with("/") &&
+        !raw.starts_with(".") {
+        let slash = raw.find("/") catch { _ => raw.len() }
+        let comp = raw[0..slash].clone()
+        let rest = if slash < raw.len() { raw[slash..raw.len()].clone() } else { "".clone() }
+        let mut_val = env.get_scalar(comp.clone()) ?? ""
+        if mut_val.len() == 0 {
+            match env.vars.lookup("__zshb_nameddirs") {
+                .Some(core.Variable.Assoc { entries, .. }) => {
+                    mut_val = entries.lookup(comp.clone()) ?? ""
+                }
+                _ => {}
+            }
+        }
+        if mut_val.starts_with("/") {
+            let cand = normalize_path("${mut_val}${rest}")
+            if cd_check_dir(cand.clone(), hard.clone()) == 0 {
+                chosen = cand.clone()
+            }
         }
     }
     if chosen == "" {
+        if fail_kind == 2 {
+            cd_set_err(mut env, "not a directory: ${raw_display}".clone())
+        } else {
+            cd_set_err(mut env, "no such file or directory: ${raw_display}".clone())
+        }
         return 1
     }
     let target_logical = normalize_path(chosen)
-    let target = if physical { physical_path(target_logical) } else { target_logical }
+    let target = if chasing { physical_path(target_logical) } else { target_logical }
     set_pwd_var(mut env, "OLDPWD", pwd)
-    set_pwd_var(mut env, "PWD", target)
+    set_pwd_var(mut env, "PWD", target.clone())
+    env.cwd = target
     0
 }
 
@@ -4490,13 +4697,13 @@ fn cond_cwd(env: core.Env) -> str {
 fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> bool needs { std.sys.Fs } fails { core.ParseError } {
     if op == "=" || op == "==" {
         if db {
-            return glob_match(right, left)
+            return zshb_glob_match_native(right, left, env.option_enabled("SH_GLOB"))
         }
         return left == right
     }
     if op == "!=" {
         if db {
-            return !glob_match(right, left)
+            return !zshb_glob_match_native(right, left, env.option_enabled("SH_GLOB"))
         }
         return left != right
     }
@@ -5116,6 +5323,62 @@ fn glob_bytes(p: [u8], pi: u64, t: [u8], ti: u64) -> bool {
 
 /// Match a zsh-style glob pattern (`*`, `?`, `[...]`, `\` escapes) against
 /// `text`. Operates on bytes; the parity corpus is ASCII.
+fn zshb_glob_match_native(pattern: str, text: str, shglob: bool) -> bool {
+    if shglob {
+        return glob_match(pattern, text)
+    }
+    // zsh native: parenthesised alternation and numeric <start-end> ranges.
+    let lp = pattern.find("(") catch { _ => pattern.len() }
+    if lp < pattern.len() {
+        let rp = pattern.find(")") catch { _ => pattern.len() }
+        if rp < pattern.len() && rp > lp + 1 {
+            let inside = pattern[(lp + 1)..rp].clone()
+            if inside.contains("|") {
+                let prefix = pattern[0..lp].clone()
+                let suffix = pattern[(rp + 1)..pattern.len()].clone()
+                for alt in inside.split("|") {
+                    if zshb_glob_match_native("${prefix}${alt}${suffix}", text.clone(), false) {
+                        return true
+                    }
+                }
+                return false
+            }
+        }
+    }
+    let lt = pattern.find("<") catch { _ => pattern.len() }
+    if lt < pattern.len() {
+        let gt = pattern.find(">") catch { _ => pattern.len() }
+        if gt < pattern.len() && gt > lt + 1 {
+            let inside = pattern[(lt + 1)..gt].clone()
+            let dash = inside.find("-") catch { _ => inside.len() }
+            if dash > 0 && dash < inside.len() {
+                let a = inside[0..dash].clone()
+                let b = inside[(dash + 1)..inside.len()].clone()
+                let prefix = pattern[0..lt].clone()
+                let suffix = pattern[(gt + 1)..pattern.len()].clone()
+                if text.starts_with(prefix.clone()) && text.ends_with(suffix.clone()) &&
+                    text.len() >= prefix.len() + suffix.len() {
+                    let mid = text[prefix.len()..text.len() - suffix.len()].clone()
+                    let ans = std.num.parse_i64(a.clone()) catch { _ => -1 }
+                    let bns = std.num.parse_i64(b.clone()) catch { _ => -1 }
+                    let val = std.num.parse_i64(mid.clone()) catch { _ => -1 }
+                    if ans <= bns && val >= ans && val <= bns && mid.len() > 0 {
+                        let mut_digits = true
+                        let di: u64 = 0
+                        while di < mid.len() {
+                            if mid.byte(di) < 48 || mid.byte(di) > 57 { mut_digits = false; break }
+                            di += 1
+                        }
+                        if mut_digits { return true }
+                    }
+                }
+                return false
+            }
+        }
+    }
+    glob_match(pattern, text)
+}
+
 pub fn glob_match(pattern: str, text: str) -> bool {
     if expand.glob_match(pattern.clone(), text.clone()) { return true }
     let p = std.bytes.of_str(pattern)
@@ -5406,11 +5669,12 @@ pub fn builtin_typeset_p(env: core.Env, args: Vec<str>) -> str {
                         }
                     } else {
                         out.push_str("typeset ")
-                        if global {
+                        if global && !zshb_attr_has(env, name.clone(), "l") {
                             out.push_str("-g ")
                         }
                     }
                     let attrs_raw = zshb_attr_raw(env, name.clone())
+                    if env.is_readonly(name.clone()) { out.push_str("-r ") }
                     if faux_attr_has(attrs_raw.clone(), "i") { out.push_str("-i ") }
                     if faux_attr_has(attrs_raw.clone(), "E") { out.push_str("-E ") }
                     if faux_attr_has(attrs_raw.clone(), "F") { out.push_str("-F ") }

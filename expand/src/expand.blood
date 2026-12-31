@@ -183,6 +183,15 @@ fn expand_tilde(env: core.Env, name: str) -> str {
         if h.len() == 0 { return "~" }
         return h
     }
+    match env.vars.lookup("__zshb_nameddirs") {
+        .Some(core.Variable.Assoc { entries, .. }) => {
+            match entries.lookup(name.clone()) {
+                .Some(d) => { return d.clone() }
+                .None => {}
+            }
+        }
+        _ => {}
+    }
     let out = std.bytes.Bytes.new()
     out.push_str("~")
     out.push_str(name)
@@ -691,6 +700,7 @@ fn quote_q_plus(v: str) -> str {
 fn var_type_name(env: core.Env, name: str) -> str {
     let attrs = attr_raw(env, name.clone())
     let local_suffix = if attr_contains(attrs.clone(), "l") { "-local" } else { "" }
+    let export_suffix = if env.is_exported(name.clone()) { "-export" } else { "" }
     let base = match env.vars.lookup(name.clone()) {
         .Some(v) => match v {
             core.Variable.Array { .. } => "array",
@@ -707,7 +717,7 @@ fn var_type_name(env: core.Env, name: str) -> str {
         },
         .None => "scalar",
     }
-    "${base}${local_suffix}"
+    "${base}${local_suffix}${export_suffix}"
 }
 
 fn named_flag_values(env: core.Env, name: str) -> Vec<str> {
@@ -1122,6 +1132,12 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
     if body.byte(0) == 42 && body.len() > 1 {
         fail core.ParseError { message: "bad substitution", line: 1 }
     }
+    if body.len() > 1 && body.byte(0) == 43 {
+        let nm = slice_str(body, 1, body.len())
+        let isset = env.vars.lookup(nm.clone()).is_some()
+        if isset { return one_param("1", quoted) }
+        return one_param("0", quoted)
+    }
     if body.byte(0) == 40 {
         match find_char(body, 41, 1) {
             .Some(rp) => {
@@ -1129,6 +1145,14 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                 let target = slice_str(body, rp + 1, body.len())
                 if str_eq(flags, "t") || (flags.len() > 1 && flags.ends_with("t")) {
                     return one_param(var_type_name(env, target), quoted)
+                }
+                if flags.len() >= 3 && flags.byte(0) == 106 {
+                    let delim = flags.byte(1)
+                    let last = flags.len() - 1
+                    let sep = slice_str(flags, 2, last)
+                    let vals = named_flag_values(env, target.clone())
+                    let joined = join_words(vals, sep)
+                    return one_param(joined, quoted)
                 }
                 if str_eq(flags, "q+") {
                     let qv = get_scalar(env, target)
@@ -1237,12 +1261,47 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         }
         let sub = slice_str(body, i + 1, rb)
         let rest = slice_str(body, rb + 1, body.len())
+        if name == "options" {
+            if rest.len() > 0 {
+                return one_param("", quoted)
+            }
+            if env.option_enabled(sub.clone()) {
+                return one_param("on", quoted)
+            }
+            return one_param("off", quoted)
+        }
         // Associative array: the subscript is a literal map key (P1-9).
         match env.vars.lookup(name.clone()) {
             .Some(core.Variable.Assoc { entries, .. }) => {
+                let mut_key = sub.clone()
+                if sub.starts_with("$") && sub.len() > 1 {
+                    let vn = sub[1..sub.len()].clone()
+                    if vn.len() > 0 && is_alpha(vn.byte(0)) {
+                        mut_key = get_scalar(env, vn)
+                    }
+                }
                 if rest.len() == 0 {
-                    let av = entries.lookup(sub.clone()) ?? ""
+                    let av = entries.lookup(mut_key.clone()) ?? ""
                     return one_param(av, quoted)
+                }
+                if rest.starts_with("::=") || rest.starts_with(":=") {
+                    let def = if rest.starts_with("::=") {
+                        slice_str(rest.clone(), 3, rest.len())
+                    } else {
+                        slice_str(rest.clone(), 2, rest.len())
+                    }
+                    let cur = entries.lookup(mut_key.clone()) ?? ""
+                    if cur.len() == 0 {
+                        let ne = entries.clone()
+                        ne.insert(mut_key.clone(), def.clone())
+                        env.vars.insert(name.clone(), core.Variable.Assoc {
+                            entries: ne,
+                            exported: env.is_exported(name.clone()),
+                            readonly: env.is_readonly(name.clone()),
+                        })
+                        return one_param(def, quoted)
+                    }
+                    return one_param(cur, quoted)
                 }
             }
             _ => {}
@@ -1299,6 +1358,12 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         return one_param(applied, quoted)
     }
     let rest = slice_str(body, i, body.len())
+    if !env.option_enabled("UNSET") && name.len() > 0 && is_alpha(name.byte(0)) {
+        match env.vars.lookup(name.clone()) {
+            .None => { fail arith_err("${name}: parameter not set") }
+            _ => {}
+        }
+    }
     let val = get_scalar(env, name)
     let applied = apply_param_op(mut env, val, name, rest)?
     one_param(applied, quoted)
@@ -1520,6 +1585,12 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                     let is_assoc = match env.vars.lookup(name.clone()) {
                         .Some(.Assoc { .. }) => true,
                         _ => false,
+                    }
+                    if !is_array && !is_assoc && !env.option_enabled("UNSET") && name.len() > 0 && is_alpha(name.byte(0)) {
+                        match env.vars.lookup(name.clone()) {
+                            .None => { fail arith_err("${name}: parameter not set") }
+                            _ => {}
+                        }
                     }
                     if is_assoc {
                         let vals = get_array_values(env, name)
