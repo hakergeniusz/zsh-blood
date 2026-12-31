@@ -147,6 +147,46 @@ fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process 
         env.vars.insert("NULLCMD".clone(), core.Variable.Scalar { value: "cat".clone(), exported: false, readonly: false })
         env.vars.insert("READNULLCMD".clone(), core.Variable.Scalar { value: "more".clone(), exported: false, readonly: false })
     }
+    // Recover xopt -o switches (not in core's option registry) and the -c
+    // source text for runtime diagnostics from the original argv.
+    let cli_args = std.os.args()
+    let ci: u64 = 0
+    while ci < cli_args.len() {
+        let ca = cli_args[ci].clone()
+        if ca == "-o" || ca == "+o" {
+            let on = ca == "-o"
+            if ci + 1 < cli_args.len() {
+                let raw = cli_args[ci + 1].clone()
+                match xopt_resolve(raw) {
+                    .Some((canonical, negated)) => {
+                        let stored = if on { !negated } else { negated }
+                        env.options.insert(canonical, stored)
+                    },
+                    .None => {}
+                }
+                ci += 2
+                continue
+            }
+            ci += 1
+            continue
+        }
+        if ca == "--" || ca == "-" { break }
+        if ca.len() > 1 && ca.byte(0) == 45 {
+            let has_c = false
+            let j: u64 = 1
+            while j < ca.len() {
+                if ca.byte(j) == 99 { has_c = true }
+                j += 1
+            }
+            if has_c && ci + 1 < cli_args.len() {
+                env_set_scalar(mut env, "__zshb_cli_src".clone(), cli_args[ci + 1].clone(), false)
+                break
+            }
+            ci += 1
+            continue
+        }
+        break
+    }
     // zsh increments SHLVL on startup (parsing any numeric prefix).
     if env.vars.contains("SHLVL") {
         let raw = env_get_scalar(env, "SHLVL")
@@ -3042,6 +3082,7 @@ fn xopt_resolve(raw: str) -> Option<(str, bool)> {
         else if key == "LOCALOPTIONS" { "LOCAL_OPTIONS" }
         else if key == "IGNORECLOSEBRACES" { "IGNORE_CLOSE_BRACES" }
         else if key == "CLOBBEREMPTY" { "CLOBBEREMPTY" }
+        else if key == "CONTINUEONERROR" { "CONTINUE_ON_ERROR" }
         else { "" }
     if direct.len() > 0 { return .Some((direct.clone(), false)) }
     if key.len() > 2 && key.starts_with("NO") {
@@ -3052,6 +3093,7 @@ fn xopt_resolve(raw: str) -> Option<(str, bool)> {
             else if rest == "LOCALOPTIONS" { "LOCAL_OPTIONS" }
             else if rest == "IGNORECLOSEBRACES" { "IGNORE_CLOSE_BRACES" }
             else if rest == "CLOBBEREMPTY" { "CLOBBEREMPTY" }
+            else if rest == "CONTINUEONERROR" { "CONTINUE_ON_ERROR" }
             else { "" }
         if canon.len() > 0 { return .Some((canon.clone(), true)) }
     }
@@ -3233,23 +3275,24 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
             }
         }
         let cmd_missing = false
-        let cmd_name = if has_out {
-            if env.vars.contains("NULLCMD") {
-                env_get_scalar(env, "NULLCMD")
-            } else {
-                cmd_missing = true
-                "".clone()
-            }
+        let cmd_name = if !env.vars.contains("NULLCMD") {
+            cmd_missing = true
+            "".clone()
+        } else if has_out {
+            env_get_scalar(env, "NULLCMD")
+        } else if env.vars.contains("READNULLCMD") {
+            env_get_scalar(env, "READNULLCMD")
         } else {
-            if env.vars.contains("READNULLCMD") {
-                env_get_scalar(env, "READNULLCMD")
-            } else {
-                cmd_missing = true
-                "".clone()
-            }
+            cmd_missing = true
+            "".clone()
         }
         if cmd_missing || cmd_name.len() == 0 {
-            std.sys.Stdio.eprintln("redirection with no command")
+            env_set_scalar(mut env, "__zshb_cur_cmd".clone(), "".clone(), false)
+            env_set_scalar(mut env, "__zshb_cur_args".clone(), "".clone(), false)
+            let pfx = if sc.redirs.len() > 0 {
+                zshb_redir_error_prefix(env, sc.redirs[0], "")
+            } else { "zsh-blood: ".clone() }
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str("${pfx}redirection with no command\n").view_of()) catch { _ => () }
             return er_exit(1)
         }
         let w = core.Word { parts: [core.WordPart.Lit { text: cmd_name, quote: core.QuoteKind.Unquoted }] }
@@ -3311,7 +3354,23 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
     // `exec` with only redirections applies them to the current shell
     // persistently (the fd table). `exec cmd` replacement is out of slice.
     if name == "exec" {
-        return run_exec_builtin(mut env, sc.redirs)
+        let saved_env = clone_env(env)
+        let prefix_names = zshb_prefix_names(sc.assigns.clone())
+        let assign_failed = false
+        for a in sc.assigns {
+            let st = apply_assignment(mut env, a.0, a.1)
+            if st != 0 { assign_failed = true; break }
+        }
+        if assign_failed {
+            zshb_restore_names(mut env, prefix_names, saved_env)
+            if !zshb_continue_on_error(env) { return er_exit(1) }
+            return er(1)
+        }
+        let r = run_exec_builtin(mut env, sc.redirs)
+        if !env.option_enabled("POSIX_BUILTINS") {
+            zshb_restore_names(mut env, prefix_names, saved_env)
+        }
+        return r
     }
 
     // Runtime alias expansion. Whole files/-c strings are parsed before
@@ -3424,6 +3483,7 @@ enum RedirSink {
     ParentOut
     ParentErr
     Closed
+    ClosedReport { msg: str }
     File { path: str, append: bool }
     Fan { sinks: Vec<RedirSink> }
 }
@@ -3450,6 +3510,7 @@ fn clone_sink(sink: RedirSink) -> RedirSink {
         .ParentOut => .ParentOut,
         .ParentErr => .ParentErr,
         .Closed => .Closed,
+        .ClosedReport { msg } => .ClosedReport { msg: msg.clone() },
         .File { path, append } => .File { path: path.clone(), append },
         .Fan { sinks } => {
             let v: Vec<RedirSink> = Vec.new<RedirSink>()
@@ -3759,6 +3820,17 @@ fn fd_table_key(fd: i32) -> str {
     "__zshb_fd_${fd}"
 }
 
+fn zshb_is_special_builtin(name: str) -> bool {
+    name == ":" || name == "." || name == "source" || name == "break" || name == "continue"
+        || name == "eval" || name == "exec" || name == "exit" || name == "export"
+        || name == "readonly" || name == "return" || name == "set" || name == "shift"
+        || name == "trap" || name == "unset"
+}
+
+fn zshb_continue_on_error(env: core.Env) -> bool {
+    xopt_enabled(env, "CONTINUE_ON_ERROR") || env.option_enabled("CONTINUE_ON_ERROR")
+}
+
 
 fn zshb_infd_data_key(fd: i32) -> str {
     "__zshb_infd_${fd}"
@@ -3799,8 +3871,7 @@ fn zshb_fd_alloc(mut env: core.Env) -> i32 needs { std.sys.Fs } {
     fd
 }
 
-fn zshb_redir_error_line(env: core.Env, r: core.Redirect, dyn_name: str) -> u64 {
-    let src = zshb_eval_src_get(env)
+fn zshb_redir_error_line_in(src: str, env: core.Env, r: core.Redirect, dyn_name: str) -> u64 {
     if src.len() == 0 { return 0 }
     let cmd = zshb_scalar(env, "__zshb_cur_cmd")
     let args = zshb_scalar(env, "__zshb_cur_args")
@@ -3840,15 +3911,21 @@ fn zshb_redir_error_line(env: core.Env, r: core.Redirect, dyn_name: str) -> u64 
             k = k + 1
         }
     }
-    if found == 0 { found = 1 }
     found
 }
 
 fn zshb_redir_error_prefix(env: core.Env, r: core.Redirect, dyn_name: str) -> str needs { std.sys.Fs } {
-    let src = zshb_eval_src_get(env)
-    if src.len() > 0 {
-        let line = zshb_redir_error_line(env, r, dyn_name)
+    let eval_src = zshb_scalar(env, "__zshb_eval_src")
+    if eval_src.len() > 0 {
+        let line0 = zshb_redir_error_line_in(eval_src, env, r, dyn_name)
+        let line = if line0 == 0 { 1 } else { line0 }
         return "(eval):${line}: "
+    }
+    let cli_src = zshb_scalar(env, "__zshb_cli_src")
+    if cli_src.len() > 0 {
+        let line0 = zshb_redir_error_line_in(cli_src, env, r, dyn_name)
+        let line = if line0 == 0 { 1 } else { line0 }
+        return "zsh:${line}: "
     }
     let path = env.argv0.clone()
     if path.contains("/") {
@@ -3857,6 +3934,62 @@ fn zshb_redir_error_prefix(env: core.Env, r: core.Redirect, dyn_name: str) -> st
         return "${path}:1: "
     }
     "zsh:1: "
+}
+
+fn zshb_cmd_error_prefix(env: core.Env) -> str {
+    let cmd = zshb_scalar(env, "__zshb_cur_cmd")
+    let args = zshb_scalar(env, "__zshb_cur_args")
+    let pattern = if args.len() > 0 { "${cmd} ${args}" } else { cmd.clone() }
+    let eval_src = zshb_scalar(env, "__zshb_eval_src")
+    if eval_src.len() > 0 {
+        let line0 = zshb_redir_error_line_in(eval_src, env, core.Redirect {
+            fd: -1, kind: core.RedirectKind.Write,
+            target: core.Word { parts: [core.WordPart.Lit { text: pattern, quote: core.QuoteKind.Unquoted }] },
+            heredoc: "",
+        }, "")
+        let line = if line0 == 0 { 1 } else { line0 }
+        return "(eval):${line}: "
+    }
+    let cli_src = zshb_scalar(env, "__zshb_cli_src")
+    if cli_src.len() > 0 {
+        let lines = cli_src.lines()
+        let found: u64 = 0
+        let i: u64 = 0
+        while i < lines.len() {
+            if lines[i].clone().trim().contains(pattern.clone()) { found = i + 1 }
+            i = i + 1
+        }
+        if found == 0 { found = 1 }
+        return "zsh:${found}: "
+    }
+    "zsh-blood:1: "
+}
+
+fn zshb_dot_error_prefix(env: core.Env, arg: str) -> str {
+    let eval_src = zshb_scalar(env, "__zshb_eval_src")
+    if eval_src.len() > 0 {
+        let lines = eval_src.lines()
+        let found: u64 = 1
+        let i: u64 = 0
+        while i < lines.len() {
+            if lines[i].clone().trim().starts_with(".") && lines[i].clone().contains(arg.clone()) { found = i + 1 }
+            i = i + 1
+        }
+        return "(eval):.:${found}: "
+    }
+    let cli_src = zshb_scalar(env, "__zshb_cli_src")
+    if cli_src.len() > 0 {
+        let lines = cli_src.lines()
+        let found: u64 = 1
+        let i: u64 = 0
+        while i < lines.len() {
+            let t = lines[i].clone().trim()
+            if (t.starts_with(".") || t.starts_with("source")) && t.contains(arg.clone()) { found = i + 1 }
+            i = i + 1
+        }
+        return "zsh:.:${found}: "
+    }
+    "zsh:.:1: "
 }
 
 fn zshb_noclobber_error(env: core.Env, path: str, display: str) -> str needs { std.sys.Fs } {
@@ -3976,30 +4109,46 @@ fn run_exec_builtin(mut env: core.Env, redirs: Vec<core.Redirect>) -> ExecResult
         let target = exec_expand_str(mut env, clone_word(r.target))
         match r.kind {
             .Write | .Clobber => {
-                let path = shell_resolve_path(env, target)
+                let path = shell_resolve_path(env, target.clone())
                 if r.kind == core.RedirectKind.Write {
-                    let nerr = zshb_noclobber_error(env, path.clone(), path.clone())
+                    let nerr = zshb_noclobber_error(env, path.clone(), target.clone())
                     if nerr.len() > 0 {
                         let pfx = zshb_redir_error_prefix(env, r, "")
                         std.sys.Stdio.write_err_bytes(std.bytes.of_str("${pfx}${nerr}\n").view_of()) catch { _ => () }
+                        if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
                         return er(1)
                     }
                 }
+                if !prepare_redir_file(path.clone(), false) {
+                    let pfx = zshb_redir_error_prefix(env, r, "")
+                    std.sys.Stdio.write_err_bytes(std.bytes.of_str("${pfx}no such file or directory: ${target}\n").view_of()) catch { _ => () }
+                    if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
+                    return er(1)
+                }
                 if r.fd >= 3 {
-                    prepare_redir_file(path.clone(), false)
                     env.vars.insert(fd_table_key(r.fd), core.Variable.Scalar {
                         value: path, exported: false, readonly: false,
                     })
+                } else if r.fd == 2 {
+                    env_set_scalar(mut env, "__zshb_stderr_file".clone(), path, false)
+                    let _ = env.vars.remove("__zshb_closed_2")
                 } else {
-                    let _ = prepare_redir_file(path, false)
+                    env_set_scalar(mut env, "__zshb_stdout_file".clone(), path, false)
+                    let _ = env.vars.remove("__zshb_closed_1")
                 }
             }
             .Append => {
-                let path = shell_resolve_path(env, target)
+                let path = shell_resolve_path(env, target.clone())
                 if r.fd >= 3 {
                     env.vars.insert(fd_table_key(r.fd), core.Variable.Scalar {
                         value: path, exported: false, readonly: false,
                     })
+                } else if r.fd == 2 {
+                    env_set_scalar(mut env, "__zshb_stderr_file".clone(), path, false)
+                    let _ = env.vars.remove("__zshb_closed_2")
+                } else {
+                    env_set_scalar(mut env, "__zshb_stdout_file".clone(), path, false)
+                    let _ = env.vars.remove("__zshb_closed_1")
                 }
             }
             .Read => {
@@ -4029,7 +4178,15 @@ fn run_exec_builtin(mut env: core.Env, redirs: Vec<core.Redirect>) -> ExecResult
             .DupOut => {
                 let num_text = if target.starts_with("&") { target[1..target.len()].clone() } else { target.clone() }
                 if num_text == "-" {
-                    zshb_fd_close(mut env, r.fd)
+                    if r.fd == 2 {
+                        env_set_scalar(mut env, "__zshb_closed_2".clone(), "1".clone(), false)
+                        let _ = env.vars.remove("__zshb_stderr_file")
+                    } else if r.fd <= 1 {
+                        env_set_scalar(mut env, "__zshb_closed_1".clone(), "1".clone(), false)
+                        let _ = env.vars.remove("__zshb_stdout_file")
+                    } else {
+                        zshb_fd_close(mut env, r.fd)
+                    }
                 } else if is_numeric_name(num_text.clone()) {
                     let n = std.num.parse_i64(num_text) catch { _ => 0 }
                     if n >= 3 {
@@ -4064,22 +4221,34 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
     // command's default stdout/stderr/stdin come from the active wrapper;
     // explicit redirections on the command still override these defaults.
     let cap_path = env_get_scalar(env, "__zshb_cap")
+    let stdout_file = env_get_scalar(env, "__zshb_stdout_file")
+    let closed1 = env.vars.contains("__zshb_closed_1")
     let default_out = if cap_path == "__parent_err__" {
         RedirSink.ParentErr
     } else if cap_path == "__parent_out__" {
         RedirSink.ParentOut
     } else if cap_path.len() > 0 {
         RedirSink.File { path: cap_path, append: true }
+    } else if closed1 {
+        RedirSink.ClosedReport { msg: "${zshb_cmd_error_prefix(env)}write error: bad file descriptor\n" }
+    } else if stdout_file.len() > 0 {
+        RedirSink.File { path: stdout_file, append: true }
     } else {
         RedirSink.ParentOut
     }
     let cap_err = env_get_scalar(env, "__zshb_cap_err")
+    let stderr_file = env_get_scalar(env, "__zshb_stderr_file")
+    let closed2 = env.vars.contains("__zshb_closed_2")
     let default_err = if cap_err == "__parent_out__" || cap_err == "__zshb_stdout__" {
         RedirSink.ParentOut
     } else if cap_err == "__parent_err__" {
         RedirSink.ParentErr
     } else if cap_err.len() > 0 {
         RedirSink.File { path: cap_err, append: true }
+    } else if closed2 {
+        RedirSink.Closed
+    } else if stderr_file.len() > 0 {
+        RedirSink.File { path: stderr_file, append: true }
     } else {
         RedirSink.ParentErr
     }
@@ -4134,7 +4303,13 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                             continue
                         }
                     }
-                    if !prepare_redir_file(resolved.clone(), false) { plan.had_error = true }
+                    if !prepare_redir_file(resolved.clone(), false) {
+                        plan.had_error = true
+                        if plan.error_msg.len() == 0 {
+                            let pfx = zshb_redir_error_prefix(env, r, "")
+                            plan.error_msg = "${pfx}no such file or directory: ${path}\n"
+                        }
+                    }
                     let sink = RedirSink.File { path: resolved, append: false }
                     if r.fd >= 3 {
                         plan_extra_set(mut plan, r.fd, clone_sink(sink))
@@ -4151,7 +4326,13 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
                 let paths = redir_target_paths(mut env, clone_word(r.target))
                 for path in paths {
                     let resolved = shell_resolve_path(env, path)
-                    if !prepare_redir_file(resolved.clone(), true) { plan.had_error = true }
+                    if !prepare_redir_file(resolved.clone(), true) {
+                        plan.had_error = true
+                        if plan.error_msg.len() == 0 {
+                            let pfx = zshb_redir_error_prefix(env, r, "")
+                            plan.error_msg = "${pfx}no such file or directory: ${path}\n"
+                        }
+                    }
                     let sink = RedirSink.File { path: resolved, append: true }
                     if r.fd >= 3 {
                         plan_extra_set(mut plan, r.fd, clone_sink(sink))
@@ -4357,6 +4538,7 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
         .File { path, .. } => path,
         .Fan { .. } => sink_first_path(clone_sink(plan.out)),
         .Closed => "__parent_out__".clone(),
+        .ClosedReport { .. } => "__parent_out__".clone(),
         .ParentOut => s_out.clone(),
         .ParentErr => if s_err.len() > 0 { s_err.clone() } else { "__parent_err__".clone() },
     }
@@ -4364,6 +4546,7 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
         .File { path, .. } => path,
         .Fan { .. } => sink_first_path(clone_sink(plan.err)),
         .Closed => "__parent_err__".clone(),
+        .ClosedReport { .. } => "__parent_err__".clone(),
         .ParentOut => if s_out.len() > 0 { s_out.clone() } else { "__parent_out__".clone() },
         .ParentErr => s_err.clone(),
     }
@@ -4528,6 +4711,9 @@ fn emit_stream(sink: RedirSink, content: str) needs { std.sys.Fs, std.sys.Stdio 
             std.sys.Stdio.write_err_bytes(raw.view_of()) catch { _ => () }
         },
         .Closed => {},
+        .ClosedReport { msg } => {
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str(msg.clone()).view_of()) catch { _ => () }
+        },
         .File { path, append: _ } => append_output_file(path, content),
         .Fan { sinks } => {
             for s in sinks {
@@ -4630,6 +4816,9 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
             if plan.error_msg.len() > 0 {
                 std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
             }
+            if env.option_enabled("POSIX_BUILTINS") && zshb_is_special_builtin(name.clone()) {
+                return er_exit(1)
+            }
             return er(1)
         }
         if (name == "typeset" || name == "declare") && zshb_decl_has_p(args.clone()) {
@@ -4676,8 +4865,15 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     // duration of the builtin, then restore the shadowed variables.
     let saved_env = clone_env(env)
     let prefix_names = zshb_prefix_names(assigns.clone())
+    let assign_failed = false
     for a in assigns {
-        let _ = apply_assignment(mut env, a.0, a.1)
+        let st = apply_assignment(mut env, a.0, a.1)
+        if st != 0 { assign_failed = true; break }
+    }
+    if assign_failed {
+        zshb_restore_names(mut env, prefix_names, saved_env)
+        if !zshb_continue_on_error(env) { return er_exit(1) }
+        return er(1)
     }
     let plan = make_redir_plan(mut env, redirs)
     if plan.had_error {
@@ -4685,6 +4881,9 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
             std.sys.Stdio.write_err_bytes(std.bytes.of_str(plan.error_msg.clone()).view_of()) catch { _ => () }
         }
         zshb_restore_names(mut env, prefix_names, saved_env)
+        if env.option_enabled("POSIX_BUILTINS") && zshb_is_special_builtin(name.clone()) {
+            return er_exit(1)
+        }
         return er(1)
     }
     let stage_in: Vec<u8> = if plan_has_stdin(plan) {
@@ -5871,6 +6070,20 @@ fn zshb_indent(n: u64) -> str {
     out.into_str_lossy()
 }
 
+fn zshb_render_cond_inline(cmd: core.Command) -> str {
+    match cmd {
+        .Cond { expr } => { return "[[ ${expr} ]]" },
+        .Group(inner) => { return zshb_render_cond_inline(std.Box.view(inner)) },
+        .List { items } => {
+            if items.len() > 0 { return zshb_render_cond_inline(items[0].0) }
+            return ""
+        },
+        _ => {
+            return zshb_format_inline_fallback(cmd, "\t".clone()).trim()
+        },
+    }
+}
+
 fn zshb_render_inline(cmd: core.Command, unit: str, mut out: std.bytes.Bytes, mut hd: std.bytes.Bytes) {
     match cmd {
         .Simple(sc) => {
@@ -5914,6 +6127,7 @@ fn zshb_render_cmd(cmd: core.Command, unit: str, level: u64, mut out: std.bytes.
         .Simple(sc) => {
             out.push_str(pad)
             zshb_render_simple_hdr(sc, mut out)
+            if sc.args.len() == 0 && sc.redirs.len() == 0 { out.push_byte(32) }
             for r in sc.redirs {
                 zshb_render_redir_inline(r, mut out, mut hd)
             }
@@ -5984,6 +6198,94 @@ fn zshb_render_cmd(cmd: core.Command, unit: str, level: u64, mut out: std.bytes.
             zshb_render_cmd(std.Box.view(inner), unit, level + 1, mut out, mut hd)
             out.push_str(pad)
             out.push_str(")\n")
+        },
+        .Cond { expr } => {
+            out.push_str(pad)
+            out.push_str("[[ ")
+            out.push_str(expr)
+            out.push_str(" ]]\n")
+        },
+        .Arith { expr } => {
+            out.push_str(pad)
+            out.push_str("(( ")
+            out.push_str(expr)
+            out.push_str(" ))\n")
+        },
+        .If { branches, else_body } => {
+            let first = true
+            for br in branches {
+                out.push_str(pad)
+                if first {
+                    out.push_str("if ")
+                    first = false
+                } else {
+                    out.push_str("elif ")
+                }
+                out.push_str(zshb_render_cond_inline(br.0))
+                out.push_byte(10)
+                out.push_str(pad)
+                out.push_str("then\n")
+                zshb_render_cmd(br.1, unit, level + 1, mut out, mut hd)
+            }
+            match else_body {
+                .Some(eb) => {
+                    out.push_str(pad)
+                    out.push_str("else\n")
+                    zshb_render_cmd(std.Box.view(eb), unit, level + 1, mut out, mut hd)
+                },
+                .None => {},
+            }
+            out.push_str(pad)
+            out.push_str("fi\n")
+        },
+        .While { until, cond, body } => {
+            out.push_str(pad)
+            if until { out.push_str("until ") } else { out.push_str("while ") }
+            out.push_str(zshb_render_cond_inline(std.Box.view(cond)))
+            out.push_byte(10)
+            out.push_str(pad)
+            out.push_str("do\n")
+            zshb_render_cmd(std.Box.view(body), unit, level + 1, mut out, mut hd)
+            out.push_str(pad)
+            out.push_str("done\n")
+        },
+        .For { name, words, body } => {
+            out.push_str(pad)
+            if name.starts_with("__arith_for__:") {
+                out.push_str("for ((")
+                out.push_str(name[14..name.len()].clone())
+                out.push_str("))\n")
+            } else {
+                out.push_str("for ")
+                out.push_str(name)
+                match words {
+                    .Some(ws) => {
+                        out.push_str(" in")
+                        for w in ws {
+                            out.push_byte(32)
+                            out.push_str(zshb_render_word(clone_word(w)))
+                        }
+                    },
+                    .None => {},
+                }
+                out.push_byte(10)
+            }
+            out.push_str(pad)
+            out.push_str("do\n")
+            zshb_render_cmd(std.Box.view(body), unit, level + 1, mut out, mut hd)
+            out.push_str(pad)
+            out.push_str("done\n")
+        },
+        .AndOr { first, rest } => {
+            out.push_str(pad)
+            zshb_render_inline(std.Box.view(first), unit, mut out, mut hd)
+            for pair in rest {
+                if pair.0 { out.push_str(" && ") } else { out.push_str(" || ") }
+                zshb_render_inline(pair.1, unit, mut out, mut hd)
+            }
+            out.push_byte(10)
+            out.push_str(hd.into_str_lossy())
+            hd = std.bytes.Bytes.new()
         },
         .Noop => {},
         _ => {
@@ -6270,12 +6572,21 @@ fn zshb_builtin_whence(mut env: core.Env, args: Vec<str>, mut out: str, mut err:
             }
             continue
         }
+<<<<<<< HEAD
         let ext = resolve_external_path(env, nm.clone())
         if ext.len() > 0 {
             if verbose {
                 out.push("${nm} is ${ext}\n")
             } else {
                 out.push("${ext}\n")
+=======
+        let ext_path = resolve_external_path(env, nm.clone())
+        if ext_path.len() > 0 {
+            if verbose {
+                out.push("${nm} is ${ext_path}\n")
+            } else {
+                out.push("${ext_path}\n")
+>>>>>>> 3b853c1 (feat(exec): POSIX_BUILTINS redirection failures, exec fd persistence, whence)
             }
             continue
         }

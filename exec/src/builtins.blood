@@ -305,9 +305,18 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         if args.len() == 0 { return er(0) }
         let path = shell_resolve_path(env, args[0].clone())
         let src = std.sys.Fs.read_text(path) catch { _ => {
-            err.push("zsh-blood: source: cannot open ")
+            if name == "source" {
+                err.push("zsh-blood: source: cannot open ")
+                err.push(args[0].clone())
+                err.push("\n")
+                return er(1)
+            }
+            let pfx = zshb_dot_error_prefix(env, args[0].clone())
+            err.push(pfx)
+            err.push("no such file or directory: ")
             err.push(args[0].clone())
             err.push("\n")
+            if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
             return er(1)
         } }
         let script = syntax.parse(src) catch { e => {
