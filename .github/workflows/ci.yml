@@ -1,18 +1,26 @@
 # CI for zsh-blood.
 #
 # Three jobs:
-#   blood  - pinned Blood 0.0.26 toolchain, `blood check`, `blood test`, and a
-#            release build of app.main -> out/zsh-blood (required gate).
-#   oracle - the Python differential/ztst harness checked against real zsh
-#            (required gate: the harness must be correct before it measures us).
-#   parity - the current candidate shell run through the same harness. This is
-#            informational while the shell is incomplete: every candidate
-#            command is continue-on-error and reports are uploaded. It must not
-#            be configured as a required check until parity is reached.
+#   blood  - pinned Blood 0.0.26 toolchain, `blood check`, `blood test`
+#            across all seven workspace packages (core, syntax, expand,
+#            exec, completion, lineedit, app), a release build of
+#            app.main -> out/zsh-blood, and the standalone lineedit demo
+#            binary its PTY smoke test needs (required gate).
+#   oracle - the Python differential/ztst harness checked against real
+#            zsh: the differential corpus, tools/check.sh, the candidate
+#            reporter self-test, and every extracted ztst corpus
+#            (mandatory, next, A01-A05, stage 3-7) validated against
+#            /usr/bin/zsh (required gate: the harness must be correct
+#            before it measures us).
+#   parity - the current candidate shell run through the same harnesses
+#            plus the PTY/REPL smoke tests. This is informational while
+#            the shell is incomplete: every candidate command is
+#            continue-on-error and reports are uploaded. It must not be
+#            configured as a required check until parity is reached.
 #
-# Blood is not on any dependency bot's ecosystem, so its version and hashes are
-# pinned here by hand. Update BLOOD_VERSION/BLOOD_SHA256 and the toolchain cache
-# key together when bumping (see docs/ci.md).
+# Blood is not on any dependency bot's ecosystem, so its version and hashes
+# are pinned here by hand. Update BLOOD_VERSION/BLOOD_SHA256 and the
+# toolchain cache key together when bumping (see docs/ci.md).
 
 name: CI
 
@@ -143,6 +151,9 @@ jobs:
       - name: blood check
         run: blood check
 
+      # Covers every workspace member, including the completion and lineedit
+      # packages (workspace.blood lists all seven). Test counts live in
+      # README.md / docs/parity.md, never hardcoded here.
       - name: blood test
         run: blood test
 
@@ -156,6 +167,30 @@ jobs:
           file out/zsh-blood
           ./out/zsh-blood --version
 
+      # The lineedit PTY smoke test needs a standalone lineedit binary.
+      # Blood 0.0.26 refuses `blood build lineedit.main` inside this
+      # workspace ("a non-root package's main cannot carry needs as a
+      # binary entry"), so this mirrors the standalone-copy flow measured
+      # in lineedit/README.md: copy lineedit + completion into a scratch
+      # workspace and build there.
+      - name: Build standalone lineedit demo
+        run: |
+          set -euo pipefail
+          repo="$PWD"
+          work="$(mktemp -d)"
+          mkdir -p "$work/lineedit-src" "$work/completion"
+          cp -r lineedit/package.blood lineedit/src "$work/lineedit-src/"
+          cp -r completion/package.blood completion/src "$work/completion/"
+          cat > "$work/workspace.blood" <<WB
+          Workspace {
+              toolchain: "${BLOOD_VERSION}"
+              members: ["lineedit-src", "completion"]
+          }
+          WB
+          (cd "$work" && blood build lineedit.main -o "$repo/out/lineedit-demo")
+          test -x out/lineedit-demo
+          file out/lineedit-demo
+
       - name: Upload zsh-blood binary
         uses: actions/upload-artifact@v7
         with:
@@ -164,10 +199,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload lineedit demo binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: lineedit-demo-linux-x86_64
+          path: out/lineedit-demo
+          if-no-files-found: error
+          retention-days: 14
+
   oracle:
     name: Oracle harness self-check against real zsh
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Local zsh-vs-zsh self-checks take ~6 min on this dev host (stage 7's
+    # PTY corpus is the heavy one); 45 min gives hosted runners headroom.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -181,6 +226,9 @@ jobs:
           sudo apt-get install -y zsh
           /usr/bin/zsh --version
           python3 --version
+          # Stage-7 cases drive jobs/ZLE through zsh's own zpty module;
+          # fail loudly here if the distro package ever lacks it.
+          /usr/bin/zsh -fc 'zmodload zsh/zpty && print zpty-ok'
 
       # tools/ztst.py drives zsh's unchanged upstream Test/runtests.zsh and
       # needs the zsh 5.9.3 Test/ tree (zsh-source is deliberately not
@@ -218,6 +266,11 @@ jobs:
           echo "ZSH_SOURCE_DIR=$src" >> "$GITHUB_ENV"
           echo "Using zsh test harness at $src"
 
+      # The extracted-case reporter must normalize correctly before the
+      # parity job quotes numbers produced by it.
+      - name: Candidate reporter self-test
+        run: python3 tools/ztst_candidate_report.py --self-test
+
       # zsh vs zsh must be byte-identical: this validates the oracle sandbox,
       # normalisation and reporting before any candidate is judged.
       - name: Oracle self-check (zsh vs zsh, --quick)
@@ -238,6 +291,54 @@ jobs:
           --shell /usr/bin/zsh --oracle /usr/bin/zsh
           --json reports/selfcheck-full.json
 
+      # Harness self-checks for the extracted ztst corpora: every committed
+      # sidecar must reproduce under /usr/bin/zsh before the parity job
+      # quotes candidate numbers measured against them. Locked corpora
+      # first, then the in-progress stages.
+      - name: Oracle self-check - mandatory extracted ztst
+        run: >
+          python3 tools/ztst_matrix.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-mandatory.json
+
+      - name: Oracle self-check - next-stage extracted ztst
+        run: >
+          python3 tools/ztst_matrix_next.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-next.json
+
+      - name: Oracle self-check - A01/A02/A05 extracted ztst
+        run: >
+          python3 tools/ztst_matrix_a01_a05.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-a01-a05.json
+
+      - name: Oracle self-check - stage 3 extracted ztst
+        run: >
+          python3 tools/ztst_matrix_stage3.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-stage3.json
+
+      - name: Oracle self-check - stage 4 extracted ztst
+        run: >
+          python3 tools/ztst_matrix_stage4.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-stage4.json
+
+      - name: Oracle self-check - stage 5 extracted ztst
+        run: >
+          python3 tools/ztst_matrix_stage5.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-stage5.json
+
+      - name: Oracle self-check - stage 6 extracted ztst
+        run: >
+          python3 tools/ztst_matrix_stage6.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-stage6.json
+
+      # Stage 7 is the interactive/PTY corpus: each case starts a private
+      # PTY via zsh/zpty. Heaviest self-check (minutes on a hosted
+      # runner), but the only gate keeping the stage-7 sidecars honest.
+      # Candidate-side stage-7 runs stay out of CI (see docs/ci.md).
+      - name: Oracle self-check - stage 7 interactive/PTY ztst
+        run: >
+          python3 tools/ztst_matrix_stage7.py validate
+          --shell /usr/bin/zsh --json reports/oracle-ztst-stage7.json
+
       - name: Upload self-check reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -251,7 +352,7 @@ jobs:
     name: Candidate parity snapshot (non-blocking)
     runs-on: ubuntu-latest
     needs: blood
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -299,11 +400,52 @@ jobs:
           name: zsh-blood-linux-x86_64
           path: out
 
+      - name: Download lineedit demo
+        uses: actions/download-artifact@v8
+        with:
+          name: lineedit-demo-linux-x86_64
+          path: out
+
       - name: Prepare candidate
         run: |
           set -euxo pipefail
-          chmod +x out/zsh-blood
+          mkdir -p reports
+          chmod +x out/zsh-blood out/lineedit-demo
           ./out/zsh-blood --version
+          test -x out/lineedit-demo
+
+      # PTY/REPL smoke tests: real terminal sessions (Python pty) against
+      # the candidate and the standalone lineedit demo. Non-blocking like
+      # the rest of this job; logs ride along in the parity reports.
+      - name: PTY smoke - REPL (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          timeout 180 python3 app/tests/pty_smoke.py out/zsh-blood 2>&1 | tee reports/pty-smoke.log
+
+      - name: PTY smoke - REPL completion (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          timeout 180 python3 app/tests/pty_completion.py out/zsh-blood 2>&1 | tee reports/pty-completion.log
+
+      - name: PTY smoke - job control (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          timeout 180 python3 app/tests/pty_job_control.py out/zsh-blood 2>&1 | tee reports/pty-job-control.log
+
+      - name: PTY smoke - job control polish (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          timeout 180 python3 app/tests/pty_job_control_polish.py out/zsh-blood 2>&1 | tee reports/pty-job-control-polish.log
+
+      - name: PTY smoke - standalone lineedit (non-blocking)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          timeout 180 python3 lineedit/tests/pty_smoke.py out/lineedit-demo 2>&1 | tee reports/lineedit-pty-smoke.log
 
       # The shell is still being implemented, so candidate mismatches are
       # expected. continue-on-error keeps this job informational; the JSON is
@@ -324,6 +466,59 @@ jobs:
           python3 tools/ztst.py
           --candidate out/zsh-blood --files A03 --timeout 30
           --json reports/parity-ztst-a03.json
+
+      # Extracted-case candidate reports for the locked corpora (209/300/163
+      # on the current main per docs/parity.md); regressions here are real
+      # signal even though the job stays non-blocking.
+      - name: Candidate mandatory ztst report (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_candidate_report.py
+          --candidate out/zsh-blood --timeout 2
+          --json reports/candidate-ztst-mandatory.json
+
+      - name: Candidate next-stage ztst report (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_candidate_report.py
+          --candidate out/zsh-blood --cases-dir tests/ztst_cases_next --timeout 2
+          --json reports/candidate-ztst-next.json
+
+      - name: Candidate A01/A02/A05 ztst report (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_candidate_report.py
+          --candidate out/zsh-blood --cases-dir tests/ztst_cases_a01_a05 --timeout 10
+          --json reports/candidate-ztst-a01-a05.json
+
+      # Stage corpora: stage 4/5 are locked, stage 3/6 parity is still
+      # active, so these are progress snapshots. Stage 7 candidate parity
+      # is deliberately absent: 314 PTY cases with no recorded candidate
+      # baseline are too heavy for every push; docs/ci.md documents the
+      # manual command.
+      - name: Candidate stage 3 ztst (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_matrix_stage3.py validate
+          --shell out/zsh-blood --timeout 10 --json reports/candidate-stage3.json
+
+      - name: Candidate stage 4 ztst (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_matrix_stage4.py validate
+          --shell out/zsh-blood --timeout 10 --json reports/candidate-stage4.json
+
+      - name: Candidate stage 5 ztst (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_matrix_stage5.py validate
+          --shell out/zsh-blood --timeout 10 --json reports/candidate-stage5.json
+
+      - name: Candidate stage 6 ztst (non-blocking)
+        continue-on-error: true
+        run: >
+          python3 tools/ztst_matrix_stage6.py validate
+          --shell out/zsh-blood --timeout 5 --json reports/candidate-stage6.json
 
       - name: Parity summary
         if: always()
@@ -373,6 +568,66 @@ jobs:
                   f"{t.get('blocks_error')} error (of {t.get('blocks_total')})",
                   "",
               ]
+
+          reports = [
+              ("reports/candidate-ztst-mandatory.json", "Mandatory ztst (A03/A04/A06/A07)"),
+              ("reports/candidate-ztst-next.json", "Next-stage ztst (B03/C01/C02/C04/D08/D09)"),
+              ("reports/candidate-ztst-a01-a05.json", "A01/A02/A05 ztst"),
+          ]
+          section = []
+          for path, title in reports:
+              p = Path(path)
+              if p.is_file():
+                  r = json.loads(p.read_text(encoding="utf-8"))
+                  section.append(
+                      f"- {title}: **{r.get('passed')}/{r.get('total')}** "
+                      f"({r.get('failed')} failed)"
+                  )
+              else:
+                  section.append(f"- {title}: _no report produced_")
+          if section:
+              lines += ["### Extracted ztst candidate reports", ""] + section + [""]
+
+          stages = [
+              ("reports/candidate-stage3.json", "Stage 3"),
+              ("reports/candidate-stage4.json", "Stage 4"),
+              ("reports/candidate-stage5.json", "Stage 5"),
+              ("reports/candidate-stage6.json", "Stage 6"),
+          ]
+          section = []
+          for path, title in stages:
+              p = Path(path)
+              if p.is_file():
+                  r = json.loads(p.read_text(encoding="utf-8"))
+                  section.append(
+                      f"- {title}: **{r.get('passed')}/{r.get('total')}** "
+                      f"({r.get('failed')} failed, {r.get('missing')} missing)"
+                  )
+              else:
+                  section.append(f"- {title}: _no report produced_")
+          if section:
+              lines += ["### Stage ztst candidate validation", ""] + section + [""]
+              lines += [
+                  "_Stage 7 candidate parity is not run in CI (heavy PTY corpus, "
+                  "no recorded baseline yet); see docs/ci.md._",
+                  "",
+              ]
+
+          ptys = [
+              ("reports/pty-smoke.log", "PTY SMOKE OK", "REPL PTY smoke"),
+              ("reports/pty-completion.log", "PTY COMPLETION OK", "REPL completion PTY"),
+              ("reports/pty-job-control.log", "pty_job_control: OK", "Job-control PTY"),
+              ("reports/pty-job-control-polish.log", "PTY JOB CONTROL POLISH OK", "Job-control polish PTY"),
+              ("reports/lineedit-pty-smoke.log", "PTY SMOKE OK", "Standalone lineedit PTY"),
+          ]
+          section = []
+          for path, marker, title in ptys:
+              p = Path(path)
+              if p.is_file() and marker in p.read_text(encoding="utf-8", errors="replace"):
+                  section.append(f"- {title}: pass")
+              else:
+                  section.append(f"- {title}: **FAIL** (see {path})")
+          lines += ["### PTY/REPL smoke tests", ""] + section + [""]
 
           summary = "\n".join(lines)
           print(summary)

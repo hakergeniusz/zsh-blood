@@ -1,5 +1,7 @@
 # zsh-blood
 
+[![CI](https://github.com/hakergeniusz/zsh-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/hakergeniusz/zsh-blood/actions/workflows/ci.yml)
+
 A Blood-language shell aiming for behavioural parity with **zsh 5.9.3**.
 
 - License: MIT (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE))
