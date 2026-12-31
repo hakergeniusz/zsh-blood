@@ -3207,13 +3207,21 @@ fn make_redir_plan(mut env: core.Env, redirs: Vec<core.Redirect>) -> RedirPlan n
     // command's default stdout/stderr/stdin come from the active wrapper;
     // explicit redirections on the command still override these defaults.
     let cap_path = env_get_scalar(env, "__zshb_cap")
-    let default_out = if cap_path.len() > 0 {
+    let default_out = if cap_path == "__parent_err__" {
+        RedirSink.ParentErr
+    } else if cap_path == "__parent_out__" {
+        RedirSink.ParentOut
+    } else if cap_path.len() > 0 {
         RedirSink.File { path: cap_path, append: true }
     } else {
         RedirSink.ParentOut
     }
     let cap_err = env_get_scalar(env, "__zshb_cap_err")
-    let default_err = if cap_err.len() > 0 {
+    let default_err = if cap_err == "__parent_out__" {
+        RedirSink.ParentOut
+    } else if cap_err == "__parent_err__" {
+        RedirSink.ParentErr
+    } else if cap_err.len() > 0 {
         RedirSink.File { path: cap_err, append: true }
     } else {
         RedirSink.ParentErr
@@ -3337,11 +3345,11 @@ fn run_with_redirs(mut env: core.Env, body: core.Command, redirs: Vec<core.Redir
     let cap_out_new = match plan.out {
         .File { path, .. } => path,
         .ParentOut => s_out.clone(),
-        .ParentErr => s_out.clone(),
+        .ParentErr => if s_err.len() > 0 { s_err.clone() } else { "__parent_err__".clone() },
     }
     let cap_err_new = match plan.err {
         .File { path, .. } => path,
-        .ParentOut => cap_out_new.clone(),
+        .ParentOut => if s_out.len() > 0 { s_out.clone() } else { "__parent_out__".clone() },
         .ParentErr => s_err.clone(),
     }
     restore_scalar(mut env, "__zshb_cap", cap_out_new)
