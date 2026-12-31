@@ -3300,6 +3300,7 @@ pub fn apply_unset(mut env: core.Env, args: Vec<str>) -> i32 {
         let name = args[i].clone()
         i += 1
         if functions {
+            zshb_note_function_removed(mut env, name.clone())
             let _ = env.functions.remove(name)
             continue
         }

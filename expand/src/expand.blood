@@ -1039,7 +1039,23 @@ fn one_param(value: str, quoted: bool) -> ParamResult {
     ParamResult { values: [value.clone()], separate: false, quoted: quoted }
 }
 
-fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult {
+fn param_unset_nounset(env: core.Env, name: str) -> bool {
+    if name.len() == 0 { return false }
+    let b0 = name.byte(0)
+    let plain = (b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122) || b0 == 95
+    if !plain { return false }
+    let i: u64 = 0
+    while i < name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+        if !ok { return false }
+        i += 1
+    }
+    if env.vars.contains(name.clone()) { return false }
+    option_on(env, "NOUNSET") || option_on(env, "nounset")
+}
+
+fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult fails { core.ParseError } {
     if str_eq(name, "@") {
         return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted }
     }
@@ -1070,6 +1086,9 @@ fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult {
             return ParamResult { values: vals, separate: true, quoted: false }
         }
         _ => {}
+    }
+    if param_unset_nounset(env, name.clone()) {
+        fail core.ParseError { message: "${name}: parameter not set", line: 0 }
     }
     one_param(get_scalar(env, name), quoted)
 }
@@ -1206,7 +1225,7 @@ fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamRes
     }
     let name = slice_str(body, 0, i)
     if i >= body.len() {
-        return named_expansion(env, name, quoted)
+        return named_expansion(env, name, quoted)?
     }
     if body.byte(i) == 91 {
         let .Some(rb) = find_char(body, 93, i + 1) else {
@@ -1487,6 +1506,9 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                     open = r.1
                     oact = r.2
                 } else {
+                    if param_unset_nounset(env, name.clone()) {
+                        fail core.ParseError { message: "${name}: parameter not set", line: 0 }
+                    }
                     let is_array = match env.vars.lookup(name.clone()) {
                         .Some(.Array { .. }) => true,
                         _ => false,

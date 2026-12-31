@@ -17,7 +17,7 @@ pub fn is_builtin(name: str) -> bool {
         name == "fc" || name == "time" || name == "emulate" ||
         name == "let" || name == "umask" || name == "whence" || name == "which" ||
         name == "autoload" || name == "unfunction" || name == "functions" || name == "coproc" ||
-        name == "type" || name == "integer" || name == "float"
+        name == "type" || name == "integer" || name == "float" || name == "kill"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -151,6 +151,46 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return er(st)
     }
+    if name == "kill" {
+        if args.len() == 0 { return er(1) }
+        let sig_raw = "TERM".clone()
+        let target_start: u64 = 0
+        if args[0] == "-s" {
+            if args.len() < 2 { return er(1) }
+            sig_raw = args[1].clone()
+            target_start = 2
+        } else if args[0].starts_with("-") && args[0].len() > 1 && args[0] != "-l" {
+            sig_raw = args[0][1..args[0].len()].clone()
+            target_start = 1
+        }
+        if target_start >= args.len() { return er(1) }
+        let target = args[target_start].clone()
+        let mypid = "${env.pid}"
+        if target == mypid {
+            let canon = match trap_normalize(sig_raw.clone()) {
+                .Some(n) => n,
+                .None => sig_raw.clone(),
+            }
+            let lookup = if canon == "ERR" { "ZERR".clone() } else { canon.clone() }
+            if zshb_trap_exists(env, lookup) {
+                let tr = zshb_fire_trap(mut env, lookup, 0, false)
+                if tr.exit_shell || tr.return_func || tr.break_flow || tr.continue_flow {
+                    return tr
+                }
+                return er(0)
+            }
+        }
+        let cmd = std.sys.command("kill".clone())
+        for a in args { std.sys.arg(mut cmd, a.clone()) }
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch { _ => {
+            err.push("kill: failed\n")
+            return er(1)
+        } }
+        let kout = std.sys.IoChild.close(move child) catch { _ => return er(1) }
+        if kout.stdout.len() > 0 { out.push(kout.stdout.clone()) }
+        if kout.stderr.len() > 0 { err.push(kout.stderr.clone()) }
+        return er(exit_status_to_i32(kout.status))
+    }
     if name == "emulate" {
         return zshb_builtin_emulate(mut env, args, mut out, mut err)
     }
@@ -282,15 +322,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return er(0)
     }
     if name == "trap" {
-        let table = zshb_trap_load(env)
-        let result = builtin_trap(mut table, args)
-        zshb_trap_save(mut env, table)
-        out.push(result.out.clone())
-        if result.err.len() > 0 {
-            err.push(result.err.clone())
-            err.push("\n")
-        }
-        return zshb_more_status(result)
+        return zshb_exec_trap_builtin(mut env, args, mut out, mut err)
     }
     if name == "ulimit" {
         // Stateless stub matches the corpus set/get cases; set operations
@@ -358,17 +390,41 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         return er(apply_unset(mut env, args))
     }
     if name == "set" {
+        if args.len() == 1 && args[0] == "-o" {
+            let sh_mode = match env.vars.lookup("__zshb_sh_mode".clone()) {
+                .Some(core.Variable.Scalar { value, .. }) => std.num.parse_i64(value.clone()) catch { _ => 0 },
+                _ => 0,
+            }
+            let pt = env.option_enabled("POSIX_TRAPS")
+            if sh_mode != 0 {
+                out.push("noposixtraps          off\n")
+            } else if pt {
+                out.push("posixtraps            on\n")
+            } else {
+                out.push("posixtraps            off\n")
+            }
+            return er(0)
+        }
         return er(apply_set(mut env, args))
     }
     if name == "shift" {
         return er(apply_shift(mut env, args))
     }
     if name == "exit" {
-        let code: i32 = if args.len() > 0 { std.num.parse_i64(args[0]).to_i32() catch { _ => 0 } } else { env.status }
+        let code: i32 = if args.len() > 0 {
+            std.num.parse_i64(args[0].clone()).to_i32() catch {
+                _ => expand.eval_arith_mut(mut env, args[0].clone()).to_i32() catch { _ => 0 }
+            }
+        } else { env.status }
         return er_exit_explicit(code)
     }
     if name == "return" {
-        let code: i32 = if args.len() > 0 { std.num.parse_i64(args[0]).to_i32() catch { _ => 0 } } else { env.status }
+        let code: i32 = if args.len() > 0 {
+            std.num.parse_i64(args[0].clone()).to_i32() catch {
+                _ => expand.eval_arith_mut(mut env, args[0].clone()).to_i32() catch { _ => 0 }
+            }
+        } else { env.status }
+        env_set_scalar(mut env, "__zshb_return_seen".clone(), "1".clone(), false)
         return er_return(code)
     }
     if name == "eval" {
@@ -385,7 +441,13 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             "__zshb_eval_src".clone(),
             core.Variable.Scalar { value: src.clone(), exported: false, readonly: false },
         )
+        let eval_snap = zshb_ctx_snapshot(env)
+        let eval_cur = env_get_scalar(env, "__zshb_cur_line")
+        zshb_ctx_set(mut env, "(eval)".clone(), "(eval)".clone(), 0, -1)
+        env_set_scalar(mut env, "__zshb_cur_line".clone(), "0".clone(), false)
         let res = run_script_state(mut env, script)
+        zshb_ctx_restore(mut env, eval_snap)
+        restore_scalar(mut env, "__zshb_cur_line", eval_cur)
         if had_eval_src {
             env.vars.insert(
                 "__zshb_eval_src".clone(),
@@ -414,15 +476,27 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
             return er(127)
         } }
-        let script = syntax.parse(src) catch { e => {
+        let script = syntax.parse_lines(src) catch { e => {
             err.push("${args[0].clone()}:${e.line}: ")
             err.push(e.message)
             err.push("\n")
             return er(126)
         } }
-        let sr = run_script_state(mut env, script)
-        if sr.return_func { return er(sr.status) }
-        return sr
+        let src_snap = zshb_ctx_snapshot(env)
+        let src_cur = env_get_scalar(env, "__zshb_cur_line")
+        let saved_pos = env.positional.clone()
+        if args.len() > 1 {
+            env.positional = args.slice(1, args.len())
+        }
+        let disp = args[0].clone()
+        zshb_ctx_set(mut env, disp.clone(), disp, 0, -1)
+        env_set_scalar(mut env, "__zshb_cur_line".clone(), "0".clone(), false)
+        let sres = run_script_state(mut env, script)
+        env.positional = saved_pos
+        zshb_ctx_restore(mut env, src_snap)
+        restore_scalar(mut env, "__zshb_cur_line", src_cur)
+        if sres.return_func { return er(sres.status) }
+        return sres
     }
     if name == "[[" {
         let end = args.len()
@@ -1141,7 +1215,21 @@ fn zshb_source_line(env: core.Env, needle: str) -> u64 needs { std.sys.Fs } {
 /// Full zsh-style `path:line: command not found: name` diagnostic when the
 /// source line is recoverable, otherwise the historical shell-prefixed form.
 fn zshb_notfound_message(env: core.Env, name: str) -> str needs { std.sys.Fs } {
+    let curline = match env.vars.lookup("__zshb_cur_line".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+        _ => 0,
+    }
+    let ctx_src = zshb_scalar(env, "__zshb_ctx_src".clone())
     let eval_src = zshb_scalar(env, "__zshb_eval_src".clone())
+    if eval_src.len() > 0 || ctx_src == "(eval)" {
+        if curline > 0 {
+            return "(eval):${curline}: command not found: ${name}"
+        }
+    } else if ctx_src.contains("/") {
+        if curline > 0 {
+            return "${ctx_src}:${curline}: command not found: ${name}"
+        }
+    }
     if eval_src.len() > 0 {
         let lines = eval_src.lines()
         let i: u64 = 0

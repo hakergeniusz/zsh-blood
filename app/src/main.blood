@@ -252,6 +252,8 @@ pub fn parse_cli(args: Vec<str>) -> CliInvocation {
                     } else if ch == 'f' {
                         no_rcs = true
                     } else if ch == 'l' {
+                    } else if ch == 'x' {
+                        opts.push(("XTRACE".clone(), true))
                     } else {
                         return cli_usage("no such option: $tok", 1)
                     }
@@ -398,7 +400,7 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
 pub fn execute_source(src: str, invocation: CliInvocation) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 {
-    let script = syntax.parse(src) catch { e => {
+    let script = syntax.parse_lines(src) catch { e => {
         let rendered = format_parse_error(
             invocation.mode,
             invocation.script.clone(),
@@ -408,7 +410,14 @@ pub fn execute_source(src: str, invocation: CliInvocation) -> u8
         std.sys.Stdio.eprintln(rendered)
         return 1
     } }
-    let env = prepare_env(invocation)
+    let env = prepare_env(invocation.clone())
+
+    if !invocation.no_rcs {
+        if env.option_enabled("RCS") {
+            source_startup_file(mut env, ".zshenv")
+        }
+    }
+
     let status = exec.run_script(env, script)
     normalize_status(status)
 }
@@ -620,7 +629,7 @@ enum InteractiveParse {
 }
 
 fn try_parse_interactive(src: str) -> InteractiveParse {
-    let parsed = syntax.parse(src) catch { e => {
+    let parsed = syntax.parse_lines(src) catch { e => {
         return InteractiveParse.Failed { message: e.message.clone(), line: e.line }
     } }
     InteractiveParse.Parsed(parsed)
@@ -656,7 +665,7 @@ fn source_startup_file(mut env: core.Env, filename: str)
         std.sys.Stdio.eprintln("zsh-blood: warning: cannot read startup file: ${path}")
         return
     } }
-    let script = syntax.parse(src) catch { e => {
+    let script = syntax.parse_lines(src) catch { e => {
         std.sys.Stdio.eprintln("zsh-blood: warning: ${path}: ${e.message}")
         return
     } }
@@ -861,5 +870,6 @@ pub fn main() -> u8
         let r = exec.run_script_state(mut env, script)
         mut_status = normalize_status(r.status)
     }
-    mut_status
+    let final_status = exec.zshb_run_exit_trap(mut env, mut_status.to_i32())
+    normalize_status(final_status)
 }

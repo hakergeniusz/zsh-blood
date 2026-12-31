@@ -312,3 +312,58 @@ test "set -- populates numeric and hash positional parameters" {
         assert got == "2 a b\n"
     }
 }
+
+test "stage4 trap quoting and canonicalisation" {
+    assert zshb_trap_quote("int".clone()) == "int"
+    assert zshb_trap_quote("print INT1".clone()) == "'print INT1'"
+    assert zshb_trap_quote("".clone()) == "''"
+    assert zshb_trap_quote("echo 'x'".clone()) == "'echo '\\''x'\\'''"
+    assert zshb_trap_canon("SIGTERM".clone()) == .Some("TERM")
+    assert zshb_trap_canon("ERR".clone()) == .Some("ZERR")
+    assert zshb_trap_canon("3".clone()) == .Some("QUIT")
+    assert zshb_trap_canon("nosig".clone()) == .None
+}
+
+test "stage4 trap builtin set list and clear" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let env = core.Env.new()
+        let out = ""
+        let err = ""
+        let r = zshb_exec_trap_builtin(mut env, ["int".clone(), "INT".clone()], mut out, mut err)
+        assert r.status == 0
+        assert out == ""
+        let out2 = ""
+        let err2 = ""
+        let r2 = zshb_exec_trap_builtin(mut env, [], mut out2, mut err2)
+        assert r2.status == 0
+        assert out2 == "trap -- int INT\n"
+        let out3 = ""
+        let err3 = ""
+        let r3 = zshb_exec_trap_builtin(mut env, ["-".clone()], mut out3, mut err3)
+        assert r3.status == 0
+        assert zshb_trap_exists(env, "INT".clone()) == false
+    }
+}
+
+test "stage4 cond trace formatting" {
+    assert zshb_format_cond_trace("'f o' == 'f x'* || 'b r' != 'z o'".clone()) == "[[ 'f o' == f\\ x* || 'b r' != z\\ o ]]"
+    assert zshb_format_cond_trace("-e nonexistentfile || ( -z '' && -t 3 )".clone()) == "[[ -e nonexistentfile || -z '' && -t 3 ]]"
+}
+
+test "stage4 function display quoting and ansi-c names" {
+    assert zshb_quote_fn_display("f".clone()) == "f"
+    assert zshb_quote_fn_display("foo-bar".clone()) == "foo-bar"
+    assert zshb_quote_fn_display("ヌ".clone()) == "$'\\M-c\\M-\\C-C\\M-\\C-L'"
+    let nul_name = zshb_decode_ansi_c_name("$'ba\\0z'".clone())
+    assert zshb_quote_fn_display(nul_name) == "$'ba\\C-@z'"
+}
+
+test "stage4 lineno context calculation" {
+    let env = core.Env.new()
+    env_set_scalar(mut env, "__zshb_cur_line".clone(), "17".clone(), false)
+    env_set_scalar(mut env, "__zshb_ctx_def".clone(), "2".clone(), false)
+    env_set_scalar(mut env, "__zshb_ctx_override".clone(), "-1".clone(), false)
+    assert zshb_compute_lineno(env) == 15
+    env_set_scalar(mut env, "__zshb_ctx_override".clone(), "4".clone(), false)
+    assert zshb_compute_lineno(env) == 4
+}

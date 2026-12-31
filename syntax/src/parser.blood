@@ -7,6 +7,7 @@ struct Parser {
     heredoc_bodies: Map<u64, str>
     heredoc_body_positions: Vec<u64>
     brace_depth: u64
+    emit_lines: bool
 }
 
 fn make_word_token(move text: str, line: u64) -> core.Token {
@@ -109,6 +110,7 @@ fn Parser.new(move tokens: Vec<core.Token>) -> Parser {
         heredoc_bodies: paired.0,
         heredoc_body_positions: paired.1,
         brace_depth: 0,
+        emit_lines: false,
     }
 }
 
@@ -1110,7 +1112,7 @@ fn Parser.parse_simple_command(mut p: Parser) -> core.Command fails { core.Parse
                         let joined = std.text.join(names, " ")
                         "__multi_fn__:${joined}"
                     }
-                    return core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs }
+                    return core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs, trace: "".clone() }
                 }
                 p.pos = save
             }
@@ -1322,6 +1324,19 @@ fn wrap_redirects(move cmd: core.Command, move redirs: Vec<core.Redirect>) -> co
 
 fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError } {
     p.skip_newlines()
+    let line = p.peek_line()
+    let cmd = p.parse_command_inner()?
+    let wrapped = match cmd {
+        .Noop => false,
+        .Located { .. } => false,
+        _ => true,
+    }
+    if !wrapped || line == 0 || !p.emit_lines { return cmd }
+    core.Command.Located { line: line, body: Box.new(cmd) }
+}
+
+fn Parser.parse_command_inner(mut p: Parser) -> core.Command fails { core.ParseError } {
+    p.skip_newlines()
     let t = p.peek()
     if t.kind == .Eof { return core.Command.Noop }
 
@@ -1335,7 +1350,7 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
                 p.parse_command()?
             }
             let (tail_args, tail_redirs) = p.parse_call_tail()?
-            return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs }
+            return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs, trace: "".clone() }
         }
         // subshell or arithmetic command (( ... ))
         if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
@@ -1422,7 +1437,7 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
         if txt.len() >= 3 && txt.starts_with("{") && txt.ends_with("}") && !txt.contains(" ") && !txt.contains(";") {
             let _ = p.bump()
             let inner = txt[1..txt.len() - 1].clone()
-            let sub = parse_opts(inner, false) catch { _ => core.Script { commands: Vec.new<core.Command>() } }
+            let sub = parse_opts_mode(inner, false, false) catch { _ => core.Script { commands: Vec.new<core.Command>() } }
             let cmds = sub.commands
             let inner_cmd: core.Command = if cmds.len() == 1 {
                 cmds.get_cloned(0) ?? core.Command.Noop
@@ -1440,10 +1455,35 @@ fn Parser.parse_command(mut p: Parser) -> core.Command fails { core.ParseError }
 
 fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseError } {
     let _ = p.bump() // function
+    let trace = "".clone()
+    let opts_done = false
+    while p.at(.Word) {
+        let opt = p.peek_text()
+        if !opts_done && opt == "--" {
+            let _ = p.bump()
+            opts_done = true
+            continue
+        }
+        if !opts_done && opt.len() >= 2 && opt.byte(0) == 45 {
+            let j: u64 = 1
+            let ok = true
+            while j < opt.len() {
+                let ch = opt.byte(j)
+                if ch == 84 { trace = "T".clone() }
+                else if ch == 116 { if trace != "T" { trace = "t".clone() } }
+                else if ch == 102 {
+                    // -f accepted for functions builtin syntax; no effect here
+                } else { ok = false }
+                j += 1
+            }
+            if ok { let _ = p.bump(); continue }
+        }
+        break
+    }
     if p.at(.Word) && p.peek_text() == "{" {
         let body = p.parse_command()?
         let (tail_args, tail_redirs) = p.parse_call_tail()?
-        return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs }
+        return core.Command.AnonCall { body: Box.new(body), args: tail_args, redirs: tail_redirs, trace: "f${trace}".clone() }
     }
     let names: Vec<str> = Vec.new<str>()
     let saw_params = false
@@ -1494,7 +1534,7 @@ fn Parser.parse_function_def(mut p: Parser) -> core.Command fails { core.ParseEr
         let joined = std.text.join(names, " ")
         "__multi_fn__:${joined}"
     }
-    core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs }
+    core.Command.Function { name: fname, body: Box.new(body), redirs: tail_redirs, trace: trace }
 }
 
 fn Parser.has_then_ahead(p: Parser) -> bool {
@@ -2261,10 +2301,11 @@ fn Parser.parse_script(mut p: Parser) -> core.Script fails { core.ParseError } {
     core.Script { commands: commands }
 }
 
-fn parse_opts(src: str, rc_quotes: bool) -> core.Script fails { core.ParseError } {
+fn parse_opts_mode(src: str, rc_quotes: bool, emit_lines: bool) -> core.Script fails { core.ParseError } {
     let raw_tokens = lex_opts(src, rc_quotes)?
     let tokens = normalize_brace_tokens(raw_tokens)
     let p = Parser.new(tokens)
+    p.emit_lines = emit_lines
     let script = p.parse_script()?
     if !p.at_eof() {
         let t = p.peek()
@@ -2277,10 +2318,15 @@ fn parse_opts(src: str, rc_quotes: bool) -> core.Script fails { core.ParseError 
 }
 
 pub fn parse(src: str) -> core.Script fails { core.ParseError } {
-    parse_opts(src, false)?
+    parse_opts_mode(src, false, false)?
+}
+
+/// Parse with per-command source line wrappers (execution engine).
+pub fn parse_lines(src: str) -> core.Script fails { core.ParseError } {
+    parse_opts_mode(src, false, true)?
 }
 
 /// Runtime parse with the current option state (parse-time RC_QUOTES).
 pub fn parse_with_rcquotes(src: str, rc_quotes: bool) -> core.Script fails { core.ParseError } {
-    parse_opts(src, rc_quotes)?
+    parse_opts_mode(src, rc_quotes, true)?
 }

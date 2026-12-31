@@ -91,7 +91,7 @@ fn is_op_start(b: u8) -> bool {
 }
 
 fn is_word_break(b: u8) -> bool {
-    b == 0 || is_space(b) || is_newline(b) || is_op_start(b)
+    is_space(b) || is_newline(b) || is_op_start(b)
 }
 
 fn Lexer.skip_space_and_comments(mut l: Lexer) -> bool {
