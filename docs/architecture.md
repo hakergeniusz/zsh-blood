@@ -5,7 +5,7 @@ zsh 5.9.3. The code is split into packages so the compiler can enforce
 capabilities and dependency direction, and so the test harnesses can exercise
 libraries independently.
 
-Current state on `main` (`1a51237`):
+Current state on `main` (`35db9fa`):
 
 | Path | Workspace member | Namespace | Depends on | Caps |
 | --- | --- | --- | --- | --- |
@@ -85,7 +85,10 @@ the app itself has `.Env .Fs .Process .Stdio .Tty`.
      (cooked fallback otherwise) and records submitted lines in its history;
      before each prompt the REPL syncs the completion environment
      (`set_completion_env` with the logical `PWD`, `PATH`, and `HOME`) so Tab
-     completion follows `cd` and environment changes;
+     completion follows `cd` and environment changes; when a `compdef`
+     function is registered, Tab invokes it in the shell with the compsys
+     variables and feeds `compadd` results through the editor listing/menu
+     path, otherwise the default path/command completion is used;
    - `app/src/history_expand.blood` applies interactive `!` history expansion
      (`HistState`, `history_expand_line`) with event numbers, word designators
      and modifiers;
@@ -136,7 +139,10 @@ Lexer and parser for the zsh subset; depends only on `core`.
   `foreach`, `repeat`, `select`, `case`), functions and anonymous calls,
   groups, subshells, redirections, arithmetic commands, conditions and
   `Located` line wrappers. Public entry points: `parse`, `parse_lines`,
-  `parse_word`, `parse_word_literal`, `parse_with_rcquotes`.
+  `parse_word`, `parse_word_literal`, `parse_with_rcquotes`. Fuzz-found
+  hardening (`0dd3f7a`) covers numeric-range `case` words, unbraced
+  multi-digit positional parameters, heredoc EOF, trailing-pipeline errors and
+  deep-nesting recursion limits.
 
 ### `expand/`
 
@@ -160,14 +166,19 @@ Expansion, arithmetic, globbing and pattern logic; depends on `core` and
   assignment operators, bases, ternary/comma, integer/float attributes and
   error reporting.
 - `src/glob.blood`: pathname expansion and glob matching (`glob_match`,
-  `glob_match_capture`, `glob_match_component`, `expand_glob`,
-  `expand_glob_opts`, `GlobOptions`), including dotfile rules, sorting, and
-  no-match/nullglob options. Known library limits: no extglob, no `**`
-  recursion, no POSIX classes, no glob qualifiers, byte-based `?`/ranges.
+  `glob_match_ext`, `glob_match_flags`, `glob_match_capture`,
+  `glob_match_component`, `expand_glob`, `expand_glob_opts`, `glob_paths`,
+  `GlobCtx`, `GlobOptions`), including dotfile rules, sorting, no-match/
+  nullglob options, POSIX and Unicode classes, extendedglob `#`/`##`/`~`/`^`
+  and alternation, `**` recursion, numeric ranges, and ksh/sh glob modes.
+  Glob qualifier parsing and filtering (`(.)`, `(/)`, `(N)`, `(Y)`, `(L)`,
+  `e`/`+` code, time/mode/size filters, numeric ranges and modifiers) live in
+  `exec` (`exec_glob_qualifiers`, `exec_apply_qualifiers`, `zq_*`).
 - `src/pattern.blood`: character-aware zsh pattern matching with POSIX and
   Unicode character classes, extendedglob repetition (`#`, `##`, `(#cN)`),
   alternation groups, and `(#b)` captures (`pattern_match`,
-  `pattern_match_capture`).
+  `pattern_match_capture`), plus the compiled pattern program API
+  (`pat_compile`, `pat_match_capture`, `pat_match_opts`).
 - `src/brace.blood`: brace expansion (`expand_braces`, `expand_braces_opts`)
   with literal protection for expansion output.
 
@@ -186,7 +197,8 @@ state; depends on `core`, `syntax`, `expand`, and declares
   break/continue counts, `explicit_exit`, `err_handled`), `run_script`,
   `run_script_state`, `init_env`, `init_interactive_env`, command dispatch,
   pipelines, redirection/fd planning, external process execution, functions,
-  subshells, command substitution capture, arithmetic and condition commands,
+  subshells, command substitution capture, glob expansion and qualifier
+  filtering, process substitution, arithmetic and condition commands,
   signal/EXIT/ERR/DEBUG/ZERR traps, `xtrace`/`PS4` rendering, `chpwd` hooks,
   and background jobs. Background shell constructs and functions run as real
   child shell processes with serialized state and status files; simple
@@ -218,6 +230,12 @@ state; depends on `core`, `syntax`, `expand`, and declares
   `zstat`, `sysread`/`syswrite`/`sysopen`/...); loadable external modules
   (`zpty`, `pcre`, `db/gdbm`, `zsh/regex`, `zsh/zprof`) are not implemented.
   Covered by `src/modules_tests.blood`.
+- `src/compsys.blood`: compsys-style completion builtins and driver
+  (`compinit`, `compdef`, `compadd`, `compset`), compdef function invocation
+  with `words`/`CURRENT`/`PREFIX`/`SUFFIX`/`IPREFIX`/`ISUFFIX`/`curcontext`/
+  `compstate`, and the builtin `_files`/`_directories`/`_commands`/
+  `_path_files`/`_arguments` fallbacks. Covered by `src/compsys_tests.blood`
+  and `app/tests/pty_compsys.py`.
 - `src/prompt.blood`: zsh prompt expansion (`prompt_expand_env`), named
   directories (`hash -d`, directory-name hooks), prompt path/user/host/line
   helpers used by both `print -P`/`PS4`/`${(%)...}` and the REPL.
@@ -238,15 +256,17 @@ depends on no shell package and needs `.Stdio .Tty .Fs .Env`.
   with draft restore, search, file load/save.
 - `src/complete.blood`: the editor's legacy simple file/directory completion
   core and `complete_path` filesystem wrapper (public API kept).
-- `src/completion_glue.blood`: adapter to the `completion` package
-  (command-position detection, path/command candidate selection,
-  quoting/escaping and tilde insertion, grouped listings, menu cycling).
+- `src/completion_glue.blood`: adapter to the `completion` package and the
+  shell compsys layer (command-position detection, path/command candidate
+  selection, quoting/escaping and tilde insertion, grouped listings, menu
+  cycling, and compdef-driven candidates).
 - `src/editor.blood`: `LineEditor`, `EditorConfig`, `LineResult`,
   `read_line` raw driver with terminal restoration and redraw, cooked
   fallback, history autosave, Ctrl-C/D handling.
 - `src/main.blood`: standalone demo/PTY-smoke executable (`lineedit.main`).
-- `src/lineedit_tests.blood` and `tests/pty_smoke.py`: unit/driver tests and
-  real PTY smoke test.
+- `src/lineedit_tests.blood`, `tests/pty_smoke.py` and the app PTY suites:
+  unit/driver tests, real PTY smoke, completion, compsys, and job-control
+  coverage.
 
 The editor supports raw editing keys, history, Unicode display widths and
 horizontal scrolling, bracketed paste, kill ring/yank-pop, reverse history
@@ -254,19 +274,22 @@ search, and Alt/Meta word editing. Tab completion is delegated to the
 `completion` package through `src/completion_glue.blood`: quote/escape-aware
 path completion, `~`/`~/` via a supplied `HOME`, hidden entries only with a
 leading dot, PATH command completion in command position, grouped ambiguous
-listings, and repeated-Tab menu cycling with wrap-around. It is not a full
-ZLE: no keymaps/bindkey, syntax highlighting, multiline editing, quote-aware
-word boundaries for editing keys, mouse support or persistent per-entry
-history metadata.
+listings, and repeated-Tab menu cycling with wrap-around. When the shell has
+compsys armed, registered `compdef` functions drive candidates through
+`compadd`; otherwise the default path/command completion path is used. It is
+not a full ZLE: no keymaps/bindkey, syntax highlighting, multiline editing,
+quote-aware word boundaries for editing keys, mouse support or persistent
+per-entry history metadata.
 
 ### `completion/`
 
 Workspace-member zsh compsys-style completion package written in Blood 0.0.26.
 It is independent of `lineedit`, `exec` and `app` (pure APIs need no
 capabilities; filesystem sources need `.Fs`), and is wired into interactive use
-through the `lineedit` completion glue and the REPL's `set_completion_env`
-sync of logical `PWD`/`PATH`/`HOME`. Its own `README.md` documents the API,
-tests and limitations.
+through the `lineedit` completion glue, the shell compsys driver in
+`exec/src/compsys.blood`, and the REPL's `set_completion_env` sync of logical
+`PWD`/`PATH`/`HOME`. Its own `README.md` documents the API, tests and
+limitations.
 
 - `src/types.blood`: `Candidate`, `CandidateKind`, `CompletionContext`,
   `QuoteState`, `Insertion`, matcher/path/command option structs.
@@ -279,6 +302,8 @@ tests and limitations.
   `MenuState` and `CompState` (`compset`/`compadd`-style state).
 - `src/sources.blood`: `_files`-style path candidates, PATH command
   candidates and caller-supplied builtin/function/variable/alias candidates.
+- `src/shellpos.blood`: shared command-position and word-splitting helpers
+  used by the shell compsys driver and the editor glue.
 - `src/arguments.blood`: practical `_arguments` spec parser and option/arg
   suggestion helpers.
 - `src/completion_tests.blood`: unit tests for matching, quoting, engine,
@@ -286,10 +311,10 @@ tests and limitations.
 
 Limitations are tracked in `completion/README.md`: practical matcher subset,
 ASCII-only case folding, limited quoting/command-substitution parsing,
-no executable-bit PATH check, scalar-count listing widths, partial
-`_arguments` semantics, and no `compdef`/`compinit`/`zstyle` shell-builtin
-integration (the shell does not drive completion functions; `CompState` is
-unit-tested only).
+no executable-bit PATH check, scalar-count listing widths, and partial
+`_arguments` semantics. The shell-side compsys layer lives in
+`exec/src/compsys.blood`; `zstyle` and fpath/autoload loading of zsh's
+completion library are not implemented.
 
 ### `app/`
 
@@ -302,15 +327,17 @@ integration; depends on all workspace packages.
   global/user `zshenv`/`zprofile`/`zshrc`/`zlogin`, logout files, sh/ksh
   `/etc/profile`/`.profile`/`$ENV`), prompt rendering (`expand_prompt`),
   continuation/incomplete parse detection, `repl_editor_config`, persistent
-  REPL (`run_interactive`, with completion environment sync and job
-  notifications at prompt boundaries) and process entry `main`.
+  REPL (`run_interactive`, with completion environment sync, compsys Tab
+  driver and job notifications at prompt boundaries) and process entry
+  `main`.
 - `src/history_expand.blood`: interactive `!` history expansion state and
   grammar (`HistState`, `history_expand_line`) for event numbers, word
   designators and `s/h/l/r/`/modifier forms.
 - `src/main_tests.blood`, `src/history_expand_tests.blood` and
-  `tests/pty_smoke.py`, `tests/pty_completion.py`, `tests/pty_job_control.py`,
-  `tests/pty_job_control_polish.py`: CLI/REPL unit tests and PTY coverage for
-  smoke, completion, job control and job-control polish.
+  `tests/pty_smoke.py`, `tests/pty_completion.py`, `tests/pty_compsys.py`,
+  `tests/pty_job_control.py`, `tests/pty_job_control_polish.py`: CLI/REPL unit
+  tests and PTY coverage for smoke, completion, compsys, job control and
+  job-control polish.
 
 `app` implements the full native zsh startup/logout ordering (global config
 resolves `/etc/zsh` when present, else `/etc`) plus the sh/ksh Bourne branch,
@@ -332,7 +359,8 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
 - `tests/`:
   - `corpus/basic/` - project differential corpus with sidecar JSON metadata
     and fixture directories.
-  - `fuzz/` - expansion/parsing seed scripts.
+  - `fuzz/` - 60 expansion/parsing seed scripts (seeds 58-60 came from the
+    fuzz-robustness pass) plus generated cases via `fuzz_diff.py`.
   - `ztst_cases*/` - extracted ztst cases and zsh-captured `.expected.json`
     sidecars for mandatory, next-stage, A01/A02/A05, stage 3, stage 4,
     stage 5, stage 6 (`V` modules / `P01` exclusions) and stage 7
@@ -345,14 +373,15 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
 - `docs/` - this architecture note, parity report/history, CI notes, process
   research notes, reviews and generated ztst matrices.
 
-## Known limitations on `main` (`1a51237`)
+## Known limitations on `main` (`35db9fa`)
 
 - **Not a full zsh 5.9.3 replacement.** Locked corpora are strong, but
-  remaining stage-3 ztst failures (510/667) and broader emulation/locale/
-  edge-case gaps remain; see `docs/parity.md` for measured results and
-  exclusions. Stage 6 candidate parity is active (92/278), and stage-7
-  interactive/PTY candidate parity is extracted and oracle-validated (314
-  cases) but not measured against the candidate yet.
+  remaining stage-3 ztst failures (623/667, 44 remaining) and broader
+  emulation/locale/edge-case gaps remain; see `docs/parity.md` for measured
+  results and exclusions. Stage 6 candidate parity is active (92/278, with
+  repeat-run determinism 275/278), and stage-7 interactive/PTY candidate
+  parity is extracted and oracle-validated (314 cases) but not measured
+  against the candidate yet.
 - **Interactive job control is partial.** Monitor job control on a TTY
   (job table, background pipeline stages in a shared process group,
   `jobs`/`fg`/`bg`/`disown`/`wait`/`kill` with job specs, notifications at
@@ -371,11 +400,12 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
   through OS pipes; background pipelines run one process per stage but share
   one job status.
 - **No full ZLE or compsys.** `lineedit` covers a practical subset of ZLE
-  keys/features and delegates Tab completion to the `completion` package
-  (path/command/quoting/menu). There are no `bindkey`/keymaps, no
-  `compinit`/`compadd`/`compdef`/`compset` shell builtins, no `zstyle`, and
-  no completion-function loading; `completion` does not read shell runtime
-  state itself.
+  keys/features. Tab completion is driven by the `completion` package plus the
+  shell compsys layer (`compinit`/`compdef`/`compadd`/`compset`, builtin
+  `_files`/`_directories`/`_commands`/`_arguments` fallbacks). Still missing:
+  `bindkey`/keymaps, `zstyle`, fpath/autoload loading of zsh's completion
+  library, full `_arguments` state-machine semantics, and several `compadd`
+  options (`-Q`/`-U`/`-o`/`-W` are accepted as no-ops).
 - **Startup/emulation are largely landed but not complete.** Native zsh
   global/user startup and logout ordering, the sh/ksh Bourne branch
   (`/etc/profile`, `.profile`, expanded `$ENV`, Bourne option letters, `$-`),
@@ -405,8 +435,9 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
   control propagate to the caller.
 - `lineedit` exposes a library API plus a demo `main`; `app` is the only
   workspace package that depends on it. `completion` is a workspace member
-  used by `lineedit` (`.Path` dependency) and `app`; shell builtins do not
-  drive completion functions yet.
+  used by `lineedit` (`.Path` dependency) and `app`; `exec/src/compsys.blood`
+  provides the shell builtins that drive compdef functions and feed candidates
+  to the editor.
 - The system `/usr/bin/zsh` 5.9.3 oracle and the harnesses in `tools/` are the
   final contract for behaviour; tests and measurements live in `tests/` and
   `docs/parity.md`.

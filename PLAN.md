@@ -34,9 +34,9 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `feat/merge-compsys2` from `main` `c9489ed`, 2026-12-31)
+## Current state (measured on `main` `35db9fa`, 2026-12-31)
 
-`main` at `1a51237` includes the stage-4 follow-up (`be5ba17`), the stage-6
+`main` at `35db9fa` includes the stage-4 follow-up (`be5ba17`), the stage-6
 `V`-module corpus extraction (`a6b3fc9`), the standalone `completion` package
 (`0423dab`), `lineedit` v2 (`dda4410`), the cache move to
 `/mnt/remote-cache/blood-cache` (`e466c34`), the docs/architecture refresh
@@ -46,24 +46,24 @@ stage-7 interactive/completion corpus (`b5183fb`), completion integration into
 `lineedit` and the app REPL with quadratic candidate dedupe/sorting removed in
 `completion/src/matcher.blood`, interactive job-control polish (`4e5d004`),
 the launch soundtrack replacement (`1a51237`), stage-3 typeset/parameter/option
-parity fixes (`9e5fb23`), and the stage-3 glob/procsubst/POSIX cluster
-(`c9489ed`). On top of that, `feat/merge-compsys2` cherry-picks the compsys
-builtins (`a019e57`/`88bda81`: `compinit`,
-`compdef`, `compadd`, `compset`, scripted Tab completion driver, and the
+parity fixes (`9e5fb23`), the stage-3 glob/procsubst/POSIX cluster
+(`c9489ed`), fuzz-found robustness and parity fixes with seeds 58-60
+(`0dd3f7a`), and the compsys builtins (`2fc61fe`: `compinit`, `compdef`,
+`compadd`, `compset`, scripted Tab completion driver, and the
 `_files`/`_directories`/`_commands`/`_arguments` builtin fallbacks).
 
 | Gate | Result | Status |
 | --- | --- | --- |
 | `blood check` | ok | green |
-| `blood test` | 511 passed, 0 failed/refused | green |
+| `blood test` | 523 passed, 0 failed/refused | green |
 | Differential corpus (`tests/corpus/`) | 137/137 | green |
 | Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
 | Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
 | `A01/A02/A05` extracted ztst | 163/163 | green |
-| Stage 3 extracted ztst (19 files) | 622/667 | active, 45 remaining (timeout 5) |
+| Stage 3 extracted ztst (19 files) | 623/667 | active, 44 remaining (timeout 5) |
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
-| Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
+| Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions; repeat-run determinism 275/278 at `35db9fa` | parity active |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | 314 extracted, oracle 314/314 at `b5183fb`; candidate parity not recorded yet | corpus ready |
 | Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling), compsys builtins (`compinit`/`compdef`/`compadd`/`compset`, `_files`/`_directories`/`_commands`/`_arguments` helpers) and compdef function execution; PTY smoke + completion PTY + compsys PTY + job control PTY + job-control polish PTY green | active |
 
@@ -116,7 +116,14 @@ historical record and reproducible commands.
   `main` (`be5ba17`); measured 166/166 at timeout 5.
 - **Stage 3 clusters landed.** Builtins/options, parameter/subscript/typeset,
   and expansion/glob clusters plus the glob/procsubst/POSIX cluster are on
-  `main`; measured 622/667 at timeout 5 (501/667 at `c41a544`).
+  `main`; fuzz-found fixes (`0dd3f7a`) add one more pass, measured 623/667 at
+  timeout 5 (510/667 at `1a51237`; 501/667 at `c41a544`).
+- **Fuzz robustness fixes.** Main `0dd3f7a` hardens lexing/parsing, expansion,
+  diagnostics and builtins from differential fuzzing: numeric-range `case`
+  patterns, unbraced multi-digit positional parameters, `$@` quoting and empty
+  positionals, readonly redirection, unset/unalias diagnostics, deep-nesting
+  recursion limits, heredoc EOF and trailing-pipeline parse errors. Adds 12
+  Blood tests and fuzz seeds 58-60; stage 3 moves from 622 to 623.
 - **Stage 6 corpus extracted.** `tools/ztst_matrix_stage6.py` extracted 278
   standalone cases with zsh-captured sidecars (14 documented exclusions);
   oracle and repeat-run determinism validation are 278/278 (`a6b3fc9`).
@@ -160,22 +167,6 @@ historical record and reproducible commands.
   escaping, tilde, hidden files, grouped listings, repeated-Tab menu cycling)
   with candidate dedupe/sorting no longer quadratic. Covered by Blood adapter
   tests, `app/tests/pty_completion.py`, and the PTY smoke suite.
-- **Compsys-style completion builtins.** `exec/src/compsys.blood` adds
-  `compinit` (minimal, idempotent, `-d` clears definitions), `compdef`
-  (define/alias/list/delete), `compadd` (practical option subset: `-a`, `-d`,
-  `-k`, `-f`, `-Q`, `-q`, `-S`, `-P`, `-p`, `-W`, `-M`, `-X`, `-J`, `-V`, `-o`,
-  `-U`, `-O`, `-D`, `-A`, `-E`) and `compset` (`-P`/`-p`/`-S`/`-s` strip on
-  `PREFIX`/`SUFFIX` + state setters `-A`/`-g`/`-d`/`-M`), plus builtin fallbacks
-  `_files`, `_directories`, `_commands`, `_path_files`, and `_arguments`.
-  Tab invokes the registered `compdef` function (or `_cmd` convention function)
-  with compsys variables (`words`, `CURRENT`, `PREFIX`, `SUFFIX`, `IPREFIX`,
-  `ISUFFIX`, `curcontext`, `compstate`) and feeds `compadd` results through the
-  existing listing/menu/quoting path. Covered by 20 exec unit/driver tests,
-  2 lineedit scripted-completion tests and `app/tests/pty_compsys.py` (which
-  also compares deterministic `compadd` diagnostics and `compinit` idempotence
-  with `/usr/bin/zsh`). `zstyle`, fpath/autoload loading of zsh's completion
-  library, and full `_arguments` state-machine semantics remain unimplemented
-  and documented.
 
 ## Active milestones and stop conditions
 
@@ -185,8 +176,9 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 1: Finish stage 3 (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`)
 
-- **Gap:** 622/667 pass at timeout 5 (501/667 at `c41a544`); 45 failures
-  remain across stage 3 clusters. Cluster work is in flight on other branches.
+- **Gap:** 623/667 pass at timeout 5 (510/667 at `1a51237`; 501/667 at
+  `c41a544`); 44 failures remain across the residual stage-3 clusters. Any
+  further cluster work is in flight on other branches.
 - **Stop condition:** `python3 tools/ztst_matrix_stage3.py validate --shell
   "$PWD/out/zsh-blood" --timeout 10` reports 667/667 on `main`, with the 9
   documented exclusions unchanged and zero regressions in the 137/209/300/163
@@ -267,7 +259,7 @@ the measured numbers are recorded in `docs/parity.md`.
 - **Status:** native zsh startup/logout ordering, CLI option flow, and the
   sh/ksh (`/etc/profile`, `$HOME/.profile`, expanded `$ENV`, Bourne option
   letters and `$-`) startup branch are implemented on `main` (`5b4edc0`);
-  `blood test` is 476 passed and the PTY startup gate compares sh/ksh
+  `blood test` is 523 passed and the PTY startup gate compares sh/ksh
   invocation paths against `/usr/bin/zsh`.
 - **Gap:** zwc precompiled startup files and the `zsh/newuser` module are not
   implemented; full sh/ksh/POSIX emulation edge cases, multibyte/UTF-8 locale
