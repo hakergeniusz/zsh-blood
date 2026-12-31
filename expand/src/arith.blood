@@ -319,7 +319,8 @@ fn parse_value_string(mut env: core.Env, raw: str) -> Num fails { core.ParseErro
         if s.byte(q) == 41 {
             fail arith_err("bad math expression: unexpected ')'")
         }
-        fail arith_err("bad math expression: unexpected trailing tokens")
+        let tail = s[q..s.len()].trim()
+        fail arith_err("bad math expression: operator expected at `${tail}'")
     }
     val
 }
@@ -716,8 +717,15 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         let close = skip_ws(src, after)
         if !starts_with(src, close, "}") { fail arith_err("expected '}' in arithmetic") }
         let name = src[np..after].clone()
-        let val = env_scalar_opt(env, name.clone()) ?? ""
-        return (close + 1, num_i(ar_logical_len(val).to_i64()), no_lv())
+        let count: i64 = match env.vars.lookup(name.clone()) {
+            .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
+            .Some(core.Variable.Assoc { entries, .. }) => entries.len().to_i64(),
+            _ => {
+                let val = env_scalar_opt(env, name.clone()) ?? ""
+                ar_logical_len(val).to_i64()
+            }
+        }
+        return (close + 1, num_i(count), no_lv())
     }
     if b == 36 && starts_with(src, p, "$") && starts_with(src, p + 1, "{") {
         let close: u64 = p + 2
@@ -755,8 +763,15 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
                 return (after, num_i(env.positional.len().to_i64()), no_lv())
             }
             let (q, name) = parse_name(src, after)?
-            let val = env_scalar_opt(env, name.clone()) ?? ""
-            return (q, num_i(ar_logical_len(val).to_i64()), no_lv())
+            let count: i64 = match env.vars.lookup(name.clone()) {
+                .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
+                .Some(core.Variable.Assoc { entries, .. }) => entries.len().to_i64(),
+                _ => {
+                    let val = env_scalar_opt(env, name.clone()) ?? ""
+                    ar_logical_len(val).to_i64()
+                }
+            }
+            return (q, num_i(count), no_lv())
         }
         if is_digit(n) {
             let q = p2

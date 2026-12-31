@@ -203,3 +203,75 @@ test "arithmetic expansion assignment persists in mut expander" {
     assert field_at(fields, 0) == "9"
     assert (env.get_scalar("x") ?? "") == "9"
 }
+
+test "stage5 numeric range glob patterns" {
+    assert glob_match("<->".clone(), "42".clone())
+    assert !glob_match("<->".clone(), "abc".clone())
+    assert !glob_match("<->".clone(), "".clone())
+    assert glob_match("<1-10>".clone(), "7".clone())
+    assert !glob_match("<1-10>".clone(), "11".clone())
+    assert glob_match("<42->foo".clone(), "123foo".clone())
+}
+
+test "stage5 parameter flags sort quote unquote and uppercase" {
+    let env = core.Env.new()
+    env.vars.insert("order", core.Variable.Array {
+        values: ["10", "2"],
+        exported: false,
+        readonly: false,
+    })
+    let sorted = expand_word(env, param_word("(on)order", .Unquoted))?
+    assert field_at(sorted, 0) == "2"
+    assert field_at(sorted, 1) == "10"
+    let rev = expand_word(env, param_word("(On)order", .Unquoted))?
+    assert field_at(rev, 0) == "10"
+    assert field_at(rev, 1) == "2"
+    let nested = expand_word(env, param_word(r#"${(On)order}"#, .Unquoted))?
+    assert field_at(nested, 0) == "10"
+
+    let pos_env = core.Env.new()
+    pos_env.positional.push("a")
+    pos_env.positional.push("b c")
+    let quoted = expand_word(pos_env, param_word("(qq)@", .Unquoted))?
+    assert field_at(quoted, 0) == "'a'"
+    assert field_at(quoted, 1) == "'b c'"
+
+    let scalar_env = core.Env.new()
+    scalar_env.set_scalar("q", "'foo bar'")
+    scalar_env.set_scalar("up", "abc")
+    let unq = expand_word(scalar_env, param_word("(Q)q", .Unquoted))?
+    assert field_at(unq, 0) == "foo bar"
+    let upper = expand_word(scalar_env, param_word("(U)up", .Unquoted))?
+    assert field_at(upper, 0) == "ABC"
+}
+
+test "stage5 subscripts search word index and array filter" {
+    let env = array_env()
+    let idx = expand_word(env, param_word("arr[(i)b]", .Unquoted))?
+    assert field_at(idx, 0) == "2"
+    let missing = expand_word(env, param_word("arr[(i)z]", .Unquoted))?
+    assert field_at(missing, 0) == "4"
+    let filtered = expand_word(env, param_word("arr[@]:#b", .Unquoted))?
+    assert filtered.len() == 2
+    assert field_at(filtered, 0) == "a"
+    assert field_at(filtered, 1) == "c"
+    let filtered_alt = expand_word(env, param_word("arr[@]:#(a|c)", .Unquoted))?
+    assert filtered_alt.len() == 1
+    assert field_at(filtered_alt, 0) == "b"
+
+    let env2 = core.Env.new()
+    env2.set_scalar("words", "one two three")
+    env2.set_scalar("path", "dir/file")
+    let w2 = expand_word(env2, param_word("words[(w)2]", .Unquoted))?
+    assert field_at(w2, 0) == "two"
+    let tail = expand_word(env2, param_word("path:t", .Unquoted))?
+    assert field_at(tail, 0) == "file"
+}
+
+test "stage5 default expansion expands parameter text" {
+    let env = core.Env.new()
+    env.set_scalar("fallback", "5.9.3")
+    let w = param_word(r#"missing:-$fallback"#, .Unquoted)
+    let fields = expand_word(env, w)?
+    assert field_at(fields, 0) == "5.9.3"
+}

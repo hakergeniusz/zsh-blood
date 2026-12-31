@@ -660,3 +660,27 @@ test "echo_bsdecho_option_controls_default_escapes" {
     let p3 = plan_echo_env(mut env, ["-e", "a\\nb"])
     assert p3.text == "a\nb\n"
 }
+
+test "stage5 shift count with array name" {
+    let env = core.Env.new()
+    env.vars.insert("cmd_args", core.Variable.Array {
+        values: ["sudo", "btrfs", "subvolume", "snapshot"],
+        exported: false,
+        readonly: false,
+    })
+    assert apply_shift(mut env, ["2".clone(), "cmd_args".clone()]) == 0
+    let vals = env.get_array("cmd_args") ?? Vec.new<str>()
+    assert vals.len() == 2
+    assert vals[0] == "subvolume"
+    assert vals[1] == "snapshot"
+}
+
+test "stage5 condition unary-like operands and grouping" {
+    provide { std.sys.Fs.Empty } {
+        let env = core.Env.new()
+        let d1 = eval_cond_diag(env, ["-w".clone(), "==".clone(), "-w".clone()])
+        assert d1.ok
+        let d2 = eval_cond_diag(env, ["3".clone(), "-le".clone(), "3".clone(), "&&".clone(), "!".clone(), "(".clone(), "4".clone(), "-le".clone(), "3".clone(), ")".clone()])
+        assert d2.ok
+    }
+}

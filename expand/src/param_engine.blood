@@ -3941,7 +3941,7 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
         is_array = false
     }
     let ifs_split_active = (!quoted && !f.no_split_force && sh_word_split_enabled(env))
-    let explicit_split = f.split_set || f.f_newlines || f.split_nul || f.force_ifs_split
+    let explicit_split = f.split_set || f.f_newlines || f.split_nul || f.force_ifs_split || f.split_z
     let split_mode = explicit_split || ifs_split_active
     let split_generated = false
     if split_mode {
@@ -3965,6 +3965,9 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
                 for p in parts { out.push(p.clone()) }
             } else if f.f_newlines {
                 let parts = split_lines_text(sv.clone())
+                for p in parts { out.push(p.clone()) }
+            } else if f.split_z {
+                let parts = split_z_words(sv.clone())
                 for p in parts { out.push(p.clone()) }
             } else {
                 let parts = pe_split_ifs_fields(env, sv.clone(), true)

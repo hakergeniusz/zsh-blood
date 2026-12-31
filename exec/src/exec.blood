@@ -1115,6 +1115,38 @@ pub fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Proc
         env.vars.insert("NULLCMD".clone(), core.Variable.Scalar { value: "cat".clone(), exported: false, readonly: false })
         env.vars.insert("READNULLCMD".clone(), core.Variable.Scalar { value: "cat".clone(), exported: false, readonly: false })
     }
+    if !env.vars.contains("ZSH_VERSION") {
+        env.vars.insert("ZSH_VERSION".clone(), core.Variable.Scalar { value: "5.9.3".clone(), exported: false, readonly: false })
+    }
+    if !env.vars.contains("ZSH_NAME") {
+        env.vars.insert("ZSH_NAME".clone(), core.Variable.Scalar { value: "zsh".clone(), exported: false, readonly: false })
+    }
+    if !env.vars.contains("fpath") {
+        let fp: Vec<str> = [
+            "/usr/local/share/zsh/site-functions",
+            "/usr/share/zsh/site-functions",
+            "/usr/share/zsh/functions/Calendar",
+            "/usr/share/zsh/functions/Chpwd",
+            "/usr/share/zsh/functions/Completion",
+            "/usr/share/zsh/functions/Completion/Base",
+            "/usr/share/zsh/functions/Completion/Linux",
+            "/usr/share/zsh/functions/Completion/Unix",
+            "/usr/share/zsh/functions/Completion/X",
+            "/usr/share/zsh/functions/Completion/Zsh",
+            "/usr/share/zsh/functions/Exceptions",
+            "/usr/share/zsh/functions/MIME",
+            "/usr/share/zsh/functions/Math",
+            "/usr/share/zsh/functions/Misc",
+            "/usr/share/zsh/functions/Newuser",
+            "/usr/share/zsh/functions/Prompts",
+            "/usr/share/zsh/functions/TCP",
+            "/usr/share/zsh/functions/VCS_Info",
+            "/usr/share/zsh/functions/VCS_Info/Backends",
+            "/usr/share/zsh/functions/Zftp",
+            "/usr/share/zsh/functions/Zle",
+        ]
+        env.vars.insert("fpath".clone(), core.Variable.Array { values: fp, exported: false, readonly: false })
+    }
     // Recover xopt -o switches (not in core's option registry) and the -c
     // source text for runtime diagnostics from the original argv.
     let cli_args = std.os.args()
@@ -1980,7 +2012,15 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             }
             let pre = zshb_preprocess_math_calls(mut env, expr.clone())
             let v = expand.eval_arith_mut(mut env, pre) catch { e => {
-                let prefix = zshb_arith_prefix(env, expr.clone())
+                let fnname = zshb_scalar(env, "__zshb_fnname".clone())
+                let prefix = if fnname.len() > 0 {
+                    let cur = zshb_get_i64(env, "__zshb_cur_line".clone())
+                    let fnline = zshb_get_i64(env, "__zshb_fnline".clone())
+                    let rel = if fnline >= 1 && cur > fnline { cur - fnline } else { zshb_compute_lineno(env) }
+                    "${fnname}:${rel}: ".clone()
+                } else {
+                    zshb_arith_prefix(env, expr.clone())
+                }
                 std.sys.Stdio.eprintln("${prefix}${e.message}")
                 return er_exit(2)
             } }
@@ -3169,6 +3209,9 @@ fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
             let eval_val = if val_expr.starts_with("$(") && val_expr.ends_with(")") && val_expr.len() >= 3 {
                 let inner = val_expr[2..val_expr.len() - 1].clone()
                 run_cmdsub_capture(mut env, inner, false)
+            } else if val_expr.len() >= 3 && val_expr.byte(0) == 36 && val_expr.byte(1) == 123 && val_expr.ends_with("}") {
+                let inner = val_expr[2..val_expr.len() - 1].clone()
+                env_get_scalar(env, inner)
             } else {
                 val_expr.clone()
             }
@@ -3367,72 +3410,97 @@ fn strip_outer_double_quotes(s: str) -> str {
 /// captured output: quoted substitutions become one literal, unquoted ones
 /// become a temporary array so IFS splitting follows normal array placement.
 /// Expand command substitutions embedded inside a ${...} body before the
-/// pure expand package evaluates it.
-fn preprocess_cmdsubs_in_body(mut env: core.Env, body: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+/// pure expand package evaluates it. Each substitution is captured into a
+/// temporary scalar so its output is not re-expanded or re-split.
+fn preprocess_param_cmdsubs(mut env: core.Env, body: str) -> (str, Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if !body.contains("$(") && !body.contains("`") {
-        return body.clone()
+        return (body.clone(), Vec.new<str>())
     }
     let out = std.bytes.Bytes.with_capacity(body.len())
+    let temps: Vec<str> = Vec.new<str>()
     let i: u64 = 0
+    let quote: u8 = 0
     while i < body.len() {
-        let b = body.byte(i)
-        if b == 92 && i + 1 < body.len() {
-            out.push_byte(b)
+        let c = body.byte(i)
+        if quote == 39 {
+            out.push_byte(c)
+            if c == 39 { quote = 0 }
+            i += 1
+            continue
+        }
+        if c == 39 {
+            quote = 39
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if c == 92 && i + 1 < body.len() {
+            out.push_byte(c)
             out.push_byte(body.byte(i + 1))
             i += 2
             continue
         }
-        if b == 39 {
-            let j = i + 1
-            while j < body.len() && body.byte(j) != 39 { j += 1 }
-            if j < body.len() { j += 1 }
-            out.push_str(slice_body(body.clone(), i, j))
-            i = j
-            continue
-        }
-        if b == 36 && i + 1 < body.len() && body.byte(i + 1) == 40
-            && !(i + 2 < body.len() && body.byte(i + 2) == 40) {
+        let is_arith = c == 36 && i + 2 < body.len() && body.byte(i + 1) == 40 && body.byte(i + 2) == 40
+        if c == 36 && i + 1 < body.len() && body.byte(i + 1) == 40 && !is_arith {
             let depth: i64 = 1
             let j = i + 2
-            let quote: u8 = 0
+            let q: u8 = 0
             while j < body.len() {
-                let c = body.byte(j)
-                if quote == 0 {
-                    if c == 39 { quote = 39 }
-                    else if c == 34 { quote = 34 }
-                    else if c == 92 && j + 1 < body.len() { j += 2; continue }
-                    else if c == 40 { depth += 1 }
-                    else if c == 41 {
+                let bc = body.byte(j)
+                if q == 0 {
+                    if bc == 39 { q = 39 }
+                    else if bc == 34 { q = 34 }
+                    else if bc == 92 && j + 1 < body.len() { j += 2; continue }
+                    else if bc == 40 { depth += 1 }
+                    else if bc == 41 {
                         depth -= 1
                         if depth == 0 { break }
                     }
-                } else if c == quote {
-                    quote = 0
-                } else if quote == 34 && c == 92 && j + 1 < body.len() {
+                } else if bc == q {
+                    q = 0
+                } else if q == 34 && bc == 92 && j + 1 < body.len() {
                     j += 2
                     continue
                 }
                 j += 1
             }
-            let inner = slice_body(body.clone(), i + 2, j)
-            let val = run_cmdsub_capture(mut env, inner, false)
-            out.push_str(val)
-            i = if j < body.len() { j + 1 } else { j }
-            continue
+            if j < body.len() && depth == 0 {
+                let inner = slice_body(body.clone(), i + 2, j)
+                let val = run_cmdsub_capture(mut env, inner, false)
+                let n = next_sub_var_n(mut env)
+                let name = "__zshb_pc_${n}"
+                env.vars.insert(name.clone(), core.Variable.Scalar { value: val, exported: false, readonly: false })
+                temps.push(name.clone())
+                out.push_byte(36)
+                out.push_byte(123)
+                out.push_str(name)
+                out.push_byte(125)
+                i = j + 1
+                continue
+            }
         }
-        if b == 96 {
+        if c == 96 {
             let j = i + 1
             while j < body.len() && body.byte(j) != 96 { j += 1 }
-            let inner = slice_body(body.clone(), i + 1, j)
-            let val = run_cmdsub_capture(mut env, inner, true)
-            out.push_str(val)
-            i = if j < body.len() { j + 1 } else { j }
-            continue
+            if j < body.len() {
+                let inner = slice_body(body.clone(), i + 1, j)
+                let val = run_cmdsub_capture(mut env, inner, true)
+                let n = next_sub_var_n(mut env)
+                let name = "__zshb_pc_${n}"
+                env.vars.insert(name.clone(), core.Variable.Scalar { value: val, exported: false, readonly: false })
+                temps.push(name.clone())
+                out.push_byte(36)
+                out.push_byte(123)
+                out.push_str(name)
+                out.push_byte(125)
+                i = j + 1
+                continue
+            }
         }
-        out.push_byte(b)
+        out.push_byte(c)
         i += 1
     }
-    out.into_str_lossy()
+    (out.into_str_lossy(), temps)
 }
 
 fn slice_body(s: str, a: u64, b: u64) -> str {
@@ -3606,14 +3674,15 @@ fn prep_word(mut env: core.Env, w: core.Word, split_cmdsub: bool) -> (core.Word,
                     handled = true
                 }
                 if !handled {
-                    let body2 = preprocess_cmdsubs_in_body(mut env, body.clone())
-                    match prep_special_param(mut env, body2.clone()) {
+                    let pp = preprocess_param_cmdsubs(mut env, body.clone())
+                    for t in pp.1 { temps.push(t.clone()) }
+                    match prep_special_param(mut env, pp.0.clone()) {
                         .Some(lit) => {
                             if !(lit.len() == 0 && quote == core.QuoteKind.Unquoted) {
                                 parts.push(core.WordPart.Lit { text: lit, quote: core.QuoteKind.Single })
                             }
                         }
-                        .None => parts.push(core.WordPart.Param { body: body2, quote }),
+                        .None => parts.push(core.WordPart.Param { body: pp.0, quote }),
                     }
                 }
             }
@@ -3928,8 +3997,18 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
     }
     if mut_eq_body.len() > 1 {
         let name = mut_eq_body[1..mut_eq_body.len()].clone()
-        let raw = env_get_scalar(env, name)
-        return split_ifs(env, raw)
+        let plain = name.len() > 0
+        let pk: u64 = 0
+        while pk < name.len() {
+            let c = name.byte(pk)
+            let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+            if !ok { plain = false }
+            pk += 1
+        }
+        if plain {
+            let raw = env_get_scalar(env, name)
+            return split_ifs(env, raw)
+        }
     }
 
     let do_brace = !exec_option_enabled(env, "IGNORE_BRACES") && word_has_unquoted_brace(w)
@@ -8486,57 +8565,139 @@ fn parse_i64_or(s: str, d: i64) -> i64 {
     std.num.parse_i64(s) catch { _ => d }
 }
 
+fn cond_is_space(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+/// Split a `[[ ... ]]` expression string into raw word texts, keeping
+/// whitespace inside quotes, `${...}` and `$(...)` together.
+fn split_cond_words(expr: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let n = expr.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && cond_is_space(expr.byte(i)) { i += 1 }
+        if i >= n { break }
+        let start = i
+        let quote: u8 = 0
+        while i < n {
+            let c = expr.byte(i)
+            if quote == 39 {
+                if c == 39 { quote = 0 }
+                i += 1
+                continue
+            }
+            if quote == 34 {
+                if c == 92 && i + 1 < n { i += 2; continue }
+                if c == 34 { quote = 0 }
+                i += 1
+                continue
+            }
+            if c == 92 && i + 1 < n { i += 2; continue }
+            if c == 39 { quote = 39; i += 1; continue }
+            if c == 34 { quote = 34; i += 1; continue }
+            if c == 36 && i + 1 < n && expr.byte(i + 1) == 40 {
+                let depth: i64 = 1
+                let j = i + 2
+                let q: u8 = 0
+                while j < n && depth > 0 {
+                    let bc = expr.byte(j)
+                    if q == 0 {
+                        if bc == 39 { q = 39 }
+                        else if bc == 34 { q = 34 }
+                        else if bc == 92 && j + 1 < n { j += 2; continue }
+                        else if bc == 40 { depth += 1 }
+                        else if bc == 41 { depth -= 1 }
+                    } else if bc == q {
+                        q = 0
+                    }
+                    j += 1
+                }
+                i = j
+                continue
+            }
+            if c == 36 && i + 1 < n && expr.byte(i + 1) == 123 {
+                let depth: i64 = 1
+                let j = i + 2
+                let q: u8 = 0
+                while j < n && depth > 0 {
+                    let bc = expr.byte(j)
+                    if q == 0 {
+                        if bc == 39 { q = 39 }
+                        else if bc == 34 { q = 34 }
+                        else if bc == 92 && j + 1 < n { j += 2; continue }
+                        else if bc == 123 { depth += 1 }
+                        else if bc == 125 { depth -= 1 }
+                    } else if bc == q {
+                        q = 0
+                    }
+                    j += 1
+                }
+                i = j
+                continue
+            }
+            if cond_is_space(c) { break }
+            i += 1
+        }
+        out.push(expr[start..i].clone())
+    }
+    out
+}
+
 fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let e = expr.trim()
     if e.len() == 0 { return er(1) }
-    // Re-parse the conditional expression as command arguments so quotes and
-    // parameter/arith/cmdsub expansion go through the real expander. Shell
-    // operator tokens are quoted so `[[ a = b && c = d ]]` stays one command.
-    let escaped = quote_cond_operators(e)
-    let src = "__zshb_cond ${escaped}"
-    let parsed = syntax.parse_lines(src) catch { pe => {
-        let prefix = if zshb_eval_src_get(env).len() > 0 { "(eval):1: " } else { "zsh-blood:1: " }
-        std.sys.Stdio.eprintln("${prefix}${pe.message}")
-        return er(2)
-    } }
-    for c0 in parsed.commands {
-        let c = match c0 {
-            .Located { body, .. } => clone_command(std.Box.view(body)),
-            other => other,
-        }
-        match c {
-            .Simple(sc) => {
-                let toks: Vec<str> = Vec.new<str>()
-                let wi: u64 = 0
-                for w in sc.args {
-                    if wi == 0 { wi += 1; continue }
-                    let prepared = prep_word(mut env, clone_word(w), false)
-                    let pw = prepared.0
-                    let fs: Vec<str> = expand.expand_word_mut(mut env, pw) catch {
-                        _ => expand_word_simple(mut env, clone_word(w))
-                    }
-                    for tname in prepared.1 {
-                        let _ = env.vars.remove(tname)
-                    }
-                    if fs.len() == 0 {
-                        toks.push("")
-                    } else {
-                        for f in fs { toks.push(f.clone()) }
-                    }
-                    wi += 1
-                }
-                let diag = eval_cond_diag(env, toks)
-                if diag.err.len() > 0 {
-                    let prefix = if zshb_eval_src_get(env).len() > 0 { "(eval):${diag.line}: " } else { "zsh-blood:${diag.line}: " }
-                    std.sys.Stdio.eprintln("${prefix}${diag.err}")
-                    return er(diag.status)
-                }
-                return er(diag.status)
-            }
-            _ => {}
+    let raw_words = split_cond_words(e)
+    let words: Vec<str> = Vec.new<str>()
+    for rw in raw_words {
+        let rn = rw.len()
+        let is_expand = rw.starts_with("$(") || (rw.len() >= 2 && rw.byte(0) == 36 && rw.byte(1) == 123)
+        let has_open = rw.contains("(")
+        let has_close = rw.contains(")")
+        if rn > 1 && rw.byte(0) == 40 && rw.byte(rn - 1) == 41 {
+            words.push(rw.clone())
+        } else if !is_expand && rn > 1 && rw.byte(0) == 40 && !has_close {
+            words.push("(".clone())
+            words.push(rw[1..rn].clone())
+        } else if !is_expand && rn > 1 && rw.byte(rn - 1) == 41 && !has_open {
+            words.push(rw[0..rn - 1].clone())
+            words.push(")".clone())
+        } else {
+            words.push(rw.clone())
         }
     }
-    run_cond_naive(mut env, e)
+    let toks: Vec<str> = Vec.new<str>()
+    for raw in words {
+        let w = syntax.parse_word(raw.clone()) catch { pe => {
+            let prefix = if zshb_eval_src_get(env).len() > 0 { "(eval):1: " } else { "zsh-blood:1: " }
+            std.sys.Stdio.eprintln("${prefix}${pe.message}")
+            return er(2)
+        } }
+        let prepared = prep_word(mut env, w, false)
+        let pw = prepared.0
+        let fs: Vec<str> = expand.expand_word_mut(mut env, pw) catch {
+            _ => expand_word_simple(mut env, syntax.parse_word(raw.clone()) catch { _ => core.Word { parts: [] } })
+        }
+        for tname in prepared.1 {
+            let _ = env.vars.remove(tname)
+        }
+        if fs.len() == 0 {
+            toks.push("")
+        } else if fs.len() == 1 {
+            toks.push(fs.get_cloned(0) ?? "")
+        } else {
+            let ifs = env_get_scalar(env, "IFS")
+            let sep = if ifs.len() > 0 { ifs[0..1].clone() } else { "".clone() }
+            toks.push(std.text.join(fs, sep))
+        }
+    }
+    let diag = eval_cond_diag(env, toks)
+    if diag.err.len() > 0 {
+        let prefix = if zshb_eval_src_get(env).len() > 0 { "(eval):${diag.line}: " } else { "zsh-blood:${diag.line}: " }
+        std.sys.Stdio.eprintln("${prefix}${diag.err}")
+        return er(diag.status)
+    }
+    er(diag.status)
 }
 
 fn run_cond_naive(mut env: core.Env, e: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -9447,15 +9608,12 @@ fn zshb_autoload_body_from_text(mut env: core.Env, text: str, fname: str) -> (co
                     mredirs = redirs.clone()
                     continue
                 }
-                items.push((core.Command.Function {
-                    name: raw_name,
-                    body: body,
-                    redirs: redirs,
-                    trace: trace,
-                }, false))
+                let _ = trace
+                items.push((clone_command(cmd0), false))
             }
             other => {
-                items.push((other, false))
+                let _ = other
+                items.push((clone_command(cmd0), false))
             }
         }
     }
@@ -9525,10 +9683,19 @@ fn zshb_autoload_load_named(mut env: core.Env, name: str, err_out: str) -> i32 n
             return 0
         }
     }
+    let is_group = match parsed.0 {
+        .Group(_) => true,
+        .Located { body, .. } => match std.Box.view(body) { .Group(_) => true, _ => false },
+        _ => false,
+    }
     zshb_register_function(mut env, name.clone(), parsed.0, parsed.1, "".clone())
     zmeta_set(mut env, "__zshb_fn_file", name.clone(), path.clone())
-    let ln = std.text.show(zshb_first_content_line(text))
-    zmeta_set(mut env, "__zshb_fn_line", name.clone(), ln)
+    let first_ln = zshb_first_content_line(text)
+    let ln = std.text.show(first_ln)
+    zmeta_set(mut env, "__zshb_fn_line", name.clone(), ln.clone())
+    if is_group {
+        zmeta_set(mut env, "__zshb_fn_defline", name.clone(), ln)
+    }
     if sticky_zsh {
         zmeta_set(mut env, "__zshb_fn_emulate", name.clone(), "zsh")
     }
@@ -9642,8 +9809,55 @@ fn zshb_autoload_x(mut env: core.Env, operands: Vec<str>, flags: str) -> ExecRes
     r
 }
 
+fn zshb_autoload_plus_x(mut env: core.Env, operands: Vec<str>, flags: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if operands.len() == 0 {
+        return er(0)
+    }
+    for op in operands {
+        let path = if op.contains("/") {
+            shell_resolve_path(env, op.clone())
+        } else {
+            zshb_find_fpath(env, op.clone())
+        }
+        if path.len() == 0 || !zpath_exists(path.clone()) {
+            let pref = zshb_err_prefix_at(env, 1)
+            let msg = "${pref}${op}: function definition file not found"
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of()) catch { _ => () }
+            return er(1)
+        }
+        let text = std.sys.Fs.read_text(path.clone()) catch { _ => {
+            let pref = zshb_err_prefix_at(env, 1)
+            let msg = "${pref}${op}: function definition file not found"
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of()) catch { _ => () }
+            return er(1)
+        } }
+        let slash_idx = path.rfind("/") catch { _ => path.len() }
+        let fname = if slash_idx + 1 < path.len() {
+            path[slash_idx + 1..path.len()].clone()
+        } else {
+            path.clone()
+        }
+        let parsed = zshb_autoload_body_from_text(mut env, text.clone(), fname.clone())
+        if !parsed.2 {
+            let pref = zshb_err_prefix_at(env, 1)
+            let msg = "${pref}${op}: function definition file not found"
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of()) catch { _ => () }
+            return er(1)
+        }
+        zshb_register_function(mut env, fname.clone(), parsed.0, parsed.1, "".clone())
+        zmeta_set(mut env, "__zshb_fn_file", fname.clone(), path.clone())
+        let ln = std.text.show(zshb_first_content_line(text))
+        zmeta_set(mut env, "__zshb_fn_line", fname.clone(), ln)
+        if zflags_has(flags.clone(), 122) {
+            zmeta_set(mut env, "__zshb_fn_emulate", fname.clone(), "zsh")
+        }
+    }
+    er(0)
+}
+
 pub fn zshb_builtin_autoload(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let flags = ""
+    let plus_x = false
     let operands: Vec<str> = Vec.new<str>()
     let i: u64 = 0
     let opts_done = false
@@ -9660,7 +9874,7 @@ pub fn zshb_builtin_autoload(mut env: core.Env, args: Vec<str>, mut out: str, mu
             while j < a.len() {
                 let ch = a.byte(j)
                 if sign_plus && ch == 88 {
-                    flags.push("X")
+                    plus_x = true
                 } else {
                     let s = std.bytes.Bytes.new()
                     s.push_byte(ch)
@@ -9677,6 +9891,9 @@ pub fn zshb_builtin_autoload(mut env: core.Env, args: Vec<str>, mut out: str, mu
     }
     let _ = out
     let _ = err
+    if plus_x {
+        return zshb_autoload_plus_x(mut env, operands, flags)
+    }
     if zflags_has(flags, 88) {
         return zshb_autoload_x(mut env, operands, flags)
     }
@@ -12477,4 +12694,307 @@ fn zshb_preprocess_math_calls(mut env: core.Env, expr: str) -> str needs { std.s
         i += 1
     }
     out.into_str_lossy()
+}
+
+// ===========================================================================
+// zcompile / .zwc dump loading
+// ===========================================================================
+
+pub struct ZwcLoad {
+    pub status: i32
+    pub source: str
+    pub message: str
+}
+
+struct ZcompileResult {
+    status: i32
+    out: str
+    err: str
+}
+
+fn zwc_u32(bytes: Vec<u8>, off: u64, big: bool) -> u64 {
+    let b0 = if off < bytes.len() { bytes[off] } else { 0 }
+    let b1 = if off + 1 < bytes.len() { bytes[off + 1] } else { 0 }
+    let b2 = if off + 2 < bytes.len() { bytes[off + 2] } else { 0 }
+    let b3 = if off + 3 < bytes.len() { bytes[off + 3] } else { 0 }
+    if big {
+        return (b0.to_u64() << 24) | (b1.to_u64() << 16) | (b2.to_u64() << 8) | b3.to_u64()
+    }
+    (b3.to_u64() << 24) | (b2.to_u64() << 16) | (b1.to_u64() << 8) | b0.to_u64()
+}
+
+fn zwc_push_u32(mut out: std.bytes.Bytes, v: u64) {
+    out.push_byte((v & 255).to_u8())
+    out.push_byte(((v >> 8) & 255).to_u8())
+    out.push_byte(((v >> 16) & 255).to_u8())
+    out.push_byte(((v >> 24) & 255).to_u8())
+}
+
+fn zwc_basename(path: str) -> str {
+    let slash = path.rfind("/") catch { _ => path.len() }
+    if slash + 1 < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }
+}
+
+pub fn zshb_zwc_load(bytes: Vec<u8>, desc_name: str) -> ZwcLoad {
+    if bytes.len() < 64 {
+        return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+    }
+    let magic_le = zwc_u32(bytes.clone(), 0, false)
+    let magic_be = zwc_u32(bytes.clone(), 0, true)
+    let big = false
+    if magic_le == 0x04050607 {
+        big = false
+    } else if magic_be == 0x04050607 {
+        big = true
+    } else {
+        return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+    }
+    // Version string lives at bytes 8..48.
+    let ver = ""
+    let vi: u64 = 8
+    while vi < 48 && vi < bytes.len() {
+        let c = bytes[vi]
+        if c == 0 { break }
+        let cb = std.bytes.Bytes.new()
+        cb.push_byte(c)
+        ver.push(std.text.from_utf8_lossy(cb.view_of()))
+        vi += 1
+    }
+    if ver != "5.9.3" {
+        return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+    }
+    let total_words = bytes.len() / 4
+    let header_words = zwc_u32(bytes.clone(), 12 * 4, big)
+    if header_words < 12 || header_words > total_words {
+        return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+    }
+    let pos = 12
+    while pos < header_words {
+        if pos + 6 > total_words {
+            return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+        }
+        let start = zwc_u32(bytes.clone(), pos * 4, big)
+        let len = zwc_u32(bytes.clone(), (pos + 1) * 4, big)
+        let npats = zwc_u32(bytes.clone(), (pos + 2) * 4, big)
+        let hlen = zwc_u32(bytes.clone(), (pos + 4) * 4, big)
+        let flags = zwc_u32(bytes.clone(), (pos + 5) * 4, big)
+        if hlen < 6 || pos + hlen > header_words {
+            return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+        }
+        let name_start = (pos + 6) * 4
+        let name_end = (pos + hlen) * 4
+        let nb = std.bytes.Bytes.new()
+        let ni = name_start
+        while ni < name_end && ni < bytes.len() {
+            let c = bytes[ni]
+            if c == 0 { break }
+            nb.push_byte(c)
+            ni += 1
+        }
+        let full_name = std.text.from_utf8_lossy(nb.view_of())
+        let tail = flags >> 2
+        let dname = if tail < full_name.len() {
+            full_name[tail..full_name.len()].clone()
+        } else {
+            full_name.clone()
+        }
+        if dname == desc_name {
+            if npats > len / 4 {
+                return ZwcLoad { status: 1, source: "", message: "invalid description: ${desc_name}" }
+            }
+            if start > total_words { return ZwcLoad { status: 2, source: "", message: "invalid zwc file" } }
+            let pstart = start * 4
+            if pstart + len > bytes.len() {
+                return ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+            }
+            let sb = std.bytes.Bytes.with_capacity(len)
+            let pi = pstart
+            while pi < pstart + len {
+                sb.push_byte(bytes[pi])
+                pi += 1
+            }
+            return ZwcLoad { status: 0, source: std.text.from_utf8_lossy(sb.view_of()), message: "" }
+        }
+        pos = pos + hlen
+    }
+    ZwcLoad { status: 2, source: "", message: "invalid zwc file" }
+}
+
+fn zshb_zwc_build(entries: Vec<(str, str)>) -> Vec<u8> {
+    let total_hlen: u64 = 12
+    let payload_words: Vec<u64> = Vec.new<u64>()
+    let hlen_list: Vec<u64> = Vec.new<u64>()
+    let lens: Vec<u64> = Vec.new<u64>()
+    let names: Vec<str> = Vec.new<str>()
+    let texts: Vec<str> = Vec.new<str>()
+    for pair in entries {
+        let nm = zwc_basename(pair.0.clone())
+        let text = pair.1.clone()
+        let nbytes = nm.len() + 1
+        let hlen = 6 + (nbytes + 3) / 4
+        hlen_list.push(hlen)
+        total_hlen = total_hlen + hlen
+        lens.push(text.len())
+        names.push(nm)
+        texts.push(text.clone())
+        payload_words.push((text.len() + 3) / 4)
+    }
+    let mut_pwords: u64 = 0
+    for pw in payload_words { mut_pwords = mut_pwords + pw }
+    let host_size = (total_hlen + mut_pwords) * 4
+    let host = std.bytes.Bytes.with_capacity(host_size)
+    // pre header: 12 words
+    let other_field = host_size
+    zwc_push_u32(mut host, 0x04050607)
+    zwc_push_u32(mut host, (other_field << 8) | 0)
+    let version = "5.9.3"
+    let vb = std.bytes.of_str(version)
+    for b in vb { host.push_byte(b) }
+    let pad_i = 8 + version.len()
+    let mut_pi = pad_i
+    while mut_pi < 48 {
+        host.push_byte(0)
+        mut_pi = mut_pi + 1
+    }
+    let start_words: Vec<u64> = Vec.new<u64>()
+    let mut_off: u64 = 0
+    let idx_count = names.len()
+    let hw: u64 = 0
+    while hw < idx_count {
+        start_words.push(total_hlen + mut_off)
+        mut_off = mut_off + (payload_words.get_cloned(hw) ?? 0)
+        hw = hw + 1
+    }
+    let di: u64 = 0
+    while di < idx_count {
+        let nm = names.get_cloned(di) ?? ""
+        let hlen = hlen_list.get_cloned(di) ?? 6
+        let len = lens.get_cloned(di) ?? 0
+        zwc_push_u32(mut host, start_words.get_cloned(di) ?? total_hlen)
+        zwc_push_u32(mut host, len)
+        zwc_push_u32(mut host, 0)
+        zwc_push_u32(mut host, 0)
+        zwc_push_u32(mut host, hlen)
+        zwc_push_u32(mut host, 0)
+        let nb = std.bytes.of_str(nm.clone())
+        for b in nb { host.push_byte(b) }
+        host.push_byte(0)
+        let used = 6 * 4 + nm.len() + 1
+        let hbytes = hlen * 4
+        let bi = used
+        let mut_b = bi
+        while mut_b < hbytes {
+            host.push_byte(0)
+            mut_b = mut_b + 1
+        }
+        di = di + 1
+    }
+    let ei: u64 = 0
+    while ei < texts.len() {
+        let text = texts.get_cloned(ei) ?? ""
+        let tb = std.bytes.of_str(text.clone())
+        for b in tb { host.push_byte(b) }
+        let pad = (4 - (text.len() % 4)) % 4
+        let pi: u64 = 0
+        while pi < pad {
+            host.push_byte(0)
+            pi = pi + 1
+        }
+        ei = ei + 1
+    }
+    let host_v = host.into_vec()
+    let all = Vec.new<u8>()
+    for b in host_v.clone() { all.push(b) }
+    // Second copy with byte-swapped 32-bit words, matching zsh's dump layout.
+    let si: u64 = 0
+    while si + 4 <= host_v.len() {
+        all.push(host_v[si + 3])
+        all.push(host_v[si + 2])
+        all.push(host_v[si + 1])
+        all.push(host_v[si])
+        si = si + 4
+    }
+    if host_v.len() >= 8 {
+        all[host_v.len() + 4] = 2
+    }
+    all
+}
+
+fn zshb_builtin_zcompile(mut env: core.Env, args: Vec<str>) -> ZcompileResult needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let test_mode = false
+    let operands: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    let opts_done = false
+    while i < args.len() {
+        let a = args[i].clone()
+        if !opts_done && a == "--" {
+            opts_done = true
+            i += 1
+            continue
+        }
+        if !opts_done && a.len() >= 2 && (a.byte(0) == 45 || a.byte(0) == 43) {
+            let j: u64 = 1
+            while j < a.len() {
+                if a.byte(j) == 116 { test_mode = true }
+                j += 1
+            }
+            i += 1
+            continue
+        }
+        operands.push(a)
+        i += 1
+    }
+    if operands.len() == 0 {
+        return ZcompileResult { status: 1, out: "", err: "zcompile: too few arguments\n" }
+    }
+    if test_mode {
+        let dump0 = operands.get_cloned(0) ?? ""
+        let dump_path = shell_resolve_path(env, dump0.clone())
+        let bytes = std.sys.Fs.read(dump_path) catch { _ => Vec.new<u8>() }
+        if bytes.len() == 0 {
+            return ZcompileResult { status: 1, out: "", err: "zcompile: can't open zwc file: ${dump_path}\n" }
+        }
+        if operands.len() > 1 {
+            let k: u64 = 1
+            while k < operands.len() {
+                let nm = operands.get_cloned(k) ?? ""
+                let z = zshb_zwc_load(bytes.clone(), nm.clone())
+                if z.status != 0 { return ZcompileResult { status: 1, out: "", err: "" } }
+                k += 1
+            }
+            return ZcompileResult { status: 0, out: "", err: "" }
+        }
+        return ZcompileResult { status: 0, out: "zwc file (read) for zsh-5.9.3\n", err: "" }
+    }
+    let dump_raw: str = if operands.len() == 1 {
+        let o = operands.get_cloned(0) ?? ""
+        if o.ends_with(".zwc") { o.clone() } else { "${o}.zwc" }
+    } else {
+        let o = operands.get_cloned(0) ?? ""
+        if o.ends_with(".zwc") { o.clone() } else { "${o}.zwc" }
+    }
+    let inputs: Vec<str> = Vec.new<str>()
+    if operands.len() == 1 {
+        inputs.push(operands.get_cloned(0) ?? "")
+    } else {
+        let k: u64 = 1
+        while k < operands.len() {
+            inputs.push(operands.get_cloned(k) ?? "")
+            k += 1
+        }
+    }
+    let entries: Vec<(str, str)> = Vec.new<(str, str)>()
+    for inp in inputs {
+        let p = shell_resolve_path(env, inp.clone())
+        let text = std.sys.Fs.read_text(p) catch { _ => {
+            return ZcompileResult { status: 1, out: "", err: "zcompile: can't open file: ${inp}\n" }
+        } }
+        entries.push((inp.clone(), text.clone()))
+    }
+    let outpath = shell_resolve_path(env, dump_raw.clone())
+    let data = zshb_zwc_build(entries)
+    std.sys.Fs.write(outpath, data) catch { _ => {
+        return ZcompileResult { status: 1, out: "", err: "zcompile: can't write zwc file: ${dump_raw}\n" }
+    } }
+    ZcompileResult { status: 0, out: "", err: "" }
 }

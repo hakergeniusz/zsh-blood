@@ -360,6 +360,22 @@ fn pm_modifier_suffix_end(text: str, start: u64, n: u64) -> u64 {
     if any { pos } else { start }
 }
 
+fn is_unbraced_mod_letter(c: u8) -> bool {
+    c == 104 || c == 108 || c == 114 || c == 116 || c == 117 || c == 101
+}
+
+/// Scan unbraced parameter modifiers such as `:t` in `$1:t` and `$@:t`.
+fn scan_unbraced_mods(text: str, start: u64, n: u64) -> u64 {
+    let p = start
+    loop {
+        if p + 1 >= n || text.byte(p) != 58 { break }
+        let c = text.byte(p + 1)
+        if !is_unbraced_mod_letter(c) { break }
+        p += 2
+    }
+    p
+}
+
 fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind) -> PartResult fails { core.ParseError } {
     // i points at '$'
     if i + 1 >= n {
@@ -640,6 +656,11 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
     }
     if is_special_param_byte(b1) {
         let name = text[i + 1..i + 2].clone()
+        let mod_end = scan_unbraced_mods(text, i + 2, n)
+        if mod_end > i + 2 {
+            let body = "${name}${text[i + 2..mod_end].clone()}"
+            return PartResult { part: core.WordPart.Param { body: body, quote: quote }, next: mod_end }
+        }
         return PartResult { part: core.WordPart.Param { body: name, quote: quote }, next: i + 2 }
     }
     if is_name_start_byte(b1) {
@@ -2096,12 +2117,17 @@ fn Parser.parse_case(mut p: Parser) -> core.Command fails { core.ParseError } {
                     continue
                 }
                 // A ')' immediately followed by pattern continuation `(`
-                // belongs to the pattern itself (unbalanced zsh pattern).
+                // belongs to the pattern itself (e.g. `(a)(b)` patterns).
+                // Arithmetic command bodies `(( ... ))` start with two
+                // consecutive Lparen tokens and must instead end the pattern.
                 if p.pos + 1 < p.tokens.len() && p.tokens[p.pos + 1].kind == .Lparen {
-                    cur.push(")")
-                    prev_word = false
-                    let _ = p.bump()
-                    continue
+                    let next2_lparen = p.pos + 2 < p.tokens.len() && p.tokens[p.pos + 2].kind == .Lparen
+                    if !next2_lparen {
+                        cur.push(")")
+                        prev_word = false
+                        let _ = p.bump()
+                        continue
+                    }
                 }
                 let _ = p.bump()
                 patterns.push(parse_word_text(cur.clone(), pline)?)
@@ -2496,6 +2522,12 @@ fn parse_opts_mode(src: str, rc_quotes: bool, emit_lines: bool) -> core.Script f
 
 pub fn parse(src: str) -> core.Script fails { core.ParseError } {
     parse_opts_mode(src, false, false)?
+}
+
+/// Parse a single shell word (used by condition/parameter expansion paths
+/// that split source words and expand them directly).
+pub fn parse_word(text: str) -> core.Word fails { core.ParseError } {
+    parse_word_text(text, 1)?
 }
 
 /// Parse with per-command source line wrappers (execution engine).

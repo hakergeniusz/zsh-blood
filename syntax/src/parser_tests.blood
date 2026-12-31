@@ -177,3 +177,22 @@ test "heredoc pipe shape" {
     }
     assert ok
 }
+
+test "stage5 condition numeric glob and case arith body parse" {
+    let cond_src = "[[ $$x != <-> ]]\n"
+    let cond = parse(cond_src)?
+    let ok_cond = match cond.commands[0] {
+        .Cond { expr } => expr.contains("<->"),
+        _ => false,
+    }
+    assert ok_cond
+    let c = parse("case x in (0) (( x = 1 ));; esac\n")?
+    assert c.commands.len() == 1
+    let mods_src = "echo $$1:t $$x:h\n"
+    let mods = parse(mods_src)?
+    let ok_mods = match mods.commands[0] {
+        .Simple(sc) => sc.args.len() == 3,
+        _ => false,
+    }
+    assert ok_mods
+}

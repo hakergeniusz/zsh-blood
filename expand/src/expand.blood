@@ -735,6 +735,20 @@ fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
     if str_eq(sub, "@") || str_eq(sub, "*") {
         return join_with_ifs(env, values)
     }
+    if has_prefix(sub, "(i)") || has_prefix(sub, "(I)") {
+        let pat = slice_str(sub, 3, sub.len())
+        let want_last = has_prefix(sub, "(I)")
+        let found: i64 = 0
+        let idx: u64 = 0
+        while idx < values.len() {
+            if glob_match(pat.clone(), values[idx].clone()) {
+                found = (idx + 1).to_i64()
+                if !want_last { break }
+            }
+            idx += 1
+        }
+        return "${found}"
+    }
     let idx_val = eval_arith(env, sub) catch { core.ParseError { .. } => 0 }
     let len = values.len().to_i64()
     if ksh_arrays_enabled(env) {
@@ -833,6 +847,14 @@ fn scalar_subscript(env: core.Env, value: str, idx_text: str) -> str fails { cor
         let z = if idx > 0 { idx - 1 } else { n + idx }
         if n == 0 || z < 0 || z >= n { return "" }
         return lines.get_cloned(z.to_u64()) ?? ""
+    }
+    if has_prefix(idx_text, "(w)") || has_prefix(idx_text, "(W)") {
+        let idx = eval_arith(env, slice_str(idx_text, 3, idx_text.len()))?
+        let words = split_ifs_basic(env, value)
+        let n = words.len().to_i64()
+        let z = if idx > 0 { idx - 1 } else { n + idx }
+        if n == 0 || z < 0 || z >= n { return "" }
+        return words.get_cloned(z.to_u64()) ?? ""
     }
     let idx = eval_arith(env, idx_text)?
     let n = logical_len(value).to_i64()
@@ -946,16 +968,26 @@ fn apply_substring(env: core.Env, val: str, rest: str) -> str fails { core.Parse
     slice_str(val, start, end)
 }
 
+fn expand_text_one(mut env: core.Env, text: str, quote: core.QuoteKind) -> str fails { core.ParseError } {
+    if text.len() == 0 { return "".clone() }
+    let w = syntax.parse_word(text)?
+    let vals = expand_word_mut(mut env, w)?
+    if vals.len() == 0 { return "".clone() }
+    if vals.len() == 1 { return vals.get_cloned(0) ?? "" }
+    join_with_ifs(env, vals)
+}
+
 fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fails { core.ParseError } {
     if rest.len() == 0 { return val.clone() }
     if has_prefix(rest, ":-") {
-        let def = slice_str(rest, 2, rest.len())
-        if val.len() == 0 { return def }
+        let raw_def = slice_str(rest, 2, rest.len())
+        if val.len() == 0 { return expand_text_one(mut env, raw_def, .Unquoted)? }
         return val.clone()
     }
     if has_prefix(rest, ":=") {
-        let def = slice_str(rest, 2, rest.len())
+        let raw_def = slice_str(rest, 2, rest.len())
         if val.len() == 0 {
+            let def = expand_text_one(mut env, raw_def, .Unquoted)?
             if assignable_name(name) {
                 match env.assign_scalar(name.clone(), def.clone()) {
                     .Ok(()) => {}
@@ -967,8 +999,8 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
         return val.clone()
     }
     if has_prefix(rest, ":+") {
-        let alt = slice_str(rest, 2, rest.len())
-        if val.len() != 0 { return alt }
+        let raw_alt = slice_str(rest, 2, rest.len())
+        if val.len() != 0 { return expand_text_one(mut env, raw_alt, .Unquoted)? }
         return ""
     }
     if has_prefix(rest, ":?") {
@@ -1006,18 +1038,19 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str) -> str fail
         return apply_trim(val, "#", pat)
     }
     if has_prefix(rest, "-") {
-        let def = slice_str(rest, 1, rest.len())
-        if !env_is_set(env, name) { return def }
+        let raw_def = slice_str(rest, 1, rest.len())
+        if !env_is_set(env, name) { return expand_text_one(mut env, raw_def, .Unquoted)? }
         return val.clone()
     }
     if has_prefix(rest, "+") {
-        let alt = slice_str(rest, 1, rest.len())
+        let raw_alt = slice_str(rest, 1, rest.len())
         if !env_is_set(env, name) { return "" }
-        return alt
+        return expand_text_one(mut env, raw_alt, .Unquoted)?
     }
     if has_prefix(rest, "=") {
-        let def = slice_str(rest, 1, rest.len())
+        let raw_def = slice_str(rest, 1, rest.len())
         if !env_is_set(env, name) {
+            let def = expand_text_one(mut env, raw_def, .Unquoted)?
             if assignable_name(name) {
                 match env.assign_scalar(name.clone(), def.clone()) {
                     .Ok(()) => {}
@@ -1122,6 +1155,289 @@ fn subj_data(env: core.Env, name: str) -> SubjData {
     }
 }
 
+fn quote_single_always(v: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(v.len() + 4)
+    out.push_str("'")
+    let i: u64 = 0
+    while i < v.len() {
+        let b = v.byte(i)
+        if b == 39 {
+            out.push_str("'\\''")
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.push_str("'")
+    bytes_to_str(out)
+}
+
+fn quote_minimal(v: str) -> str {
+    if v.len() == 0 { return "''".clone() }
+    let out = std.bytes.Bytes.with_capacity(v.len() + 4)
+    let i: u64 = 0
+    while i < v.len() {
+        let c = v.byte(i)
+        let safe = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || c == 95 || c == 45 || c == 46 || c == 47 || c == 58 || c == 43
+            || c == 61 || c == 44 || c == 64 || c == 37
+        if !safe { out.push_byte(92) }
+        out.push_byte(c)
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn unquote_one(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if quote == 39 {
+            if c == 39 { quote = 0 } else { out.push_byte(c) }
+            i += 1
+            continue
+        }
+        if quote == 34 {
+            if c == 34 {
+                quote = 0
+                i += 1
+                continue
+            }
+            if c == 92 && i + 1 < s.len() {
+                out.push_byte(s.byte(i + 1))
+                i += 2
+                continue
+            }
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        if c == 39 {
+            quote = 39
+            i += 1
+            continue
+        }
+        if c == 34 {
+            quote = 34
+            i += 1
+            continue
+        }
+        if c == 92 && i + 1 < s.len() {
+            out.push_byte(s.byte(i + 1))
+            i += 2
+            continue
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn split_z_words(s: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0
+    while i < s.len() {
+        while i < s.len() {
+            let c = s.byte(i)
+            if c == 32 || c == 9 || c == 10 { i += 1 } else { break }
+        }
+        if i >= s.len() { break }
+        let buf = std.bytes.Bytes.with_capacity(16)
+        let quote: u8 = 0
+        while i < s.len() {
+            let c = s.byte(i)
+            if quote == 0 && (c == 32 || c == 9 || c == 10) { break }
+            if quote == 0 && (c == 39 || c == 34) {
+                quote = c
+                buf.push_byte(c)
+                i += 1
+                continue
+            }
+            if (quote == 39 && c == 39) || (quote == 34 && c == 34) {
+                quote = 0
+                buf.push_byte(c)
+                i += 1
+                continue
+            }
+            if c == 92 && i + 1 < s.len() {
+                buf.push_byte(c)
+                buf.push_byte(s.byte(i + 1))
+                i += 2
+                continue
+            }
+            buf.push_byte(c)
+            i += 1
+        }
+        out.push(bytes_to_str(buf))
+    }
+    out
+}
+
+fn capitalize_one(s: str) -> str {
+    if s.len() == 0 { return s.clone() }
+    let low = ascii_lower_str(s)
+    let out = std.bytes.Bytes.with_capacity(low.len())
+    let first = true
+    let i: u64 = 0
+    while i < low.len() {
+        let c = low.byte(i)
+        if first && c >= 97 && c <= 122 {
+            out.push_byte(c - 32)
+            first = false
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn parse_numeric_prefix(s: str) -> Option<i64> {
+    let i: u64 = 0
+    while i < s.len() && (s.byte(i) == 32 || s.byte(i) == 9) { i += 1 }
+    if i >= s.len() { return .None }
+    let neg = false
+    if s.byte(i) == 45 { neg = true; i += 1 }
+    else if s.byte(i) == 43 { i += 1 }
+    let start = i
+    let v: i64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48 || c > 57 { break }
+        if v > 922337203685477580 { return .Some(if neg { -9223372036854775807 } else { 9223372036854775807 }) }
+        v = v * 10 + (c - 48).to_i64()
+        i += 1
+    }
+    if i == start { return .None }
+    .Some(if neg { 0 - v } else { v })
+}
+
+fn sort_byte_cmp(a: str, b: str) -> i64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i: u64 = 0
+    while i < n {
+        let ca = a.byte(i)
+        let cb = b.byte(i)
+        if ca < cb { return -1 }
+        if ca > cb { return 1 }
+        i += 1
+    }
+    if a.len() < b.len() { return -1 }
+    if a.len() > b.len() { return 1 }
+    0
+}
+
+fn sort_cmp(a: str, b: str, numeric: bool) -> i64 {
+    if numeric {
+        match parse_numeric_prefix(a.clone()) {
+            .Some(av) => match parse_numeric_prefix(b.clone()) {
+                .Some(bv) => {
+                    if av < bv { return -1 }
+                    if av > bv { return 1 }
+                    return 0
+                }
+                .None => return -1,
+            },
+            .None => match parse_numeric_prefix(b.clone()) {
+                .Some(_) => return 1,
+                .None => {}
+            },
+        }
+    }
+    sort_byte_cmp(a, b)
+}
+
+fn sort_values(vals: Vec<str>, reverse: bool, numeric: bool) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for v in vals {
+        let placed: Vec<str> = Vec.new<str>()
+        let done = false
+        for e in out {
+            if !done {
+                let c = sort_cmp(v.clone(), e.clone(), numeric)
+                let before = if reverse { c > 0 } else { c < 0 }
+                if before {
+                    placed.push(v.clone())
+                    done = true
+                }
+            }
+            placed.push(e.clone())
+        }
+        if !done { placed.push(v.clone()) }
+        out = placed
+    }
+    out
+}
+
+fn apply_param_flags(mut env: core.Env, pr: ParamResult, flags: str, quoted: bool) -> ParamResult fails { core.ParseError } {
+    let vals: Vec<str> = pr.values.clone()
+    let mut_vals: Vec<str> = Vec.new<str>()
+    for v in vals { mut_vals.push(v.clone()) }
+    let separate = pr.separate
+    let force_sep = false
+    if flags.contains("@") {
+        force_sep = true
+    }
+    if flags.contains("f") {
+        let split: Vec<str> = Vec.new<str>()
+        for v in mut_vals {
+            for line in v.split("\n") { split.push(line.clone()) }
+        }
+        mut_vals = split
+        force_sep = true
+    }
+    if flags.contains("z") {
+        let split: Vec<str> = Vec.new<str>()
+        for v in mut_vals {
+            for w in split_z_words(v.clone()) { split.push(w.clone()) }
+        }
+        mut_vals = split
+        force_sep = true
+    }
+    if flags.contains("Q") {
+        let out: Vec<str> = Vec.new<str>()
+        for v in mut_vals { out.push(unquote_one(v.clone())) }
+        mut_vals = out
+        force_sep = true
+    }
+    if flags.contains("U") {
+        let out: Vec<str> = Vec.new<str>()
+        for v in mut_vals { out.push(ascii_upper_str(v.clone())) }
+        mut_vals = out
+    }
+    if flags.contains("L") {
+        let out: Vec<str> = Vec.new<str>()
+        for v in mut_vals { out.push(ascii_lower_str(v.clone())) }
+        mut_vals = out
+    }
+    if flags.contains("C") {
+        let out: Vec<str> = Vec.new<str>()
+        for v in mut_vals { out.push(capitalize_one(v.clone())) }
+        mut_vals = out
+    }
+    if flags.contains("qq") {
+        let out: Vec<str> = Vec.new<str>()
+        for v in mut_vals { out.push(quote_single_always(v.clone())) }
+        mut_vals = out
+        force_sep = true
+    } else if flags.contains("q") {
+        let out: Vec<str> = Vec.new<str>()
+        for v in mut_vals { out.push(quote_minimal(v.clone())) }
+        mut_vals = out
+        force_sep = true
+    }
+    if flags.contains("O") || flags.contains("o") {
+        let reverse = flags.contains("O")
+        let numeric = flags.contains("n")
+        mut_vals = sort_values(mut_vals, reverse, numeric)
+        force_sep = true
+    }
+    let sep = separate || force_sep
+    ParamResult { values: mut_vals, separate: sep, quoted: quoted }
+}
+
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
     pe_expand_param(mut env, body, quote)?
 }
@@ -1137,6 +1453,19 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         let isset = env.vars.lookup(nm.clone()).is_some()
         if isset { return one_param("1", quoted) }
         return one_param("0", quoted)
+    }
+    if body.len() > 1 && body.byte(0) == 61 {
+        let inner = slice_str(body, 1, body.len())
+        let pr = expand_param(mut env, inner, quote)?
+        let out: Vec<str> = Vec.new<str>()
+        for v in pr.values {
+            for f in split_ifs_basic(env, v.clone()) { out.push(f.clone()) }
+        }
+        return ParamResult { values: out, separate: true, quoted: quoted }
+    }
+    if body.len() >= 3 && body.byte(0) == 36 && body.byte(1) == 123 && body.byte(body.len() - 1) == 125 {
+        let inner = slice_str(body, 2, body.len() - 1)
+        return expand_param(mut env, inner, quote)?
     }
     if body.byte(0) == 40 {
         match find_char(body, 41, 1) {
@@ -1185,11 +1514,23 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                     }
                     return ParamResult { values: out, separate: true, quoted: quoted }
                 }
-                if flags.contains("q") && flags.contains("@") {
-                    let vals = named_flag_values(env, target.clone())
-                    let out: Vec<str> = Vec.new<str>()
-                    for v in vals { out.push(quote_zsh_element(v)) }
-                    return ParamResult { values: out, separate: true, quoted: true }
+                let supported = true
+                let fi: u64 = 0
+                while fi < flags.len() {
+                    let fc = flags.byte(fi)
+                    let ok = fc == 64 || fc == 102 || fc == 122 || fc == 81 || fc == 85
+                        || fc == 76 || fc == 67 || fc == 113 || fc == 79 || fc == 111
+                        || fc == 110
+                    if !ok { supported = false; break }
+                    fi += 1
+                }
+                if supported {
+                    let pr = if target.len() == 0 {
+                        one_param("", quoted)
+                    } else {
+                        expand_param(mut env, target, .Unquoted)?
+                    }
+                    return apply_param_flags(mut env, pr, flags, quoted)?
                 }
             }
             .None => {}
@@ -1270,6 +1611,15 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             }
             return one_param("off", quoted)
         }
+        if has_prefix(rest, ":#") {
+            let pat = slice_str(rest, 2, rest.len())
+            let source = get_array_values(env, name)
+            let kept: Vec<str> = Vec.new<str>()
+            for v in source {
+                if !glob_match(pat.clone(), v.clone()) { kept.push(v.clone()) }
+            }
+            return ParamResult { values: kept, separate: true, quoted: quoted }
+        }
         // Associative array: the subscript is a literal map key (P1-9).
         match env.vars.lookup(name.clone()) {
             .Some(core.Variable.Assoc { entries, .. }) => {
@@ -1314,6 +1664,12 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             if quoted { return one_param(join_with_ifs(env, vals), quoted) }
             return ParamResult { values: vals, separate: true, quoted: quoted }
         }
+        let sub_use = if has_prefix(sub, "(i)") || has_prefix(sub, "(I)") {
+            let pre = if has_prefix(sub, "(i)") { "(i)" } else { "(I)" }
+            let pat = slice_str(sub, 3, sub.len())
+            let ep = expand_text_one(mut env, pat, .Unquoted)?
+            "${pre}${ep}"
+        } else { sub.clone() }
         // Comma range or scalar character indexing needs the real container
         // kind (a scalar subscript addresses characters, not a 1-elem array).
         let subj = subj_data(env, name.clone())
@@ -1322,7 +1678,7 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             SubjData.Scalar(svalue) => {
                 let indexed = match range {
                     .Some(pair) => scalar_range(env, svalue, pair.0, pair.1)?,
-                    .None => scalar_subscript(env, svalue, sub)?,
+                    .None => scalar_subscript(env, svalue, sub_use.clone())?,
                 }
                 if rest.len() == 0 { return one_param(indexed, quoted) }
                 let applied = apply_param_op(mut env, indexed, name, rest)?
@@ -1343,7 +1699,7 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                         return one_param(applied, quoted)
                     }
                     .None => {
-                        let selected = select_subscript(env, avalues, sub)
+                        let selected = select_subscript(env, avalues, sub_use.clone())
                         if rest.len() == 0 { return one_param(selected, quoted) }
                         let applied = apply_param_op(mut env, selected, name, rest)?
                         return one_param(applied, quoted)
@@ -1352,7 +1708,7 @@ fn expand_param_legacy(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             }
             SubjData.Other => {}
         }
-        let selected = select_subscript(env, vals, sub)
+        let selected = select_subscript(env, vals, sub_use.clone())
         if rest.len() == 0 { return one_param(selected, quoted) }
         let applied = apply_param_op(mut env, selected, name, rest)?
         return one_param(applied, quoted)

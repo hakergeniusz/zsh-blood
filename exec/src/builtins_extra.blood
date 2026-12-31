@@ -4126,41 +4126,64 @@ pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
             i += 1
             continue
         }
+        if a.len() >= 2 && a.byte(0) == 45 && !is_all_decimal(a[1..a.len()].clone()) {
+            i += 1
+            continue
+        }
         break
     }
     let rest = args.slice(i, args.len())
-    let n: u64 = if rest.len() > 0 && is_all_decimal(rest[0].clone()) {
+    let count: u64 = if rest.len() > 0 && is_all_decimal(rest[0].clone()) {
         parse_decimal(rest[0].clone()).to_u64()
     } else {
         1
     }
-    let arr_name = if rest.len() > 0 && !is_all_decimal(rest[0].clone()) {
-        rest[0].clone()
-    } else if rest.len() > 1 {
-        rest[1].clone()
+    let names: Vec<str> = if rest.len() > 0 && is_all_decimal(rest[0].clone()) {
+        rest.slice(1, rest.len())
     } else {
-        "".clone()
+        rest.clone()
     }
-    if arr_name.len() > 0 {
-        let ex = inspect_var(env, arr_name.clone())
-        if ex.is_array {
-            let total = ex.values.len()
-            if n > total {
-                return 1
-            }
-            let shifted = if pop {
-                ex.values.slice(0, total - n)
+    if names.len() > 0 {
+        let status: i32 = 0
+        for name in names {
+            let ex = inspect_var(env, name.clone())
+            if ex.is_array {
+                let total = ex.values.len()
+                if count > total {
+                    return 1
+                }
+                let shifted = if pop {
+                    ex.values.slice(0, total - count)
+                } else {
+                    ex.values.slice(count, total)
+                }
+                env.vars.insert(name.clone(), core.Variable.Array {
+                    values: shifted,
+                    exported: ex.exported,
+                    readonly: ex.readonly,
+                })
+            } else if ex.exists {
+                let total = ex.values.len()
+                let shifted = if count >= total {
+                    Vec.new<str>()
+                } else if pop {
+                    ex.values.slice(0, total - count)
+                } else {
+                    ex.values.slice(count, total)
+                }
+                let joined = if shifted.len() > 0 { shifted.get_cloned(0) ?? "" } else { "" }
+                env.vars.insert(name.clone(), core.Variable.Scalar {
+                    value: joined,
+                    exported: ex.exported,
+                    readonly: ex.readonly,
+                })
             } else {
-                ex.values.slice(n, total)
+                // Missing array name is a no-op (matching zsh shift of an unset array).
             }
-            env.vars.insert(arr_name, core.Variable.Array {
-                values: shifted,
-                exported: ex.exported,
-                readonly: ex.readonly,
-            })
         }
-        return 0
+        return status
     }
+    let n = count
     let total = env.positional.len()
     if n > total {
         return 1
@@ -4910,14 +4933,6 @@ fn eval_primary_c(toks: Vec<str>, pos: u64, db: bool, env: core.Env) -> Eval nee
         }
         return Eval { value: inner.value, pos: inner.pos + 1 }
     }
-    if is_unary_op(tok) {
-        if pos + 1 >= n {
-            fail core.ParseError { message: "argument expected", line: 0 }
-        }
-        let operand = toks[pos + 1].clone()
-        let v = eval_unary_c(tok, operand, env)
-        return Eval { value: v, pos: pos + 2 }
-    }
     if pos + 1 < n {
         let op = toks[pos + 1].clone()
         if is_binary_op(op, db) {
@@ -4928,6 +4943,17 @@ fn eval_primary_c(toks: Vec<str>, pos: u64, db: bool, env: core.Env) -> Eval nee
             let v = eval_binary_c(tok, op, right, db, env)?
             return Eval { value: v, pos: pos + 3 }
         }
+    }
+    if is_unary_op(tok) {
+        if pos + 1 >= n {
+            fail core.ParseError { message: "argument expected", line: 0 }
+        }
+        let operand = toks[pos + 1].clone()
+        let v = eval_unary_c(tok, operand, env)
+        return Eval { value: v, pos: pos + 2 }
+    }
+    if pos + 1 < n {
+        let op = toks[pos + 1].clone()
         if op.starts_with("-") && op.len() > 1 && op != "-a" && op != "-o" {
             fail core.ParseError { message: "unknown condition: ${op}", line: 0 }
         }

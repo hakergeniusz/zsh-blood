@@ -19,7 +19,8 @@ pub fn is_builtin(name: str) -> bool {
         name == "autoload" || name == "unfunction" || name == "functions" || name == "coproc" ||
         name == "type" || name == "integer" || name == "float" || name == "kill" ||
         name == "hash" || name == "pushd" || name == "popd" || name == "dirs" ||
-        name == "times" || name == "disable" || name == "enable"
+        name == "times" || name == "disable" || name == "enable" ||
+        name == "zcompile"
 }
 
 fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str, mut err: str, stage_in: Vec<u8>) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
@@ -555,10 +556,48 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         }
         return res
     }
+    if name == "zcompile" {
+        let zr = zshb_builtin_zcompile(mut env, args.clone())
+        if zr.out.len() > 0 { out.push(zr.out.clone()) }
+        if zr.err.len() > 0 { err.push(zr.err.clone()) }
+        return er(zr.status)
+    }
     if name == "." || name == "source" {
         if args.len() == 0 { return er(0) }
         let path = shell_resolve_path(env, args[0].clone())
-        let src = std.sys.Fs.read_text(path) catch { _ => {
+        let mut_zwc_src = ""
+        let zwc_path = "${path}.zwc"
+        let zwc_exists = std.sys.Fs.exists(zwc_path.clone()) catch { _ => false }
+        let mut_use_zwc = zwc_exists
+        if zwc_exists {
+            let plain_exists = std.sys.Fs.exists(path.clone()) catch { _ => false }
+            if plain_exists {
+                try {
+                    let zs = std.sys.Fs.stat(zwc_path.clone())?
+                    let ps = std.sys.Fs.stat(path.clone())?
+                    if zs.modified.ns < ps.modified.ns { mut_use_zwc = false }
+                } catch { _ => {} }
+            }
+        }
+        if mut_use_zwc {
+            let zbytes = std.sys.Fs.read(zwc_path.clone()) catch { _ => Vec.new<u8>() }
+            let slash = path.rfind("/") catch { _ => path.len() }
+            let desc = if slash + 1 < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }
+            let zload = zshb_zwc_load(zbytes, desc)
+            if zload.status == 0 {
+                mut_zwc_src = zload.source
+            } else if zload.status == 1 {
+                let pfx = zshb_arith_prefix(env, "source ${args[0].clone()}")
+                err.push(pfx)
+                err.push("${args[0].clone()}.zwc: ")
+                err.push(zload.message.clone())
+                err.push("\n")
+            }
+        }
+        let src = if mut_zwc_src.len() > 0 {
+            mut_zwc_src
+        } else {
+            std.sys.Fs.read_text(path) catch { _ => {
             if name == "source" {
                 err.push("zsh-blood: source: cannot open ")
                 err.push(args[0].clone())
@@ -573,6 +612,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             if env.option_enabled("POSIX_BUILTINS") { return er_exit(1) }
             return er(127)
         } }
+        }
         let script = syntax.parse_lines(src) catch { e => {
             err.push("${args[0].clone()}:${e.line}: ")
             err.push(e.message)

@@ -193,8 +193,83 @@ fn gl_match_at(pat: str, pi: u64, name: str, ni: u64) -> bool {
         }
     }
 
+    if pc == 60 {
+        // zsh numeric range globs: `<->`, `<n->`, `<-n>`, `<n-m>`.
+        let close = pi + 1
+        while close < pl && pat.byte(close) != 62 { close += 1 }
+        if close < pl {
+            let spec = pat[pi + 1..close].clone()
+            let dash = spec.find("-") catch { _ => spec.len() }
+            if dash < spec.len() {
+                let lo_s = spec[0..dash].clone()
+                let hi_s = spec[dash + 1..spec.len()].clone()
+                let ok_spec = (lo_s.len() == 0 || all_digits(lo_s.clone())) && (hi_s.len() == 0 || all_digits(hi_s.clone()))
+                if ok_spec {
+                    let nd = ni
+                    let maxd = name.len()
+                    let mut_d = maxd
+                    while nd < mut_d && name.byte(nd) >= 48 && name.byte(nd) <= 57 { nd += 1 }
+                    let digits = nd - ni
+                    if digits == 0 { return false }
+                    let k = digits
+                    loop {
+                        if k == 0 { break }
+                        let cand = name[ni..ni + k].clone()
+                        let in_lo = lo_s.len() == 0 || big_ge(cand.clone(), lo_s.clone())
+                        let in_hi = hi_s.len() == 0 || big_le(cand.clone(), hi_s.clone())
+                        if in_lo && in_hi && gl_match_at(pat, close + 1, name, ni + k) {
+                            return true
+                        }
+                        k -= 1
+                    }
+                    return false
+                }
+            }
+        }
+    }
     if pc != nc { return false }
     gl_match_at(pat, pi + 1, name, ni + 1)
+}
+
+fn all_digits(s: str) -> bool {
+    if s.len() == 0 { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        if c < 48 || c > 57 { return false }
+        i += 1
+    }
+    true
+}
+
+fn strip_zeros(s: str) -> str {
+    let i: u64 = 0
+    while i + 1 < s.len() && s.byte(i) == 48 { i += 1 }
+    s[i..s.len()].clone()
+}
+
+fn big_ge(a: str, b: str) -> bool {
+    let x = strip_zeros(a)
+    let y = strip_zeros(b)
+    if x.len() != y.len() { return x.len() > y.len() }
+    let i: u64 = 0
+    while i < x.len() {
+        if x.byte(i) != y.byte(i) { return x.byte(i) > y.byte(i) }
+        i += 1
+    }
+    true
+}
+
+fn big_le(a: str, b: str) -> bool {
+    let x = strip_zeros(a)
+    let y = strip_zeros(b)
+    if x.len() != y.len() { return x.len() < y.len() }
+    let i: u64 = 0
+    while i < x.len() {
+        if x.byte(i) != y.byte(i) { return x.byte(i) < y.byte(i) }
+        i += 1
+    }
+    true
 }
 
 /// Replace POSIX character-class tokens (`[:alpha:]`, ...) with equivalent

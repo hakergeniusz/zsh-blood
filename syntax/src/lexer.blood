@@ -1198,6 +1198,52 @@ fn is_assignment_word(s: str) -> bool {
     false
 }
 
+/// Lex one whitespace-delimited token inside `[[ ... ]]`. Condition operands
+/// are zsh patterns: `<->`, parentheses, `|` and similar metacharacters are
+/// ordinary word bytes rather than shell operators. Quotes and nested
+/// expansions keep their raw source text for the condition expander.
+fn Lexer.lex_cond_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
+    let start_line = l.line
+    let out = ""
+    loop {
+        if out == "]]" { break }
+        if l.at_end() { break }
+        let b = l.peek()
+        if is_space(b) || is_newline(b) { break }
+        if b == 39 {
+            out = l.lex_single_quoted(move out)?
+            continue
+        }
+        if b == 34 {
+            out = l.lex_double_quoted(move out)?
+            continue
+        }
+        if b == 36 {
+            out = l.lex_dollar(move out)?
+            continue
+        }
+        if b == 96 {
+            out = l.lex_backtick(move out)?
+            continue
+        }
+        if b == 92 {
+            let chunk = l.char_chunk()
+            out.push(chunk)
+            let _ = l.bump()
+            if !l.at_end() {
+                let chunk2 = l.char_chunk()
+                out.push(chunk2)
+                let _ = l.bump()
+            }
+            continue
+        }
+        let chunk = l.char_chunk()
+        out.push(chunk)
+        let _ = l.bump()
+    }
+    make_token(.Word, out, start_line)
+}
+
 /// Lex `src` into tokens.
 pub fn lex(src: str) -> Vec<core.Token> fails { core.ParseError } {
     lex_opts(src, false)?
@@ -1208,6 +1254,7 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
     let l = Lexer.new_opts(src.clone(), rc_quotes)
     let out: Vec<core.Token> = []
     let arith_depth: u64 = 0
+    let cond_depth: u64 = 0
     let prev_lparen = false
     loop {
         // skip spaces and comments
@@ -1250,6 +1297,15 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
             continue
         }
 
+        if cond_depth > 0 {
+            let cw = l.lex_cond_word()?
+            let ctext = cw.text.clone()
+            out.push(cw)
+            if ctext == "]]" { cond_depth = 0 }
+            prev_lparen = false
+            continue
+        }
+
         // Arithmetic comparisons (`<=`, `>=`, `<<`, `>>`) are not shell
         // redirection operators inside (( ... )) / for (( ... )).
         if arith_depth > 0 && (b == 60 || b == 62) {
@@ -1272,7 +1328,10 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
         let .Some(tok) = op else {
             // word (or process subst starting with <( >()
             let w = l.lex_word()?
+            let wkind = w.kind
+            let wtext = w.text.clone()
             out.push(w)
+            if wkind == .Word && wtext == "[[" { cond_depth = 1 }
             prev_lparen = false
             continue
         }

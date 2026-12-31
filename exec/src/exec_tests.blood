@@ -403,3 +403,19 @@ test "shift pop and array forms" {
         assert env.get_array("arr") == .Some(["y".clone(), "z".clone()])
     }
 }
+
+test "stage5 zwc build load and invalid npats" {
+    let entries: Vec<(str, str)> = [("dir/victim".clone(), "print victim ran\n".clone())]
+    let data = zshb_zwc_build(entries)
+    let ok = zshb_zwc_load(data.clone(), "victim".clone())
+    assert ok.status == 0
+    assert ok.source == "print victim ran\n"
+    let bad = data.clone()
+    bad[56] = 0
+    bad[57] = 0
+    bad[58] = 0
+    bad[59] = 64
+    let invalid = zshb_zwc_load(bad, "victim".clone())
+    assert invalid.status == 1
+    assert invalid.message == "invalid description: victim"
+}
