@@ -213,6 +213,10 @@ def normalize_output(
         text = re.sub(r"/(?:var/)?tmp/(?:ai-agent/)?<SANDBOX>", "<SANDBOX>", text)
         text = re.sub(r"<SANDBOX>/tmp/<SANDBOX>", "<SANDBOX>", text)
         text = re.sub(r"<SANDBOX><SANDBOX>", "<SANDBOX>", text)
+    # zsh's mktemp-style TMPPREFIX files and $$ in a missing-command name are
+    # inherently random between runs; collapse only those concrete patterns.
+    text = re.sub(r"(?<=/)(?:tmp|exit)[A-Za-z0-9]{6}\b", "<MKTEMP>", text)
+    text = re.sub(r"nosuchcommand\d+", "nosuchcommand<PID>", text)
     if shell:
         resolved = str(Path(shell).resolve())
         base = Path(shell).name

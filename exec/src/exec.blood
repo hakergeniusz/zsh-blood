@@ -105,6 +105,16 @@ fn zshb_xtrace_enabled(env: core.Env) -> bool {
     }
 }
 
+pub fn zshb_eval_parse_message(message: str) -> str {
+    if message == "unterminated double quote" {
+        return "unmatched \"".clone()
+    }
+    if message == "unterminated single quote" {
+        return "unmatched '".clone()
+    }
+    message.clone()
+}
+
 fn zshb_set_cur_line(mut env: core.Env, line: u64) {
     env.vars.insert("__zshb_cur_line".clone(), core.Variable.Scalar {
         value: std.text.show(line), exported: false, readonly: false,
@@ -1091,12 +1101,15 @@ fn zshb_subshell_trap_reset(mut env: core.Env) {
 
 pub fn zshb_run_exit_trap(mut env: core.Env, status: i32) -> i32
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
-    if !zshb_trap_exit_exists(env) { return status }
-    let tr = zshb_fire_trap(mut env, "EXIT".clone(), status, true)
-    if tr.exit_shell { return tr.status }
-    if tr.return_func { return tr.status }
-    if tr.break_flow || tr.continue_flow { return status }
-    status
+    let mut_status = status
+    if zshb_trap_exit_exists(env) {
+        let tr = zshb_fire_trap(mut env, "EXIT".clone(), status, true)
+        if tr.exit_shell || tr.return_func { mut_status = tr.status }
+        else if tr.break_flow || tr.continue_flow { mut_status = status }
+        else { mut_status = status }
+    }
+    zshb_cleanup_procsubst(mut env)
+    mut_status
 }
 
 fn zshb_restore_exit_handler_from_saved(mut env: core.Env, saved: core.Env) {
@@ -3505,6 +3518,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 return er_exit(2)
             } }
             env.vars.insert("__zshb_last_arith".clone(), core.Variable.Scalar { value: std.text.show(v), exported: false, readonly: false })
+            zshb_drain_arith_warnings(mut env)
             let ar = if v == 0 { er(1) } else { er(0) }
             zshb_post_command(mut env, ar)
         },
@@ -7369,24 +7383,142 @@ fn zshb_sync_path_tie(mut env: core.Env, raw_name: str) {
     }
 }
 
+fn zshb_is_current_local(env: core.Env, name: str) -> bool {
+    let depth = zshb_scope_depth_raw(env)
+    if depth == 0 { return false }
+    let marker = "__zshb_locals_${depth - 1}"
+    let list = match env.vars.lookup(marker) {
+        .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+        _ => "".clone(),
+    }
+    if list.len() == 0 { return false }
+    for tok in list.split(" ") {
+        if tok == name { return true }
+    }
+    false
+}
+
+fn zshb_mark_current_local(mut env: core.Env, name: str) {
+    let depth = zshb_scope_depth_raw(env)
+    if depth == 0 { return }
+    let attrs = zshb_attr_raw(env.clone(), name.clone())
+    let mut_a = attrs.clone()
+    if !zshb_str_has_byte(mut_a.clone(), 108) { mut_a.push("l") }
+    zshb_attr_set(mut env, name.clone(), mut_a)
+    zshb_meta_set(mut env, name.clone(), "ldepth", "${depth}")
+}
+
+fn zshb_cur_func_name(env: core.Env) -> str {
+    let cname = match env.vars.lookup("__zshb_ctx_name".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+        _ => "".clone(),
+    }
+    if cname.len() > 0 && cname != "(eval)" { return cname }
+    let fname = match env.vars.lookup("__zshb_fnname".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+        _ => "".clone(),
+    }
+    fname
+}
+
+fn zshb_warn_line(env: core.Env) -> u64 {
+    let cur = match env.vars.lookup("__zshb_cur_line".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+        _ => 0,
+    }
+    let def = match env.vars.lookup("__zshb_ctx_def".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+        _ => 0,
+    }
+    if cur > 0 && def > 0 && cur >= def { return cur - def }
+    if cur > 0 { return cur }
+    1
+}
+
+fn zshb_warn_var_event(mut env: core.Env, name: str, kind: str, created: bool) needs { std.sys.Stdio } {
+    if name.len() == 0 || name.starts_with("__") { return }
+    let depth = zshb_scope_depth_raw(env)
+    if depth == 0 { return }
+    let attrs = zshb_attr_raw(env.clone(), name.clone())
+    let is_local = zshb_str_has_byte(attrs.clone(), 108)
+    if created {
+        if !env.option_enabled("WARN_CREATE_GLOBAL") { return }
+        if is_local { return }
+        if zshb_is_current_local(env.clone(), name.clone()) { return }
+    } else {
+        if !env.option_enabled("WARN_NESTED_VAR") { return }
+        let plevel: u64 = if is_local {
+            let lv = match env.vars.lookup("__zshb_meta_${name}_ldepth") {
+                .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+                _ => 0,
+            }
+            lv
+        } else { 0 }
+        if plevel >= depth { return }
+    }
+    let fname = zshb_cur_func_name(env.clone())
+    if fname.len() == 0 { return }
+    let action = if created { "created globally".clone() } else { "set in enclosing scope".clone() }
+    if fname == "(anon)" {
+        std.sys.Stdio.eprintln("(anon): ${kind} parameter ${name} ${action} in function (anon)")
+    } else {
+        let line = zshb_warn_line(env)
+        std.sys.Stdio.eprintln("${fname}:${line}: ${kind} parameter ${name} ${action} in function ${fname}")
+    }
+}
+
+fn zshb_drain_arith_warnings(mut env: core.Env) needs { std.sys.Stdio } {
+    let list = match env.vars.lookup("__zshb_arith_audit".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => return,
+    }
+    let _ = env.vars.remove("__zshb_arith_audit".clone())
+    for rec in list {
+        let parts = rec.split("|")
+        if parts.len() < 3 { continue }
+        let p0 = parts.get_cloned(0) ?? ""
+        let p1 = parts.get_cloned(1) ?? ""
+        let p2 = parts.get_cloned(2) ?? ""
+        let created = p0 == "1"
+        if created && zshb_is_current_local(env.clone(), p2.clone()) {
+            zshb_mark_current_local(mut env, p2)
+            continue
+        }
+        zshb_warn_var_event(mut env, p2, p1, created)
+    }
+}
+
 fn apply_assignment(mut env: core.Env, raw_name: str, w: core.Word) -> i32
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
+{
+    apply_assignment_ctx(mut env, raw_name, w, false)
+}
+
+fn apply_assignment_ctx(mut env: core.Env, raw_name: str, w: core.Word, quiet: bool) -> i32
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let append0 = raw_name.ends_with("+")
     let stripped0 = if append0 {
         zshb_slice_text(raw_name.clone(), 0, raw_name.len() - 1)
     } else { raw_name.clone() }
-    if env.option_enabled("WARN_NESTED_VAR") && env.vars.contains(stripped0.clone()) {
-        let curd = zshb_scope_depth_raw(env).to_i64()
-        let attrs_w = zshb_attr_raw(env.clone(), stripped0.clone())
-        if curd > 1 && zshb_str_has_byte(attrs_w.clone(), 108) {
-            let ld_w = zshb_meta_i64(env.clone(), stripped0.clone(), "ldepth", 0)
-            if ld_w > 0 && ld_w < curd {
-                let is_arr_w = match array_literal_inner(clone_word(w.clone())) { .Some(_) => true, .None => false }
-                let is_assoc_w = zshb_str_has_byte(attrs_w.clone(), 65)
-                let typ_w = if is_assoc_w { "association".clone() } else if is_arr_w { "array".clone() } else { "scalar".clone() }
-                let fn_w = if env.argv0.len() > 0 { env.argv0.clone() } else { "function".clone() }
-                std.sys.Stdio.eprintln("${fn_w}: ${typ_w} parameter ${stripped0} set in enclosing scope in function ${fn_w}")
+    let is_elem = stripped0.contains("[") && stripped0.ends_with("]")
+    if !is_elem && !stripped0.starts_with("__") {
+        let cur_local = zshb_is_current_local(env.clone(), stripped0.clone())
+        let existed = env.vars.contains(stripped0.clone())
+        if cur_local { zshb_mark_current_local(mut env, stripped0.clone()) }
+        if !quiet {
+            let is_lit = match array_literal_inner(clone_word(w.clone())) { .Some(_) => true, .None => false }
+            let is_assoc = zshb_str_has_byte(zshb_attr_raw(env.clone(), stripped0.clone()), 65)
+            let kind = if is_lit {
+                if is_assoc { "association".clone() } else { "array".clone() }
+            } else { "scalar".clone() }
+            let created = !existed
+            if created && cur_local {
+                // Recreating a local after unset stays local; no global warning.
+            } else if created {
+                zshb_warn_var_event(mut env, stripped0.clone(), kind, true)
+            } else {
+                zshb_warn_var_event(mut env, stripped0.clone(), kind, false)
             }
         }
     }
@@ -8030,8 +8162,8 @@ fn run_eval_command(mut env: core.Env, args: Vec<str>) -> ExecResult
         .None => {}
     }
     let src = if env.option_enabled("ALIASES") { alias_expand_source(env, raw) } else { raw.clone() }
-    let parsed = syntax.parse_with_options(src.clone(), env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB")) catch { e => {
-        std.sys.Stdio.eprintln("(eval):${e.line}: ${e.message}")
+    let parsed = syntax.parse_with_runtime_options(src.clone(), env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB"), env.option_enabled("CSH_JUNKIE_LOOPS"), env.option_enabled("CSH_JUNKIE_QUOTES"), env.option_enabled("SHORT_LOOPS"), env.option_enabled("SHORT_REPEAT")) catch { e => {
+        std.sys.Stdio.eprintln("(eval):${e.line}: ${zshb_eval_parse_message(e.message.clone())}")
         return er(1)
     } }
     let prev = zshb_eval_src_get(env)
@@ -8858,7 +8990,7 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         let prefix_names = zshb_prefix_names(sc.assigns.clone())
         let assign_failed = false
         for a in sc.assigns.clone() {
-            let st = apply_assignment(mut env, a.0, a.1)
+            let st = apply_assignment_ctx(mut env, a.0, a.1, true)
             if st != 0 { assign_failed = true; break }
         }
         if assign_failed {
@@ -8994,7 +9126,7 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         let saved_env = clone_env(env)
         let prefix_names = zshb_prefix_names(sc.assigns.clone())
         for a in sc.assigns {
-            let _ = apply_assignment(mut env, a.0, a.1)
+            let _ = apply_assignment_ctx(mut env, a.0, a.1, true)
         }
         let last_undf = if args.len() > 0 { args.get_cloned(args.len() - 1) ?? "" } else { "" }
         let r = zshb_call_function(mut env, name.clone(), args.clone(), clone_redirs(sc.redirs))
@@ -9039,7 +9171,7 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
         let saved_env = clone_env(env)
         let prefix_names = zshb_prefix_names(sc.assigns.clone())
         for a in sc.assigns.clone() {
-            let _ = apply_assignment(mut env, a.0, a.1)
+            let _ = apply_assignment_ctx(mut env, a.0, a.1, true)
         }
         for nm in prefix_names.clone() {
             zshb_mark_exported(mut env, nm.clone())
@@ -11035,7 +11167,7 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
     let prefix_names = zshb_prefix_names(assigns.clone())
     let assign_failed = false
     for a in assigns {
-        let st = apply_assignment(mut env, a.0, a.1)
+        let st = apply_assignment_ctx(mut env, a.0, a.1, true)
         if st != 0 { assign_failed = true; break }
     }
     if assign_failed {
@@ -11267,7 +11399,7 @@ fn cond_escape_pattern(s: str) -> str {
     out.into_str_lossy()
 }
 
-fn zshb_cond_pattern_word(mut env: core.Env, w: core.Word) -> str {
+fn zshb_cond_pattern_word(mut env: core.Env, w: core.Word, force_glob: bool) -> str {
     let out = ""
     for part in w.parts.clone() {
         match part {
@@ -11303,13 +11435,18 @@ fn zshb_cond_pattern_word(mut env: core.Env, w: core.Word) -> str {
                 let sw: Vec<core.WordPart> = [core.WordPart.Param { body: body.clone(), quote: quote }]
                 let fs = expand.expand_word_mut(mut env, core.Word { parts: sw }) catch { _ => Vec.new<str>() }
                 let joined = std.text.join(fs, " ")
-                if quote == core.QuoteKind.Unquoted { out.push(joined) }
-                else { out.push(cond_escape_pattern(joined)) }
+                if quote == core.QuoteKind.Unquoted && (force_glob || env.option_enabled("GLOB_SUBST")) {
+                    out.push(joined)
+                } else {
+                    out.push(expand.pat_quote_literal(joined))
+                }
             }
             .Var { name } => {
                 let sw: Vec<core.WordPart> = [core.WordPart.Param { body: name.clone(), quote: core.QuoteKind.Unquoted }]
                 let fs = expand.expand_word_mut(mut env, core.Word { parts: sw }) catch { _ => Vec.new<str>() }
-                out.push(std.text.join(fs, " "))
+                let joined = std.text.join(fs, " ")
+                if env.option_enabled("GLOB_SUBST") { out.push(joined) }
+                else { out.push(expand.pat_quote_literal(joined)) }
             }
             other => {
                 let other_owned = other.clone()
@@ -11491,7 +11628,7 @@ fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std
             last == "=" || last == "==" || last == "!="
         }
         if is_pat_rhs {
-            let pat = zshb_cond_pattern_word(mut env, clone_word(pw))
+            let pat = zshb_cond_pattern_word(mut env, clone_word(pw), prepared.2)
             for tname in prepared.1 {
                 let _ = env.vars.remove(tname)
             }
@@ -11690,7 +11827,10 @@ fn run_pipeline(mut env: core.Env, negated: bool, parts: Vec<core.Command>) -> E
 
 fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is_last: bool) -> (Vec<u8>, ExecResult) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let cmd2 = match cmd {
-        .Located { body, .. } => clone_command(std.Box.view(body)),
+        .Located { line, body } => {
+            if line > 0 { zshb_set_cur_line(mut env, line) }
+            clone_command(std.Box.view(body))
+        },
         other => other,
     }
     let cmd = cmd2
@@ -11930,7 +12070,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
         let saved_env = clone_env(env)
         let prefix_names = zshb_prefix_names(sc.assigns.clone())
         for a in sc.assigns {
-            let _ = apply_assignment(mut env, a.0, a.1)
+            let _ = apply_assignment_ctx(mut env, a.0, a.1, true)
         }
         let out = ""
         let err = ""
@@ -11996,7 +12136,7 @@ fn run_simple_captured(mut env: core.Env, sc: core.SimpleCmd, input: Vec<u8>, is
     let saved_env = clone_env(env)
     let prefix_names = zshb_prefix_names(sc.assigns.clone())
     for a in sc.assigns {
-        let _ = apply_assignment(mut env, a.0, a.1)
+        let _ = apply_assignment_ctx(mut env, a.0, a.1, true)
     }
     let resolved = zshb_resolve_external_path(env, name.clone())
     if resolved.len() == 0 {
@@ -13727,6 +13867,7 @@ fn zshb_decl_fn_attrs(mut env: core.Env, args: Vec<str>) -> Option<i32> {
 fn zshb_builtin_functions(mut env: core.Env, args: Vec<str>, mut out: str, mut err: str) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let xspaces: i64 = -1
     let trace_flag = "".clone()
+    let warn_nested_opt: i64 = -1
     let copy_mode = false
     let math_mode = false
     let math_string = false
@@ -13754,6 +13895,8 @@ fn zshb_builtin_functions(mut env: core.Env, args: Vec<str>, mut out: str, mut e
                     math_string = true
                 } else if ch == 99 {
                     copy_mode = true
+                } else if ch == 87 {
+                    if a.byte(0) == 45 { warn_nested_opt = 1 } else { warn_nested_opt = 0 }
                 } else if ch == 120 {
                     if j + 1 < a.len() {
                         let v = std.num.parse_i64(a[j + 1..a.len()].clone()) catch { _ => 0 }
@@ -13781,6 +13924,27 @@ fn zshb_builtin_functions(mut env: core.Env, args: Vec<str>, mut out: str, mut e
     }
     let _ = out
     let _ = err
+    if warn_nested_opt >= 0 {
+        let fnames: Vec<str> = Vec.new<str>()
+        if operands.len() == 0 {
+            for k in env.functions.keys_view() { fnames.push(k.clone()) }
+        } else {
+            for op in operands.clone() { fnames.push(op.clone()) }
+        }
+        let wst: i32 = 0
+        for nm in fnames {
+            if !env.functions.contains(nm.clone()) {
+                if operands.len() > 0 { wst = 1 }
+                continue
+            }
+            if warn_nested_opt == 1 {
+                zmeta_set(mut env, "__zshb_fn_warnnested", nm, "1".clone())
+            } else {
+                zmeta_del(mut env, "__zshb_fn_warnnested", nm)
+            }
+        }
+        return er(wst)
+    }
     if math_mode {
         if operands.len() == 0 {
             return er(0)
@@ -14262,6 +14426,29 @@ fn zshb_call_function(mut env: core.Env, name: str, args: Vec<str>, extra_redirs
     env.argv0 = zero_name.clone()
     env.vars.insert("__zshb_fnname".clone(), core.Variable.Scalar { value: zero_name.clone(), exported: false, readonly: false })
     let saved_env = clone_env(env)
+    let prev_cur_fn_warn = match env.vars.lookup("__zshb_cur_fn_warn".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => value.clone(),
+        _ => "".clone(),
+    }
+    let had_cur_fn_warn = env.vars.contains("__zshb_cur_fn_warn".clone())
+    let this_fn_warn = zmeta_get(env, "__zshb_fn_warnnested", name.clone()) == "1"
+    env.vars.insert("__zshb_cur_fn_warn".clone(), core.Variable.Scalar {
+        value: if this_fn_warn { "1".clone() } else { "0".clone() }, exported: false, readonly: false,
+    })
+    let warn_opt_changed = false
+    let prev_warn_opt_had = false
+    let prev_warn_opt_val = false
+    match env.options.lookup("WARN_NESTED_VAR".clone()) {
+        .Some(v) => { prev_warn_opt_had = true; prev_warn_opt_val = v }
+        .None => {}
+    }
+    if this_fn_warn {
+        env.options.insert("WARN_NESTED_VAR".clone(), true)
+        warn_opt_changed = true
+    } else if prev_cur_fn_warn == "1" {
+        env.options.insert("WARN_NESTED_VAR".clone(), false)
+        warn_opt_changed = true
+    }
     let had_frame = env.vars.contains("__zshb_cur_frame".clone())
     let prev_frame = zshb_scalar(env, "__zshb_cur_frame".clone())
     env.vars.insert("__zshb_cur_frame".clone(), core.Variable.Scalar { value: "func".clone(), exported: false, readonly: false })
@@ -14419,6 +14606,18 @@ fn zshb_call_function(mut env: core.Env, name: str, args: Vec<str>, extra_redirs
     if had_curline {
         env.vars.insert("__zshb_cur_line".clone(), core.Variable.Scalar { value: s_curline, exported: false, readonly: false })
     } else { let _ = env.vars.remove("__zshb_cur_line".clone()) }
+    if warn_opt_changed {
+        if prev_warn_opt_had {
+            env.options.insert("WARN_NESTED_VAR".clone(), prev_warn_opt_val)
+        } else {
+            let _ = env.options.remove("WARN_NESTED_VAR".clone())
+        }
+    }
+    if had_cur_fn_warn {
+        env.vars.insert("__zshb_cur_fn_warn".clone(), core.Variable.Scalar { value: prev_cur_fn_warn, exported: false, readonly: false })
+    } else {
+        let _ = env.vars.remove("__zshb_cur_fn_warn".clone())
+    }
     if trap_exit_override {
         return final
     }
@@ -15938,6 +16137,40 @@ fn zshb_procsubst_load(env: core.Env) -> Vec<str> {
     }
 }
 
+fn zshb_procsubst_temp_load(env: core.Env) -> Vec<str> {
+    match env.vars.lookup("__zshb_procsubst_tempfiles".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+}
+
+fn zshb_procsubst_temp_record(mut env: core.Env, path: str) {
+    let files = zshb_procsubst_temp_load(env)
+    files.push(path.clone())
+    env.vars.insert("__zshb_procsubst_tempfiles".clone(), core.Variable.Array {
+        values: files, exported: false, readonly: false,
+    })
+}
+
+pub fn zshb_cleanup_procsubst(mut env: core.Env) needs { std.sys.Fs } {
+    let files = zshb_procsubst_temp_load(env)
+    if files.len() == 0 { return }
+    let _ = env.vars.remove("__zshb_procsubst_tempfiles".clone())
+    for f in files {
+        let _ = std.sys.Fs.remove(f) catch { _ => () }
+    }
+}
+
+fn zshb_import_procsubst_temps(mut env: core.Env, saved: core.Env) {
+    let extra = zshb_procsubst_temp_load(saved)
+    if extra.len() == 0 { return }
+    let files = zshb_procsubst_temp_load(env)
+    for f in extra { files.push(f.clone()) }
+    env.vars.insert("__zshb_procsubst_tempfiles".clone(), core.Variable.Array {
+        values: files, exported: false, readonly: false,
+    })
+}
+
 fn zshb_procsubst_record(mut env: core.Env, path: str, code: str) {
     let jobs = zshb_procsubst_load(env)
     jobs.push("${path}\n${code}")
@@ -16072,12 +16305,23 @@ fn maybe_process_substitution(mut env: core.Env, field: str) -> str needs { std.
     }
     let inner = field[2..field.len() - 1].clone()
     let outpath = zshb_tmp_new(mut env)
+    zshb_procsubst_temp_record(mut env, outpath.clone())
     if is_gt {
         let _ = std.sys.Fs.write(outpath.clone(), Vec.new<u8>()) catch { _ => () }
         zshb_procsubst_record(mut env, outpath.clone(), inner)
         return outpath
     }
-    let script = syntax.parse_lines(inner) catch { _ => return field.clone() }
+    let cur_ln = match env.vars.lookup("__zshb_cur_line".clone()) {
+        .Some(core.Variable.Scalar { value, .. }) => std.num.parse_u64(value.clone()) catch { _ => 0 },
+        _ => 0,
+    }
+    let inner_src = ""
+    if cur_ln > 1 {
+        let nl: u64 = 1
+        while nl < cur_ln { inner_src.push("\n"); nl += 1 }
+    }
+    inner_src.push(inner)
+    let script = syntax.parse_lines(inner_src) catch { _ => return field.clone() }
     let capn = next_cap_n(mut env)
     let pid = std.sys.Process.pid().to_u64()
     let cappath = "/tmp/zshb-proccap-${pid}-${capn}"
@@ -16085,6 +16329,7 @@ fn maybe_process_substitution(mut env: core.Env, field: str) -> str needs { std.
     zshb_subshell_enter(mut sub)
     sub.vars.insert("__zshb_cap".clone(), core.Variable.Scalar { value: cappath.clone(), exported: false, readonly: false })
     let _ = run_script_state(mut sub, script)
+    zshb_import_procsubst_temps(mut env, sub.clone())
     let bytes = std.sys.Fs.read(cappath.clone()) catch { _ => Vec.new<u8>() }
     let _ = std.sys.Fs.remove(cappath.clone()) catch { _ => () }
     let _ = std.sys.Fs.write(outpath.clone(), bytes) catch { _ => () }

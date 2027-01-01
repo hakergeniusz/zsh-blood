@@ -9,6 +9,9 @@ struct Parser {
     brace_depth: u64
     emit_lines: bool
     depth: u64
+    csh_junkie_loops: bool
+    short_loops: bool
+    short_repeat: bool
 }
 
 fn make_word_token(move text: str, line: u64) -> core.Token {
@@ -113,6 +116,9 @@ fn Parser.new(move tokens: Vec<core.Token>) -> Parser {
         brace_depth: 0,
         emit_lines: false,
         depth: 0,
+        csh_junkie_loops: false,
+        short_loops: true,
+        short_repeat: false,
     }
 }
 
@@ -1805,6 +1811,9 @@ fn Parser.parse_command_inner(mut p: Parser) -> core.Command fails { core.ParseE
 
     if t.kind == .Word {
         let txt = t.text.clone()
+        if txt == "end" {
+            fail core.ParseError { message: "parse error near `end'", line: p.peek_line() }
+        }
         if txt == "{}" {
             let _ = p.bump()
             return core.Command.Group(Box.new(core.Command.Noop))
@@ -2180,6 +2189,11 @@ fn Parser.parse_for(mut p: Parser) -> core.Command fails { core.ParseError } {
         p.parse_compound_list_until_done()?
     } else if p.at(.Word) && p.peek_text() == "{" {
         p.parse_group()?
+    } else if p.csh_junkie_loops {
+        p.parse_compound_list_until_word("end")?
+    } else if !p.short_loops {
+        let bad = p.peek()
+        fail core.ParseError { message: "parse error near `${bad.text}'", line: p.peek_line() }
     } else {
         // Short form: `for name in alpha beta; print $name`
         let line = p.peek_line()
@@ -2244,6 +2258,13 @@ fn Parser.parse_repeat(mut p: Parser) -> core.Command fails { core.ParseError } 
         let _ = p.bump()
         p.skip_newlines()
         p.parse_compound_list_until_done()?
+    } else if p.at(.Word) && p.peek_text() == "{" {
+        p.parse_group()?
+    } else if p.csh_junkie_loops {
+        p.parse_compound_list_until_word("end")?
+    } else if !p.short_loops && !p.short_repeat {
+        let bad = p.peek()
+        fail core.ParseError { message: "parse error near `${bad.text}'", line: p.peek_line() }
     } else {
         // zsh allows `repeat N command` without `do`/`done`.
         p.parse_command()?
@@ -2799,10 +2820,17 @@ fn parse_opts_mode(src: str, rc_quotes: bool, emit_lines: bool) -> core.Script f
 }
 
 fn parse_opts_full(src: str, rc_quotes: bool, emit_lines: bool, shglob: bool) -> core.Script fails { core.ParseError } {
-    let raw_tokens = lex_opts_full(src, rc_quotes, shglob)?
+    parse_opts_runtime(src, rc_quotes, emit_lines, shglob, false, false, true, false)?
+}
+
+fn parse_opts_runtime(src: str, rc_quotes: bool, emit_lines: bool, shglob: bool, csh_junkie_loops: bool, csh_junkie_quotes: bool, short_loops: bool, short_repeat: bool) -> core.Script fails { core.ParseError } {
+    let raw_tokens = lex_opts_runtime(src, rc_quotes, shglob, csh_junkie_quotes)?
     let tokens = normalize_brace_tokens(raw_tokens)
     let p = Parser.new(tokens)
     p.emit_lines = emit_lines
+    p.csh_junkie_loops = csh_junkie_loops
+    p.short_loops = short_loops
+    p.short_repeat = short_repeat
     let script = p.parse_script()?
     if !p.at_eof() {
         let t = p.peek()
@@ -2837,4 +2865,9 @@ pub fn parse_with_rcquotes(src: str, rc_quotes: bool) -> core.Script fails { cor
 /// Runtime parse with parse-time option snapshot (RC_QUOTES, SH_GLOB).
 pub fn parse_with_options(src: str, rc_quotes: bool, shglob: bool) -> core.Script fails { core.ParseError } {
     parse_opts_full(src, rc_quotes, true, shglob)?
+}
+
+/// Runtime parse with the full parse-time option snapshot.
+pub fn parse_with_runtime_options(src: str, rc_quotes: bool, shglob: bool, csh_junkie_loops: bool, csh_junkie_quotes: bool, short_loops: bool, short_repeat: bool) -> core.Script fails { core.ParseError } {
+    parse_opts_runtime(src, rc_quotes, true, shglob, csh_junkie_loops, csh_junkie_quotes, short_loops, short_repeat)?
 }

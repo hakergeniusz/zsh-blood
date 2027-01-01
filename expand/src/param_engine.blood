@@ -2437,11 +2437,11 @@ fn pe_sub_find(p: str, src: str, search: i64, longest: bool, a_start: bool, a_en
 
 fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str, global: bool, flags: PeFlags) -> str {
     let pat0 = pat_raw.clone()
-    let has_m = pat0.contains("(#m)")
+    let has_m = pat0.contains("(#m)") || pat0.contains("(#M)")
     let has_e = pat0.contains("(#e)")
-    let has_caps = pat0.contains("(#b") || pat0.contains("(#B") || has_m || pat0.contains("(#M)")
-    let pat1 = if has_m { pat0.replace("(#m)", "") } else { pat0 }
-    let pat2 = pat1.replace("(#e)", "").replace("(#b)", "")
+    let has_caps = pat0.contains("(#b") || pat0.contains("(#B")
+    let pat1 = if has_m { pat0.replace("(#m)", "").replace("(#M)", "") } else { pat0 }
+    let pat2 = pat1.replace("(#e)", "").replace("(#b)", "").replace("(#B)", "")
     let pat3 = pat2.replace("(#i)", "")
     let a_start = false
     let a_end = has_e
@@ -2457,6 +2457,7 @@ fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str,
         a_end = true
         p = slice_str(p, 1, p.len())
     }
+    let cap_pat = if has_caps { "(#b)${p}" } else { p.clone() }
     let repl0 = if has_m || has_caps { repl_raw.clone() } else { pe_expand_refs(mut env, repl_raw.clone(), .Double) }
     let longest = !flags.substr_S
     let n = src.len().to_i64()
@@ -2487,7 +2488,7 @@ fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str,
         out.push_str(slice_str(src, search.to_u64(), st.to_u64()))
         let matched = slice_str(src, st.to_u64(), en.to_u64())
         if has_caps {
-            let cr = pe_match_caps_here(env.clone(), pat0.clone(), matched.clone())
+            let cr = pe_match_caps_here(env.clone(), cap_pat.clone(), matched.clone())
             if cr.0 { pe_apply_match_vars(mut env, cr.1, cr.2, cr.3) }
         }
         if has_m {
@@ -2953,6 +2954,29 @@ fn pe_apply_mod_chunk(mut env: core.Env, value: str, chunk: str) -> str {
             j = cc.end
         }
         let r_raw = bytes_to_str(r_buf)
+        if option_is_true(env, "HIST_SUBST_PATTERN") {
+            let pat_l = l.clone()
+            let mut_repl = ""
+            let qi: u64 = 0
+            while qi < r_raw.len() {
+                let qb = r_raw.byte(qi)
+                if qb == 39 || qb == 34 {
+                    let qc = qb
+                    let qj = qi + 1
+                    let qk = qj
+                    while qk < r_raw.len() && r_raw.byte(qk) != qc { qk += 1 }
+                    mut_repl.push(slice_str(r_raw.clone(), qj, qk))
+                    qi = if qk < r_raw.len() { qk + 1 } else { qk }
+                    continue
+                }
+                if qb == 1 { mut_repl.push("&") }
+                else if qb == 2 { mut_repl.push("\\") }
+                else { mut_repl.push_byte(qb) }
+                qi += 1
+            }
+            let hflags = pe_flags_new()
+            return pe_substitute_first(mut env, value, pat_l, mut_repl, global, hflags)
+        }
         let r = pe_expand_refs(mut env, r_raw, .Double)
         return pe_substitute_literal_once(value, l, r, global)
     }

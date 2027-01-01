@@ -2300,7 +2300,7 @@ fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintP
         return finalize(move out, conf.fd)
     }
     if n == 0 {
-        if conf.newline {
+        if conf.newline && conf.columns_mode != 2 {
             out.push_byte(if conf.null_sep { 0 } else { 10 })
         }
         return finalize(move out, conf.fd)

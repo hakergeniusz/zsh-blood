@@ -416,12 +416,26 @@ fn store_scalar(mut env: core.Env, name: str, value: str, attrs: str, dry: bool)
     }
 }
 
+fn ar_record_assign(mut env: core.Env, name: str, created: bool) {
+    if !(env.option_enabled("WARN_CREATE_GLOBAL") || env.option_enabled("WARN_NESTED_VAR")) { return }
+    let list = match env.vars.lookup("__zshb_arith_audit".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+    let cf = if created { "1".clone() } else { "0".clone() }
+    list.push("${cf}|numeric|${name}")
+    env.vars.insert("__zshb_arith_audit".clone(), core.Variable.Array {
+        values: list, exported: false, readonly: false,
+    })
+}
+
 fn assign_name(mut env: core.Env, name: str, n: Num, dry: bool) {
     let attrs = ar_attr_raw(env, name.clone())
     let is_int = has_byte(attrs.clone(), 105) // 'i'
     let is_e = has_byte(attrs.clone(), 69) // 'E'
     let is_f = has_byte(attrs.clone(), 70) // 'F'
     let exists = env.vars.contains(name.clone())
+    if !dry { ar_record_assign(mut env, name.clone(), !exists) }
     if is_int {
         let v = num_to_i(n)
         let keep_l = if has_byte(attrs, 108) { "il" } else { "i" }

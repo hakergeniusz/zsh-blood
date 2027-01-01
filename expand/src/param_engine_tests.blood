@@ -266,3 +266,22 @@ test "stage3 end-anchored substitution and ksh array marker" {
     let ksh = expand_word(env, pe_param_word("\x02arr[2]", .Unquoted))?
     assert pe_field(ksh, 0) == "one[2]"
 }
+
+test "hist_subst_pattern uses pattern matching for colon s modifier" {
+    let env = core.Env.new()
+    assert env.set_option("HIST_SUBST_PATTERN").is_ok()
+    assert env.set_option("EXTENDED_GLOB").is_ok()
+    env.set_scalar("x", "two.c")
+    let out = expand_word(env, pe_param_word(r#"x:s/#%(#b)t(*).c/T${match[1]}.X/"#, .Unquoted))?
+    assert pe_field(out, 0) == "Two.X"
+    let env2 = core.Env.new()
+    assert env2.set_option("HIST_SUBST_PATTERN").is_ok()
+    assert env2.set_option("EXTENDED_GLOB").is_ok()
+    env2.set_scalar("x", "tmpfile1")
+    let out2 = expand_word(env2, pe_param_word(r#"x:s/#(#b)tmp(*e)/scrunchy${match[1]}/"#, .Unquoted))?
+    assert pe_field(out2, 0) == "scrunchyfile1"
+    let env3 = core.Env.new()
+    env3.set_scalar("x", "tmpfile1")
+    let out3 = expand_word(env3, pe_param_word("x:s/??p/THUMP/", .Unquoted))?
+    assert pe_field(out3, 0) == "tmpfile1"
+}
