@@ -49,6 +49,7 @@ fallbacks) wired to Tab and covered by `app/tests/pty_compsys.py`.
 | REPL PTY smoke + completion + compsys PTY | `app/tests/pty_smoke.py`, `app/tests/pty_completion.py`, `app/tests/pty_compsys.py` | **pass** (`PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK`) |
 | Job-control PTY + polish | `app/tests/pty_job_control.py`, `app/tests/pty_job_control_polish.py` | **pass** (`pty_job_control: OK`, `PTY JOB CONTROL POLISH OK`) |
 | Interactive `read`/`fc` PTY + differential | `app/tests/pty_read_fc.py` | **pass** (`PTY READ/FC OK`) |
+| Interactive REPL/history/startup PTY matrix | `app/tests/pty_interactive.py` | **pass** (`pty_interactive: OK`, 3x) |
 
 Every extracted case set is also oracle-validated against `/usr/bin/zsh`
 5.9.3: 209/209, 300/300, 163/163, 667/667, 166/166, 23/23, 278/278 for
@@ -321,6 +322,7 @@ python3 app/tests/pty_compsys.py out/zsh-blood
 python3 app/tests/pty_job_control.py out/zsh-blood
 python3 app/tests/pty_job_control_polish.py out/zsh-blood
 python3 app/tests/pty_read_fc.py out/zsh-blood
+python3 app/tests/pty_interactive.py out/zsh-blood
 
 # Reporter self-test
 python3 tools/ztst_candidate_report.py --self-test
