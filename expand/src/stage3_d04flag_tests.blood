@@ -162,37 +162,37 @@ test "unknown parameter flags report zsh's flag error position" {
 }
 
 test "(Z) splits like the shell lexer, keeping quotes and expansions" {
-    let plain = split_z_words_opts("a b", "", false)
+    let plain = split_z_words_z("a b", "", false)
     assert plain.len() == 2
-    let ops = split_z_words_opts("a|b c", "", false)
+    let ops = split_z_words_z("a|b c", "", false)
     assert ops.len() == 4
     assert d04_field(ops, 0) == "a"
     assert d04_field(ops, 1) == "|"
     assert d04_field(ops, 2) == "b"
     assert d04_field(ops, 3) == "c"
-    let assign = split_z_words_opts("a+=(b)", "", false)
+    let assign = split_z_words_z("a+=(b)", "", false)
     assert assign.len() == 3
     assert d04_field(assign, 0) == "a+=("
     assert d04_field(assign, 1) == "b"
     assert d04_field(assign, 2) == ")"
-    let quoted = split_z_words_opts("\"a b\" c", "", false)
+    let quoted = split_z_words_z("\"a b\" c", "", false)
     assert quoted.len() == 2
     assert d04_field(quoted, 0) == "\"a b\""
     assert d04_field(quoted, 1) == "c"
-    let junk = split_z_words_opts("# ' single\n# \" double", "n", true)
+    let junk = split_z_words_z("# ' single\n# \" double", "n", true)
     assert junk.len() == 4
     assert d04_field(junk, 0) == "#"
     assert d04_field(junk, 1) == "' single"
     assert d04_field(junk, 2) == "#"
     assert d04_field(junk, 3) == "\" double"
-    let kept = split_z_words_opts("foo # comment\nbar", "cn", false)
+    let kept = split_z_words_z("foo # comment\nbar", "cn", false)
     assert kept.len() == 3
     assert d04_field(kept, 1) == "# comment"
-    let stripped = split_z_words_opts("foo # comment\nbar", "Cn", false)
+    let stripped = split_z_words_z("foo # comment\nbar", "Cn", false)
     assert stripped.len() == 2
     // A command substitution, quotes and all, stays inside one word.
     let nested = "${d04_dollar()}(ls ${d04_quote()}.*${d04_quote()} | perl${d04_dollar()}(x))"
-    let words = split_z_words_opts(nested, "", false)
+    let words = split_z_words_z(nested, "", false)
     assert words.len() == 1
     assert d04_field(words, 0) == nested
 }

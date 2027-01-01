@@ -72,6 +72,11 @@ struct PeFlags {
     pad_m: bool
     sub_z: bool
     glob_subst_force: bool
+    /// `~` inside a flag group: zsh's tok_arg, toggled by each `~`.
+    tok_arg: bool
+    /// The `j` separator was read while tok_arg was set, so its characters
+    /// stay active pattern syntax (zsh's shtokenize in untok_and_escape).
+    join_sep_tok: bool
     /// Index inside the flag text of the first flag zsh rejects (-1: none).
     bad_flag: i64
 }
@@ -148,6 +153,8 @@ fn pe_flags_new() -> PeFlags {
         pad_m: false,
         sub_z: false,
         glob_subst_force: false,
+        tok_arg: false,
+        join_sep_tok: false,
         bad_flag: -1,
     }
 }
@@ -361,6 +368,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r = pe_read_arg(flags, i + 1)
             f.join_set = true
             f.join_sep = r.text.clone()
+            if f.tok_arg { f.join_sep_tok = true }
             i = r.next
             continue
         }
@@ -469,7 +477,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
         // Flags zsh recognises but this engine treats as no-ops.
         if c == 68 { i += 1; continue }
         if c == 42 { i += 1; continue }
-        if c == 126 { i += 1; continue }
+        if c == 126 { f.tok_arg = !f.tok_arg; i += 1; continue }
         f.bad_flag = i.to_i64()
         break
     }
@@ -607,6 +615,18 @@ fn pe_flags_end(body: str) -> i64 {
         i += 1
     }
     -1
+}
+
+/// True when a parameter body starts with flags whose `j` separator was read
+/// under zsh's tok_arg (`~`) state, so the separator stays active pattern text.
+pub fn pe_body_join_tok(body: str) -> bool {
+    let r = if body.len() > 0 && body.byte(0) == 2 { slice_str(body, 1, body.len()) } else { body.clone() }
+    if r.len() == 0 || r.byte(0) != 40 { return false }
+    let end = pe_flags_end(r.clone())
+    if end <= 0 { return false }
+    let fs = slice_str(r, 1, end.to_u64())
+    let pf = pe_parse_flags(fs)
+    pf.join_sep_tok
 }
 
 /// zsh's MULTSUB_PARAM_NAME case: `${${(P)name}...}`.  Returns the inner
@@ -4376,7 +4396,7 @@ fn pe_handle_subscript_assign(mut env: core.Env, name: str, subs: Vec<str>, word
     let force_assign = rest.starts_with("::=")
     let cond = if colon { non_null } else { is_set }
     if !force_assign && cond {
-        return .Some(PeOut { words: words.clone(), is_array: false, is_assoc: false, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false })
+        return .Some(PeOut { words: words.clone(), is_array: false, is_assoc: false, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false })
     }
     let mut_arg_raw = slice_str(rest, arg_start, rest.len())
     let mut_arg_q = quote
@@ -4957,7 +4977,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         let protect_glob = env.option_enabled("GLOB_SUBST") && !flags.glob_subst_force
         if op == "=" {
             let should = force_assign || !cond
-            if !should { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false }, ws_start: false, ws_end: false }
+            if !should { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
             let ex_export = false
             let ex_readonly = false
             match env.vars.lookup(name.clone()) {
@@ -4988,7 +5008,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                     env.vars.insert(name.clone(), core.Variable.Array { values: vals.clone(), exported: ex_export, readonly: ex_readonly })
                     zshb_attr_set_local(mut env, name.clone(), "a")
                 }
-                return PeOut { words: vals, is_array: true, is_assoc: flags.assoc_AA, set: true, quoted: quoted, at_sep: false, presplit: true }
+                return PeOut { words: vals, is_array: true, is_assoc: flags.assoc_AA, set: true, quoted: quoted, at_sep: false, presplit: true, ws_start: false, ws_end: false }
             }
             let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
             let wr = pe_build_arg_words(mut env, pieces, false, protect_glob)
@@ -5001,22 +5021,24 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         }
         let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
         let split_active = flags.force_ifs_split || ((!quoted) && !flags.no_split_force && sh_word_split_enabled(env))
+        let arg_ws_start = split_active && pe_ws_at_start(env, mut_arg_raw.clone())
+        let arg_ws_end = split_active && pe_ws_at_end(env, mut_arg_raw.clone())
         let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
         let vals = wr.0
         let arg_is_array = wr.1
         let arg_at_sep = wr.2
         if op == "-" {
-            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false }, ws_start: false, ws_end: false }
-            return PeOut { words: vals, is_array: arg_is_array, is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: false, ws_end: false }
+            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
+            return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
         }
         if op == "+" {
             if cond {
-                return PeOut { words: vals, is_array: arg_is_array, is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: false, ws_end: false }
+                return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
             }
             return pe_out_scalar("", quoted)
         }
         if op == "?" {
-            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false }, ws_start: false, ws_end: false }
+            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
             let arg = join_with_ifs(env, vals.clone())
             let pre = if name.len() > 0 { name } else { "parameter" }
             if arg.len() > 0 { fail arith_err("${pre}: ${arg}") }
@@ -5151,7 +5173,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                 if flags.inc_N { parts.push("${logical_len(matched.clone())}") }
                 if flags.include_M { parts.push(matched.clone()) }
                 if flags.inc_R { parts.push(nv.clone()) }
-                if parts.len() > 1 { return PeOut { words: parts, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false }, presplit: false }
+                if parts.len() > 1 { return PeOut { words: parts, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false } }
                 if parts.len() == 1 { return pe_out_scalar(parts.get_cloned(0) ?? "", quoted) }
             }
         }
@@ -5208,8 +5230,8 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         let ln = lw.len().to_i64()
         let rn = other.len().to_i64()
         if ln == 0 || rn == 0 {
-            if gap && ln > 0 { return PeOut { words: lw, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false }, presplit: false }
-            if gap && rn > 0 { return PeOut { words: other, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false }, presplit: false }
+            if gap && ln > 0 { return PeOut { words: lw, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false } }
+            if gap && rn > 0 { return PeOut { words: other, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false } }
             return PeOut { words: Vec.new<str>(), is_array: true, is_assoc: false, set: false, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false }
         }
         let n = if gap { if ln > rn { ln } else { rn } } else { if ln < rn { ln } else { rn } }
@@ -5325,6 +5347,22 @@ fn pe_apply_substring_full(mut env: core.Env, name: str, val: str, rest: str, is
         let p = second.to_u64()
         let lt = slice_str(rest, p + 1, rest.len())
         length_text = lt
+        if length_text.len() > 0 {
+            let lc0 = length_text.byte(0)
+            if is_alpha(lc0) || lc0 == 38 {
+                fail arith_err("unrecognized modifier")
+            }
+            // zsh's check_colon_subscript() rejects `${"}` after the length
+            // colon; the text then falls through as a modifier starting `$`.
+            if lc0 == 36 && length_text.len() >= 4 && length_text.byte(1) == 123 &&
+                length_text.byte(length_text.len() - 1) == 125 {
+                let inner = slice_str(length_text.clone(), 2, length_text.len() - 1)
+                if inner.len() == 0 || inner.byte(0) == 34 || inner.byte(0) == 39 || inner.byte(0) == 92 {
+                    let bt = std.text.from_scalar(96)
+                    fail arith_err("unrecognized modifier ${bt}$'")
+                }
+            }
+        }
         let le = pe_expand_refs(mut env, length_text.clone(), .Double)
         let lit = le.trim()
         if length_text.len() == 0 {
@@ -5435,7 +5473,13 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
     // Joining step rule 10: if joining requested (j or F) join to scalar.
     if f.F_join_newlines || f.join_set {
         let sep = if f.F_join_newlines && !f.join_set { "\n".clone() } else { f.join_sep.clone() }
-        let joined = join_words(words.clone(), sep)
+        let joined = if f.join_sep_tok && f.join_set {
+            let marked: Vec<str> = Vec.new<str>()
+            for w in words.clone() { marked.push(pe_mark_quoted_glob(w.clone())) }
+            join_words(marked, sep)
+        } else {
+            join_words(words.clone(), sep)
+        }
         words = [joined]
         is_array = false
     }
@@ -5449,7 +5493,13 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
     let ws_end = false
     if split_mode {
         if is_array && !f.at_sep && explicit_split {
-            let joined = if f.join_set { join_words(words.clone(), f.join_sep.clone()) } else { join_with_ifs(env, words.clone()) }
+            let joined = if f.join_set {
+                if f.join_sep_tok {
+                    let marked: Vec<str> = Vec.new<str>()
+                    for w in words.clone() { marked.push(pe_mark_quoted_glob(w.clone())) }
+                    join_words(marked, f.join_sep.clone())
+                } else { join_words(words.clone(), f.join_sep.clone()) }
+            } else { join_with_ifs(env, words.clone()) }
             words = [joined]
         }
         let out: Vec<str> = Vec.new<str>()
@@ -5474,10 +5524,16 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
             } else if f.f_newlines {
                 let parts = split_lines_text(sv.clone())
                 for p in parts { out.push(p.clone()) }
-            } else if f.split_z {
-                let cshq = option_is_true(env, "CSH_JUNKIE_QUOTES") || option_is_true(env, "cshjunkiequotes")
-                let parts = split_z_words_z(sv.clone(), f.z_opts.clone(), cshq)
-                for p in parts { out.push(p.clone()) }
+            } else if f.split_z || f.sub_z {
+                if f.sub_z {
+                    let cshq = option_is_true(env, "CSH_JUNKIE_QUOTES") || option_is_true(env, "cshjunkiequotes")
+                    let parts = split_z_words_z(sv.clone(), f.z_opts.clone(), cshq)
+                    for p in parts { out.push(p.clone()) }
+                } else {
+                    let zopts = if f.sub_z { f.z_opts.clone() } else { "".clone() }
+                    let parts = split_z_words_opts(env, sv.clone(), zopts)
+                    for p in parts { out.push(p.clone()) }
+                }
             } else {
                 let parts = pe_split_ifs_fields(env, sv.clone(), true)
                 // zsh's multsub() records IFS whitespace at the edges of a
@@ -5581,7 +5637,13 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
     if is_array && quoted && !f.at_sep && !inp.at_sep && !split_generated {
         // subscript @ already marked separate outside; here join
         let sep = if f.join_set { f.join_sep.clone() } else { "" }
-        let joined = if sep.len() > 0 { join_words(words.clone(), sep) } else { join_with_ifs(env, words.clone()) }
+        let joined = if sep.len() > 0 {
+            if f.join_sep_tok && f.join_set {
+                let marked: Vec<str> = Vec.new<str>()
+                for w in words.clone() { marked.push(pe_mark_quoted_glob(w.clone())) }
+                join_words(marked, sep)
+            } else { join_words(words.clone(), sep) }
+        } else { join_with_ifs(env, words.clone()) }
         return PeOut { words: [joined], is_array: false, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false, ws_start: false, ws_end: false, presplit: false }
     }
     // splitting quoted empties handling: if split generated array and quoted without @, drop empties

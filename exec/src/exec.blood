@@ -5717,6 +5717,9 @@ fn prep_word(mut env: core.Env, w: core.Word, split_cmdsub: bool) -> (core.Word,
                     let body_math = zshb_preprocess_math_calls(mut env, body_nom)
                     let pp = preprocess_param_cmdsubs(mut env, body_math)
                     for t in pp.1 { temps.push(t.clone()) }
+                    if quote == core.QuoteKind.Unquoted && expand.pe_body_join_tok(pp.0.clone()) {
+                        force_glob = true
+                    }
                     match prep_special_param(mut env, pp.0.clone()) {
                         .Some(lit) => {
                             if !(lit.len() == 0 && quote == core.QuoteKind.Unquoted) {
@@ -11448,9 +11451,9 @@ fn zshb_cond_pattern_word(mut env: core.Env, w: core.Word, force_glob: bool) -> 
                 let fs = expand.expand_word_mut(mut env, core.Word { parts: sw }) catch { _ => Vec.new<str>() }
                 let joined = std.text.join(fs, " ")
                 if quote == core.QuoteKind.Unquoted && (force_glob || env.option_enabled("GLOB_SUBST")) {
-                    out.push(joined)
+                    out.push(expand.pe_glob_marks_to_pattern(joined))
                 } else {
-                    out.push(expand.pat_quote_literal(joined))
+                    out.push(expand.pat_quote_literal(expand.pe_unprotect_glob_marks(joined)))
                 }
             }
             .Var { name } => {
@@ -11557,9 +11560,9 @@ fn zshb_expand_pattern_part(mut env: core.Env, part: core.WordPart) -> str
             for tn in prepared.1 { let _ = env.vars.remove(tn) }
             let val = zshb_join_cond_values(env, fs)
             if active || (quote == core.QuoteKind.Unquoted && env.option_enabled("GLOB_SUBST")) {
-                return val
+                return expand.pe_glob_marks_to_pattern(val)
             }
-            return expand.pat_quote_literal(val)
+            return expand.pat_quote_literal(expand.pe_unprotect_glob_marks(val))
         },
         .Arith { body } => {
             let w2 = core.Word { parts: [core.WordPart.Arith { body: body.clone() }] }
@@ -11653,7 +11656,7 @@ fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std
         for tname in prepared.1 {
             let _ = env.vars.remove(tname)
         }
-        let tok = if fs.len() == 0 {
+        let tok_raw = if fs.len() == 0 {
             "".clone()
         } else if fs.len() == 1 {
             fs.get_cloned(0) ?? ""
@@ -11662,6 +11665,7 @@ fn run_cond(mut env: core.Env, expr: str) -> ExecResult needs { std.sys.Env, std
             let sep = if ifs.len() > 0 { ifs[0..1].clone() } else { "".clone() }
             std.text.join(fs, sep)
         }
+        let tok = expand.pe_unprotect_glob_marks(tok_raw)
         if toks.len() >= 2 {
             let lastop = toks.get_cloned(toks.len() - 1) ?? ""
             if lastop == "=~" || lastop == "-pcre-match" {

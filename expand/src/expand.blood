@@ -1529,11 +1529,17 @@ pub fn split_z_words_z(s: str, opts: str, csh_junkie: bool) -> Vec<str> {
     let out: Vec<str> = Vec.new<str>()
     let keep_comments = opts.contains("c")
     let strip_comments = opts.contains("C")
+    let newline_ws = opts.contains("n")
     let i: u64 = 0
     let mut_i: u64 = i
     while mut_i < s.len() {
-        while mut_i < s.len() && z_is_ws(s.byte(mut_i)) { mut_i += 1 }
+        while mut_i < s.len() && z_is_ws(s.byte(mut_i)) && (newline_ws || s.byte(mut_i) != 10) { mut_i += 1 }
         if mut_i >= s.len() { break }
+        if !newline_ws && s.byte(mut_i) == 10 {
+            out.push(";".clone())
+            mut_i += 1
+            continue
+        }
         // A comment runs to the end of the line.
         if (keep_comments || strip_comments) && s.byte(mut_i) == 35 {
             let start = mut_i
@@ -3677,7 +3683,7 @@ pub fn expand_words(env: core.Env, words: Vec<core.Word>) -> Vec<str> fails { co
 pub fn expand_assign_value_mut(mut env: core.Env, w: core.Word) -> str fails { core.ParseError } {
     let fields = expand_word_mut(mut env, w)?
     if fields.len() == 0 { return "" }
-    join_with_ifs(env, fields)
+    pe_unprotect_glob_marks(join_with_ifs(env, fields))
 }
 
 /// Read-only compatibility wrapper around `expand_assign_value_mut`.
