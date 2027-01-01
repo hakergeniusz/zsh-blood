@@ -312,6 +312,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
         if c == 90 {
             let r = pe_read_arg(flags, i + 1)
             f.sub_z = true
+            f.split_z = true
             f.z_opts = r.text.clone()
             if !r.ok {
                 f.bad_flag = (i + 1).to_i64()
@@ -5473,9 +5474,9 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
             } else if f.f_newlines {
                 let parts = split_lines_text(sv.clone())
                 for p in parts { out.push(p.clone()) }
-            } else if f.split_z || f.sub_z {
-                let zopts = if f.sub_z { f.z_opts.clone() } else { "".clone() }
-                let parts = split_z_words_opts(env, sv.clone(), zopts)
+            } else if f.split_z {
+                let cshq = option_is_true(env, "CSH_JUNKIE_QUOTES") || option_is_true(env, "cshjunkiequotes")
+                let parts = split_z_words_z(sv.clone(), f.z_opts.clone(), cshq)
                 for p in parts { out.push(p.clone()) }
             } else {
                 let parts = pe_split_ifs_fields(env, sv.clone(), true)
