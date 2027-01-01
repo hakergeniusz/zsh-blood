@@ -5335,6 +5335,11 @@ pub fn apply_set(mut env: core.Env, args: Vec<str>) -> i32 {
     }
     if have_pos {
         env.positional = args.slice(pos_start, args.len())
+        let av: Vec<str> = Vec.new<str>()
+        for p in env.positional.clone() { av.push(p.clone()) }
+        env.vars.insert("argv".clone(), core.Variable.Array {
+            values: av, exported: false, readonly: false,
+        })
     }
     0
 }
@@ -5440,6 +5445,11 @@ pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
     } else {
         env.positional = env.positional.slice(n, total)
     }
+    let av: Vec<str> = Vec.new<str>()
+    for p in env.positional.clone() { av.push(p.clone()) }
+    env.vars.insert("argv".clone(), core.Variable.Array {
+        values: av, exported: false, readonly: false,
+    })
     0
 }
 

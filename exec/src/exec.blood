@@ -16292,7 +16292,10 @@ fn zshb_flush_procsubst(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.
             // pipeline stage can open the read end.  Run the command in a
             // background POSIX shell with the temporary file as stdin.
             let esc_path = path.replace("'", "'\\''")
-            let script_src = "(${code}) < '${esc_path}' &\n"
+            // Open the temp input in the parent shell before backgrounding so
+            // the child inherits an open fd and shell-exit cleanup cannot race
+            // the writer's open().
+            let script_src = "exec 3< '${esc_path}'\n(${code}) <&3 &\n"
             let cmd0 = std.sys.command("/bin/sh".clone())
             std.sys.arg(mut cmd0, "-c".clone())
             std.sys.arg(mut cmd0, script_src)

@@ -3142,8 +3142,17 @@ fn pe_apply_mod_chunk(mut env: core.Env, value: str, chunk: str) -> str {
                 else { mut_repl.push_byte(qb) }
                 qi += 1
             }
+            let esc_b = std.bytes.Bytes.with_capacity(mut_repl.len() + 4)
+            let ei: u64 = 0
+            while ei < mut_repl.len() {
+                // pe_expand_refs strips one backslash layer before
+                // pe_substitute_first expands `&`, so double it here.
+                if mut_repl.byte(ei) == 38 { esc_b.push_byte(92); esc_b.push_byte(92) }
+                esc_b.push_byte(mut_repl.byte(ei))
+                ei += 1
+            }
             let hflags = pe_flags_new()
-            return pe_substitute_first(mut env, value, pat_l, mut_repl, global, hflags)
+            return pe_substitute_first(mut env, value, pat_l, bytes_to_str(esc_b), global, hflags)
         }
         let r = pe_expand_refs(mut env, r_raw, .Double)
         return pe_substitute_literal_once(value, l, r, global)
@@ -5054,7 +5063,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
             let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
             let vals = wr.0
-            let arg = join_with_ifs(env, vals.clone())
+            let arg = pe_unprotect_glob_marks(join_with_ifs(env, vals.clone()))
             let pre = if name.len() > 0 { name } else { "parameter" }
             if arg.len() > 0 { fail arith_err("${pre}: ${arg}") }
             fail arith_err("${pre}: parameter not set")
@@ -5364,15 +5373,20 @@ fn pe_apply_substring_full(mut env: core.Env, name: str, val: str, rest: str, is
         length_text = lt
         if length_text.len() > 0 {
             let lc0 = length_text.byte(0)
-            if is_alpha(lc0) || lc0 == 38 {
+            if is_alpha(lc0) {
                 fail arith_err("unrecognized modifier")
+            }
+            // zsh treats `:&` as the no-op history modifier, leaving the
+            // substring without a length.
+            if length_text == "&" {
+                length_present = false
             }
             // zsh's check_colon_subscript() rejects `${"}` after the length
             // colon; the text then falls through as a modifier starting `$`.
             if lc0 == 36 && length_text.len() >= 4 && length_text.byte(1) == 123 &&
                 length_text.byte(length_text.len() - 1) == 125 {
                 let inner = slice_str(length_text.clone(), 2, length_text.len() - 1)
-                if inner.len() == 0 || inner.byte(0) == 34 || inner.byte(0) == 39 || inner.byte(0) == 92 {
+                if inner.len() == 1 && (inner.byte(0) == 34 || inner.byte(0) == 39 || inner.byte(0) == 92) {
                     let bt = std.text.from_scalar(96)
                     fail arith_err("unrecognized modifier ${bt}$'")
                 }
@@ -5545,8 +5559,7 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
                     let parts = split_z_words_z(sv.clone(), f.z_opts.clone(), cshq)
                     for p in parts { out.push(p.clone()) }
                 } else {
-                    let zopts = if f.sub_z { f.z_opts.clone() } else { "".clone() }
-                    let parts = split_z_words_opts(env, sv.clone(), zopts)
+                    let parts = split_z_words_opts(env, sv.clone(), "".clone())
                     for p in parts { out.push(p.clone()) }
                 }
             } else {
@@ -5748,7 +5761,7 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
     let separate = out.is_array
     let pr_quoted = out.quoted
     if out.is_array {
-        if quoted && !flags.at_sep && !out.at_sep && !(flags.split_set || flags.f_newlines || flags.split_nul || flags.force_ifs_split) {
+        if quoted && !flags.at_sep && !out.at_sep && !(flags.split_set || flags.f_newlines || flags.split_nul || flags.force_ifs_split || flags.split_z || flags.sub_z) {
             // already joined in post flags (or join here)
             let joined = join_with_ifs(env, vals)
             return ParamResult { values: [joined], separate: false, quoted: true, ws_start: false, ws_end: false }
