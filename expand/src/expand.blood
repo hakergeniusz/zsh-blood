@@ -861,46 +861,629 @@ fn named_flag_values(env: core.Env, name: str) -> Vec<str> {
     }
 }
 
-fn split_z_words(s: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new<str>()
-    let i: u64 = 0
-    while i < s.len() {
-        while i < s.len() {
-            let c = s.byte(i)
-            if c == 32 || c == 9 || c == 10 { i += 1 } else { break }
-        }
-        if i >= s.len() { break }
-        let buf = std.bytes.Bytes.with_capacity(16)
-        let quote: u8 = 0
-        while i < s.len() {
-            let c = s.byte(i)
-            if quote == 0 && (c == 32 || c == 9 || c == 10) { break }
-            if quote == 0 && (c == 39 || c == 34) {
-                quote = c
-                buf.push_byte(c)
-                i += 1
-                continue
-            }
-            if (quote == 39 && c == 39) || (quote == 34 && c == 34) {
-                quote = 0
-                buf.push_byte(c)
-                i += 1
-                continue
-            }
-            if c == 92 && i + 1 < s.len() {
-                buf.push_byte(c)
-                buf.push_byte(s.byte(i + 1))
-                i += 2
-                continue
-            }
-            buf.push_byte(c)
+fn zlx_is_hspace(b: u8) -> bool {
+    b == 32 || b == 9 || b == 13
+}
+
+fn zlx_is_blank(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+fn zlx_numglob_at(s: str, i: u64) -> u64 {
+    let n = s.len()
+    if i >= n || s.byte(i) != 60 { return 0 }
+    let j = i + 1
+    while j < n && is_digit(s.byte(j)) { j += 1 }
+    if j >= n || s.byte(j) != 45 { return 0 }
+    j += 1
+    while j < n && is_digit(s.byte(j)) { j += 1 }
+    if j < n && s.byte(j) == 62 { return j + 1 }
+    0
+}
+
+fn zlx_redir_len(s: str, i: u64) -> u64 {
+    let n = s.len()
+    if i >= n { return 0 }
+    let b = s.byte(i)
+    let rem = n - i
+    if b == 60 {
+        if rem >= 3 && s.byte(i + 1) == 60 && s.byte(i + 2) == 60 { return 3 }
+        if rem >= 3 && s.byte(i + 1) == 60 && s.byte(i + 2) == 45 { return 3 }
+        if rem >= 2 && s.byte(i + 1) == 60 { return 2 }
+        if rem >= 2 && (s.byte(i + 1) == 38 || s.byte(i + 1) == 62) { return 2 }
+        return 1
+    }
+    if b == 62 {
+        if rem >= 4 && s.byte(i + 1) == 62 && s.byte(i + 2) == 38 { return 4 }
+        if rem >= 3 && s.byte(i + 1) == 62 && s.byte(i + 2) == 38 { return 3 }
+        if rem >= 3 && s.byte(i + 1) == 62 && (s.byte(i + 2) == 124 || s.byte(i + 2) == 33) { return 3 }
+        if rem >= 2 && s.byte(i + 1) == 62 { return 2 }
+        if rem >= 2 && (s.byte(i + 1) == 38 || s.byte(i + 1) == 124 || s.byte(i + 1) == 33) { return 2 }
+        return 1
+    }
+    0
+}
+
+fn zlx_scan_dollar_subst(s: str, pos: u64) -> (u64, bool) {
+    let n = s.len()
+    if pos + 1 >= n || s.byte(pos) != 36 || s.byte(pos + 1) != 40 { return (pos + 1, true) }
+    let close = pe_find_matching(s.clone(), pos + 1, 40, 41)
+    if close < 0 {
+        return (n, false)
+    }
+    let close_u = close.to_u64()
+    if pos + 2 < n && s.byte(pos + 2) == 40 {
+        return (close_u + 1, true)
+    }
+    let inner = slice_str(s.clone(), pos + 2, close_u)
+    let ok = syntax.parse(inner) catch { _ => {
+        return (close_u + 1, false)
+    } }
+    let _ = ok
+    (close_u + 1, true)
+}
+
+fn zlx_scan_word(mut env: core.Env, s: str, start: u64, csh_junkie: bool) -> (str, u64, u8) {
+    let n = s.len()
+    let i = start
+    let pct: i64 = 0
+    while i < n {
+        let b = s.byte(i)
+        if zlx_is_hspace(b) && pct == 0 { break }
+        if b == 10 {
+            if pct == 0 { break }
             i += 1
+            continue
         }
-        out.push(bytes_to_str(buf))
+        if pct == 0 {
+            if b == 59 || b == 38 || b == 124 || b == 41 { break }
+            if b == 60 || b == 62 {
+                let ng = zlx_numglob_at(s.clone(), i)
+                if ng > 0 {
+                    i = ng
+                    continue
+                }
+                if i + 1 < n && s.byte(i + 1) == 40 {
+                    pct += 1
+                    i += 2
+                    continue
+                }
+                break
+            }
+        }
+        if b == 40 {
+            pct += 1
+            i += 1
+            continue
+        }
+        if b == 41 {
+            if pct > 0 {
+                pct -= 1
+                i += 1
+                continue
+            }
+            break
+        }
+        if b == 92 {
+            if i + 1 < n {
+                if s.byte(i + 1) == 10 {
+                    i += 2
+                    continue
+                }
+                let cl = pg_char_at(s.clone(), i + 1)
+                i = if cl.end > i + 1 { cl.end } else { i + 2 }
+                continue
+            }
+            i += 1
+            continue
+        }
+        if b == 39 {
+            let j = i + 1
+            let closed = false
+            while j < n {
+                let c = s.byte(j)
+                if csh_junkie && c == 10 {
+                    return (slice_str(s.clone(), start, j), j, 0)
+                }
+                if c == 39 {
+                    closed = true
+                    break
+                }
+                j += 1
+            }
+            if closed {
+                i = j + 1
+                continue
+            }
+            i = n
+            continue
+        }
+        if b == 34 {
+            let j = i + 1
+            let closed = false
+            let bad = false
+            while j < n {
+                let c = s.byte(j)
+                if csh_junkie && c == 10 {
+                    return (slice_str(s.clone(), start, j), j, 0)
+                }
+                if c == 92 && j + 1 < n {
+                    j += 2
+                    continue
+                }
+                if c == 34 {
+                    closed = true
+                    break
+                }
+                if c == 36 && j + 1 < n && s.byte(j + 1) == 40 {
+                    let ds = zlx_scan_dollar_subst(s.clone(), j)
+                    if !ds.1 { bad = true; break }
+                    j = ds.0
+                    continue
+                }
+                if c == 36 && j + 1 < n && s.byte(j + 1) == 123 {
+                    let cl = pe_find_matching(s.clone(), j + 1, 123, 125)
+                    if cl > 0 { j = cl.to_u64() + 1; continue }
+                    i = n
+                    return (slice_str(s.clone(), start, n), n, 0)
+                }
+                j += 1
+            }
+            if bad {
+                return ("".clone(), start, 1)
+            }
+            if closed {
+                i = j + 1
+                continue
+            }
+            i = n
+            continue
+        }
+        if b == 96 {
+            let j = i + 1
+            let closed = false
+            while j < n {
+                let c = s.byte(j)
+                if c == 92 && j + 1 < n {
+                    j += 2
+                    continue
+                }
+                if csh_junkie && c == 10 {
+                    return (slice_str(s.clone(), start, j), j, 0)
+                }
+                if c == 96 {
+                    closed = true
+                    break
+                }
+                j += 1
+            }
+            if closed {
+                i = j + 1
+                continue
+            }
+            i = n
+            continue
+        }
+        if b == 36 {
+            if i + 1 < n {
+                let nb = s.byte(i + 1)
+                if nb == 39 {
+                    let j = i + 2
+                    let closed = false
+                    while j < n {
+                        if s.byte(j) == 92 && j + 1 < n {
+                            j += 2
+                            continue
+                        }
+                        if s.byte(j) == 39 {
+                            closed = true
+                            break
+                        }
+                        j += 1
+                    }
+                    if closed {
+                        i = j + 1
+                        continue
+                    }
+                    i = n
+                    continue
+                }
+                if nb == 34 {
+                    i += 1
+                    continue
+                }
+                if nb == 40 {
+                    let ds = zlx_scan_dollar_subst(s.clone(), i)
+                    if !ds.1 {
+                        return ("".clone(), start, 1)
+                    }
+                    i = ds.0
+                    continue
+                }
+                if nb == 123 {
+                    let cl = pe_find_matching(s.clone(), i + 1, 123, 125)
+                    if cl > 0 { i = cl.to_u64() + 1; continue }
+                    i = n
+                    continue
+                }
+                if nb == 91 {
+                    let cl = pe_find_matching(s.clone(), i + 1, 91, 93)
+                    if cl > 0 { i = cl.to_u64() + 1; continue }
+                    i = n
+                    continue
+                }
+            }
+            i += 1
+            continue
+        }
+        i += 1
+    }
+    (slice_str(s.clone(), start, i), i, 0)
+}
+
+fn zlx_try_math(s: str, start: u64) -> (u64, u8) {
+    let n = s.len()
+    let j = start + 2
+    let depth: i64 = 0
+    while j < n {
+        let c = s.byte(j)
+        if c == 92 && j + 1 < n {
+            j += 2
+            continue
+        }
+        if c == 39 {
+            j += 1
+            let closed = false
+            while j < n {
+                if s.byte(j) == 39 { closed = true; break }
+                j += 1
+            }
+            if !closed { return (n, 1) }
+            j += 1
+            continue
+        }
+        if c == 34 {
+            j += 1
+            let closed = false
+            while j < n {
+                if s.byte(j) == 92 && j + 1 < n { j += 2; continue }
+                if s.byte(j) == 34 { closed = true; break }
+                j += 1
+            }
+            if !closed { return (n, 1) }
+            j += 1
+            continue
+        }
+        if c == 40 {
+            depth += 1
+            j += 1
+            continue
+        }
+        if c == 41 {
+            if depth > 0 {
+                depth -= 1
+                j += 1
+                continue
+            }
+            if j + 1 < n && s.byte(j + 1) == 41 {
+                return (j + 2, 0)
+            }
+            return (j, 2)
+        }
+        j += 1
+    }
+    (n, 1)
+}
+
+fn zlx_parse_for(s: str, start: u64) -> (Vec<str>, u64, u8) {
+    let n = s.len()
+    let out: Vec<str> = Vec.new<str>()
+    out.push("((".clone())
+    let pos = start + 2
+    let seg: u64 = 0
+    while seg < 3 {
+        while pos < n && zlx_is_blank(s.byte(pos)) { pos += 1 }
+        let j = pos
+        let depth: i64 = 0
+        let found = false
+        while j < n {
+            let c = s.byte(j)
+            if c == 92 && j + 1 < n { j += 2; continue }
+            if c == 39 {
+                j += 1
+                while j < n && s.byte(j) != 39 { j += 1 }
+                if j < n { j += 1 }
+                continue
+            }
+            if c == 34 {
+                j += 1
+                while j < n {
+                    if s.byte(j) == 92 && j + 1 < n { j += 2; continue }
+                    if s.byte(j) == 34 { j += 1; break }
+                    j += 1
+                }
+                continue
+            }
+            if c == 40 { depth += 1; j += 1; continue }
+            if c == 41 {
+                if depth > 0 { depth -= 1; j += 1; continue }
+                found = true
+                break
+            }
+            if c == 59 && depth == 0 && seg < 2 {
+                found = true
+                break
+            }
+            j += 1
+        }
+        if !found { return (out, n, 1) }
+        let piece = slice_str(s.clone(), pos, j)
+        if seg < 2 {
+            out.push("${piece};")
+            pos = j + 1
+        } else {
+            if piece.len() > 0 { out.push(piece) }
+            if j + 1 < n && s.byte(j + 1) == 41 {
+                out.push("))".clone())
+                pos = j + 2
+            } else {
+                return (out, n, 1)
+            }
+        }
+        seg += 1
+    }
+    (out, pos, 0)
+}
+
+fn zlx_try_envarray(s: str, i: u64) -> u64 {
+    let n = s.len()
+    if i >= n { return 0 }
+    let b = s.byte(i)
+    if !(is_alpha(b) || is_digit(b) || b == 95) { return 0 }
+    let j = i
+    while j < n && (is_alnum(s.byte(j)) || s.byte(j) == 95) { j += 1 }
+    if j > i && j < n && s.byte(j) == 91 {
+        let cl = pe_find_matching(s.clone(), j, 91, 93)
+        if cl > 0 { j = cl.to_u64() + 1 }
+    }
+    if j < n && s.byte(j) == 43 { j += 1 }
+    if j + 1 < n && s.byte(j) == 61 && s.byte(j + 1) == 40 {
+        return j + 2
+    }
+    0
+}
+
+fn split_z_words_opts(env: core.Env, s: str, z_opts: str) -> Vec<str> {
+    let keep_comments = z_opts.contains("c")
+    let strip_comments = z_opts.contains("C")
+    let newline_ws = z_opts.contains("n")
+    let nocomments = !(keep_comments || strip_comments)
+    let hist = env.get_scalar("HISTCHARS") ?? "!^#"
+    let hashchar: u8 = if hist.len() >= 3 { hist.byte(2) } else { 35 }
+    let csh_junkie = env.option_enabled("CSH_JUNKIE_QUOTES")
+    let out: Vec<str> = Vec.new<str>()
+    let n = s.len()
+    let i: u64 = 0
+    let incmdpos = true
+    let pending_for = false
+    let envarray_active = false
+    while i < n {
+        while i < n && zlx_is_hspace(s.byte(i)) { i += 1 }
+        if i >= n { break }
+        let b = s.byte(i)
+        if b == 92 && i + 1 < n && s.byte(i + 1) == 10 {
+            i += 2
+            continue
+        }
+        if b == 10 {
+            if newline_ws {
+                i += 1
+                continue
+            }
+            out.push(";".clone())
+            i += 1
+            incmdpos = true
+            pending_for = false
+            continue
+        }
+        if b == hashchar && !nocomments {
+            let j = i
+            while j < n && s.byte(j) != 10 { j += 1 }
+            if keep_comments {
+                out.push(slice_str(s.clone(), i, j))
+                incmdpos = false
+                i = j
+                continue
+            }
+            if j < n {
+                i = j + 1
+                if newline_ws {
+                    continue
+                }
+                out.push(";".clone())
+                incmdpos = true
+                pending_for = false
+                continue
+            }
+            i = n
+            break
+        }
+        if pending_for {
+            if i + 1 < n && s.byte(i) == 40 && s.byte(i + 1) == 40 {
+                let fr = zlx_parse_for(s.clone(), i)
+                for w in fr.0.clone() { out.push(w.clone()) }
+                if fr.2 != 0 {
+                    out.push(slice_str(s.clone(), fr.1, n))
+                    i = n
+                    break
+                }
+                i = fr.1
+                pending_for = false
+                incmdpos = true
+                continue
+            }
+            pending_for = false
+        }
+        if incmdpos {
+            let ea = zlx_try_envarray(s.clone(), i)
+            if ea > 0 {
+                out.push(slice_str(s.clone(), i, ea))
+                i = ea
+                envarray_active = true
+                incmdpos = false
+                continue
+            }
+        }
+        if is_digit(b) {
+            let j = i
+            while j < n && is_digit(s.byte(j)) { j += 1 }
+            if j > i && j < n && (s.byte(j) == 60 || s.byte(j) == 62) &&
+                !(j + 1 < n && s.byte(j + 1) == 40) {
+                let rl = zlx_redir_len(s.clone(), j)
+                if rl > 0 {
+                    out.push(slice_str(s.clone(), i, j + rl))
+                    i = j + rl
+                    incmdpos = false
+                    continue
+                }
+            }
+        }
+        if b == 40 {
+            if i + 1 < n && s.byte(i + 1) == 41 {
+                out.push("()".clone())
+                i += 2
+                incmdpos = false
+                continue
+            }
+            if incmdpos && i + 1 < n && s.byte(i + 1) == 40 {
+                let mr = zlx_try_math(s.clone(), i)
+                if mr.1 == 0 {
+                    out.push(slice_str(s.clone(), i, mr.0))
+                    i = mr.0
+                    incmdpos = true
+                    continue
+                }
+                if mr.1 == 1 {
+                    out.push(slice_str(s.clone(), i, n))
+                    i = n
+                    break
+                }
+                out.push("(".clone())
+                i += 1
+                incmdpos = true
+                continue
+            }
+            out.push("(".clone())
+            i += 1
+            incmdpos = true
+            pending_for = false
+            continue
+        }
+        if b == 41 {
+            out.push(")".clone())
+            i += 1
+            if envarray_active {
+                envarray_active = false
+                incmdpos = true
+            } else {
+                incmdpos = false
+            }
+            continue
+        }
+        if b == 59 {
+            let rem = n - i
+            if rem >= 2 && s.byte(i + 1) == 59 {
+                out.push(";;".clone())
+                i += 2
+            } else if rem >= 2 && s.byte(i + 1) == 38 {
+                out.push(";&".clone())
+                i += 2
+            } else if rem >= 2 && s.byte(i + 1) == 124 {
+                out.push(";|".clone())
+                i += 2
+            } else {
+                out.push(";".clone())
+                i += 1
+            }
+            incmdpos = true
+            pending_for = false
+            continue
+        }
+        if b == 38 {
+            let rem = n - i
+            if rem >= 2 && s.byte(i + 1) == 38 {
+                out.push("&&".clone())
+                i += 2
+            } else if rem >= 2 && s.byte(i + 1) == 124 {
+                out.push("&|".clone())
+                i += 2
+            } else if rem >= 2 && s.byte(i + 1) == 62 {
+                let l: u64 = if rem >= 4 && s.byte(i + 2) == 62 && (s.byte(i + 3) == 124 || s.byte(i + 3) == 33) { 4 }
+                    else if rem >= 3 && s.byte(i + 2) == 62 { 3 }
+                    else if rem >= 3 && (s.byte(i + 2) == 124 || s.byte(i + 2) == 33) { 3 }
+                    else { 2 }
+                out.push(slice_str(s.clone(), i, i + l))
+                i += l
+            } else {
+                out.push("&".clone())
+                i += 1
+            }
+            incmdpos = true
+            pending_for = false
+            continue
+        }
+        if b == 124 {
+            let rem = n - i
+            if rem >= 2 && s.byte(i + 1) == 124 {
+                out.push("||".clone())
+                i += 2
+            } else if rem >= 2 && s.byte(i + 1) == 38 {
+                out.push("|&".clone())
+                i += 2
+            } else {
+                out.push("|".clone())
+                i += 1
+            }
+            incmdpos = true
+            pending_for = false
+            continue
+        }
+        if b == 60 || b == 62 {
+            let ng = zlx_numglob_at(s.clone(), i)
+            let ps = i + 1 < n && s.byte(i + 1) == 40
+            if ng == 0 && !ps {
+                let rl = zlx_redir_len(s.clone(), i)
+                out.push(slice_str(s.clone(), i, i + rl))
+                i += rl
+                incmdpos = false
+                pending_for = false
+                continue
+            }
+        }
+        let wr = zlx_scan_word(mut env.clone(), s.clone(), i, csh_junkie)
+        if wr.2 != 0 {
+            out.push(slice_str(s.clone(), i, n))
+            i = n
+            break
+        }
+        let tok = wr.0
+        if wr.1 <= i {
+            i += 1
+            continue
+        }
+        if tok.len() > 0 {
+            out.push(tok.clone())
+            if tok == "for" {
+                pending_for = true
+                incmdpos = true
+            } else {
+                incmdpos = false
+            }
+        }
+        i = wr.1
     }
     out
 }
-
 fn select_subscript(env: core.Env, values: Vec<str>, sub: str) -> str {
     if str_eq(sub, "@") || str_eq(sub, "*") {
         return join_with_ifs(env, values)

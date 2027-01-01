@@ -822,3 +822,45 @@ test "read inside a redirected loop stops at the file end" {
         assert got == "hit\nhit\ndone\n"
     }
 }
+
+test "array literal marker ignores quoted parenthesized values" {
+    let wq = core.Word { parts: [core.WordPart.Lit { text: "(a)".clone(), quote: core.QuoteKind.Single }] }
+    let ok = false
+    match array_literal_inner(wq) {
+        .Some(_) => { ok = true },
+        .None => {},
+    }
+    assert !ok
+    let wu = core.Word { parts: [core.WordPart.Lit { text: "(a b)".clone(), quote: core.QuoteKind.Unquoted }] }
+    match array_literal_inner(wu) {
+        .Some(inner) => assert inner == "a b",
+        .None => assert false,
+    }
+}
+
+test "arith for length expansion counts array elements" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
+        let env = core.Env.new()
+        env.vars.insert("arr", core.Variable.Array {
+            values: ["a".clone(), "b".clone(), "c".clone()],
+            exported: false,
+            readonly: false,
+        })
+        let expanded = zshb_preprocess_arith_for(mut env, r#"i <= ${#arr}"#.clone())
+        assert expanded == "i <= 3"
+    }
+}
+
+test "prompt percent double performs promptsubst" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Tty.Live } {
+        let env = core.Env.new()
+        env.options.insert("PROMPT_SUBST".clone(), true)
+        let val = r#"But `echo what can you do\?`"#.clone()
+        env.vars.insert("bar".clone(), core.Variable.Scalar { value: val.clone(), exported: false, readonly: false })
+        let got = prep_special_param(mut env, "(%%)bar".clone())
+        match got {
+            .Some(v) => assert v == "But what can you do?",
+            .None => assert false,
+        }
+    }
+}

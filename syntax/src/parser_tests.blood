@@ -310,3 +310,15 @@ test "condition lexer keeps spaces inside parenthesised pattern group" {
     }
     assert found
 }
+test "short for loop body includes and-or list" {
+    let script: core.Script = parse("for 1; print x && print\n")?
+    match script.commands[0] {
+        .For { body, .. } => {
+            match std.Box.view(body) {
+                .AndOr { .. } => {},
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}

@@ -285,3 +285,123 @@ test "hist_subst_pattern uses pattern matching for colon s modifier" {
     let out3 = expand_word(env3, pe_param_word("x:s/??p/THUMP/", .Unquoted))?
     assert pe_field(out3, 0) == "tmpfile1"
 }
+test "hash length and prefix removal on positional count" {
+    let env = core.Env.new()
+    let i: u64 = 0
+    while i < 10 {
+        env.positional.push("x".clone())
+        i += 1
+    }
+    assert pe_field(expand_word(env, pe_param_word("##", .Unquoted))?, 0) == "2"
+    assert pe_field(expand_word(env, pe_param_word("##\"\"", .Unquoted))?, 0) == "10"
+    assert pe_field(expand_word(env, pe_param_word("##1", .Unquoted))?, 0) == "0"
+    assert pe_field(expand_word(env, pe_param_word("##2", .Unquoted))?, 0) == "10"
+    assert pe_field(expand_word(env, pe_param_word("###<->", .Unquoted))?, 0) == ""
+}
+
+test "q flag on array elements and single quote escaping" {
+    let env = core.Env.new()
+    env.vars.insert("x", core.Variable.Array {
+        values: ["a".clone(), "".clone(), "\\b".clone(), "c d".clone(), "e f".clone()],
+        exported: false,
+        readonly: false,
+    })
+    let q = expand_word(env, pe_param_word("(q)x", .Unquoted))?
+    assert q.len() == 5
+    assert pe_field(q, 0) == "a"
+    assert pe_field(q, 1) == "''"
+    assert pe_field(q, 2) == "\\\\b"
+    assert pe_field(q, 3) == "c\\ d"
+    assert pe_field(q, 4) == "e\\ f"
+    env.set_scalar("p", "a'b")
+    assert pe_field(expand_word(env, pe_param_word("(q)p", .Unquoted))?, 0) == "a\\'b"
+}
+
+test "default word preserves quoted arrays and splits unquoted expansions" {
+    let env = core.Env.new()
+    env.positional = ["If".clone(), "this test fails".clone(), "we have broken".clone(), "the".clone(), "shell".clone(), "again".clone()]
+    let at = expand_word(env, pe_param_word("1+\"$@\"", .Unquoted))?
+    assert at.len() == 6
+    assert pe_field(at, 0) == "If"
+    assert pe_field(at, 1) == "this test fails"
+    assert pe_field(at, 5) == "again"
+    assert env.set_option("SH_WORD_SPLIT").is_ok()
+    env.set_scalar("one", "1")
+    env.set_scalar("two", "2")
+    let split = expand_word(env, pe_param_word(r#"=1+$one $two"#, .Unquoted))?
+    assert split.len() == 2
+    assert pe_field(split, 0) == "1"
+    assert pe_field(split, 1) == "2"
+    let joined = expand_word(env, pe_param_word(r#"==1+$one $two"#, .Unquoted))?
+    assert joined.len() == 1
+    assert pe_field(joined, 0) == "1 2"
+}
+
+test "array assignment default word splits unquoted and protects quotes" {
+    let env = core.Env.new()
+    env.set_scalar("sure_that", "sure that")
+    let _ = expand_word_mut(mut env, pe_param_word(r#"(A)=foo=Make $sure_that "this test keeps""#, .Unquoted))?
+    let vals = match env.vars.lookup("foo".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+    assert vals.len() == 4
+    assert pe_field(vals, 0) == "Make"
+    assert pe_field(vals, 1) == "sure"
+    assert pe_field(vals, 2) == "that"
+    assert pe_field(vals, 3) == "this test keeps"
+}
+
+test "assignment default word keeps scalar newlines under shwordsplit" {
+    let env = core.Env.new()
+    env.set_scalar("foo", "one\ntwo\nthree")
+    assert env.set_option("SH_WORD_SPLIT").is_ok()
+    let out = expand_word_mut(mut env, pe_param_word(r#"out:=$foo"#, .Unquoted))?
+    assert out.len() == 3
+    assert (env.get_scalar("out") ?? "") == "one\ntwo\nthree"
+}
+
+test "z split lexes operators assignments math and for loops" {
+    let env = core.Env.new()
+    let a = split_z_words_opts(env, "foo=(1 2 3)".clone(), "".clone())
+    assert a.len() == 5
+    assert pe_field(a, 0) == "foo=("
+    assert pe_field(a, 1) == "1"
+    assert pe_field(a, 4) == ")"
+    let m = split_z_words_opts(env, "(( 3 + 1 == 8 / 2 ))".clone(), "".clone())
+    assert m.len() == 1
+    assert pe_field(m, 0) == "(( 3 + 1 == 8 / 2 ))"
+    let f = split_z_words_opts(env, "for (( i = 1 ; i < 10 ; i++ ))".clone(), "".clone())
+    assert f.len() == 6
+    assert pe_field(f, 0) == "for"
+    assert pe_field(f, 1) == "(("
+    assert pe_field(f, 2) == "i = 1 ;"
+    assert pe_field(f, 3) == "i < 10 ;"
+    assert pe_field(f, 4) == "i++ "
+    assert pe_field(f, 5) == "))"
+    let multi = split_z_words_opts(env, "a=() b=()".clone(), "".clone())
+    assert multi.len() == 4
+    assert pe_field(multi, 0) == "a=("
+    assert pe_field(multi, 3) == ")"
+}
+
+test "z split comments newline whitespace and error fallbacks" {
+    let env = core.Env.new()
+    let raw = "A line with # someone's comment\nanother line # (1 more\nanother one"
+    let kept = split_z_words_opts(env, raw.clone(), "c".clone())
+    assert kept.contains("# someone's comment")
+    assert kept.contains(";".clone())
+    let stripped = split_z_words_opts(env, raw.clone(), "C".clone())
+    assert !stripped.contains("# someone's comment")
+    assert stripped.len() == 9
+    let nl = split_z_words_opts(env, "echo one\necho two # with a comment\necho three".clone(), "nc".clone())
+    assert nl.len() == 7
+    assert pe_field(nl, 4) == "# with a comment"
+    let inc = split_z_words_opts(env, ":;(( echo 42 ".clone(), "".clone())
+    assert inc.len() == 3
+    assert pe_field(inc, 2) == "(( echo 42 "
+    let bad = split_z_words_opts(env, "echo $(|||) bar".clone(), "".clone())
+    assert bad.len() == 2
+    assert pe_field(bad, 0) == "echo"
+    assert pe_field(bad, 1) == "$(|||) bar"
+}

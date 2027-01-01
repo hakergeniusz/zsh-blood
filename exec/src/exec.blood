@@ -4547,6 +4547,7 @@ fn field_has_glob_magic(s: str) -> bool {
     let i: u64 = 0
     while i < s.len() {
         let c = s.byte(i)
+        if c == 0xEE && i + 3 < s.len() && s.byte(i + 1) == 0x86 && s.byte(i + 2) == 0x80 { i += 4; continue }
         if c == 92 && i + 1 < s.len() { i = i + 2; continue }
         if c == 42 || c == 63 { return true }
         if c == 91 {
@@ -4599,6 +4600,7 @@ fn zshb_field_has_ext_glob(env: core.Env, s: str) -> bool {
     let i: u64 = 0
     while i < s.len() {
         let c = s.byte(i)
+        if c == 0xEE && i + 3 < s.len() && s.byte(i + 1) == 0x86 && s.byte(i + 2) == 0x80 { i += 4; continue }
         if c == 92 && i + 1 < s.len() { i += 2; continue }
         if c == 60 && zshb_numrange_magic_at(s.clone(), i) { return true }
         if ext && c == 35 && i > 0 { return true }
@@ -4862,7 +4864,9 @@ fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
         let k: u64 = 0
         while k < vals.len() {
             if k > 0 { out.push(" ") }
-            out.push(prompt_expand_env(mut env, vals.get_cloned(k) ?? ""))
+            let v = vals.get_cloned(k) ?? ""
+            let sv = if env.option_enabled("PROMPT_SUBST") { zshb_prompt_subst_word(mut env, v.clone()) } else { v.clone() }
+            out.push(prompt_expand_env(mut env, sv))
             k += 1
         }
         return .Some(out)
@@ -4988,11 +4992,6 @@ fn prep_special_param(mut env: core.Env, body: str) -> Option<str>
             return .Some("on".clone())
         }
         return .Some("off".clone())
-    }
-    if body.starts_with("(q)") && body.len() > 3 {
-        let name = body[3..body.len()].clone()
-        let value = env_get_scalar(env, name)
-        return .Some(quote_zsh_basic(value))
     }
     // ${"$(...)" /pat/repl}: quoted command substitution or plain value with
     // slash pattern replacement.
@@ -5608,7 +5607,7 @@ fn prep_word(mut env: core.Env, w: core.Word, split_cmdsub: bool) -> (core.Word,
                         if quote == core.QuoteKind.Unquoted { force_glob = true }
                         handled = true
                     } else if rest.len() > 0 {
-                        parts.push(core.WordPart.Param { body: rest, quote })
+                        parts.push(core.WordPart.Param { body: body.clone(), quote })
                         if quote == core.QuoteKind.Unquoted { force_glob = true }
                         handled = true
                     }
@@ -6238,16 +6237,17 @@ fn exec_expand_word(mut env: core.Env, w: core.Word) -> Vec<str>
                     .None => {}
                 }
             }
-            let gs = exec_glob_expand_tok(mut env, pf.clone(), tf_use, nullglob)
+            let pf_pat = expand.pe_glob_marks_to_pattern(pf.clone())
+            let gs = exec_glob_expand_tok(mut env, pf_pat, tf_use, nullglob)
             match env.vars.lookup("__zshb_expand_err") {
                 .Some(_) => { return Vec.new<str>() }
                 .None => {}
             }
             for g in gs {
-                out.push(g.clone())
+                out.push(expand.pe_unprotect_glob_marks(g.clone()))
             }
         } else {
-            out.push(pf.clone())
+            out.push(expand.pe_unprotect_glob_marks(pf.clone()))
         }
     }
     out
@@ -6452,8 +6452,8 @@ fn array_literal_inner(w: core.Word) -> Option<str> {
     if w.parts.len() != 1 { return .None }
     let p = w.parts.get_cloned(0) ?? return .None
     match p {
-        .Lit { text, .. } => {
-            if text.len() >= 2 && text.starts_with("(") && text.ends_with(")") {
+        .Lit { text, quote } => {
+            if quote == core.QuoteKind.Unquoted && text.len() >= 2 && text.starts_with("(") && text.ends_with(")") {
                 return .Some(text[1..text.len() - 1].clone())
             }
             .None
@@ -7532,6 +7532,17 @@ fn apply_assignment_ctx(mut env: core.Env, raw_name: str, w: core.Word, quiet: b
         return 0
     }
     let st = apply_assignment_raw(mut env, raw_name.clone(), w)
+    if st == 0 && stripped0 == "argv" {
+        match env.vars.lookup("argv".clone()) {
+            .Some(core.Variable.Array { values, .. }) => { env.positional = values.clone() },
+            .Some(core.Variable.Scalar { value, .. }) => {
+                let pv: Vec<str> = []
+                if value.len() > 0 { pv.push(value.clone()) }
+                env.positional = pv
+            },
+            _ => {}
+        }
+    }
     zshb_sync_path_tie(mut env, raw_name)
     if stripped0 == "IFS" {
         let cur_ifs = zshb_scalar(env, "IFS".clone())
@@ -12275,8 +12286,13 @@ fn zshb_preprocess_arith_for(mut env: core.Env, expr: str) -> str needs { std.sy
             }
             if j < n {
                 let name = expr[i + 3..j].clone()
-                let val = env_get_scalar(env, name)
-                out.push_str(std.text.show(zshb_logical_len(val)))
+                let nlen: i64 = match env.vars.lookup(name.clone()) {
+                    .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
+                    .Some(core.Variable.Assoc { entries, .. }) => entries.keys().len().to_i64(),
+                    .Some(core.Variable.Scalar { value, .. }) => zshb_logical_len(value.clone()).to_i64(),
+                    .None => 0,
+                }
+                out.push_str(std.text.show(nlen))
                 i = j + 1
                 continue
             }

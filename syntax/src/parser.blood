@@ -2200,7 +2200,7 @@ fn Parser.parse_for(mut p: Parser) -> core.Command fails { core.ParseError } {
         if p.at_eof() || p.at(.Newline) {
             fail core.ParseError { message: "expected 'do' in for loop", line: line }
         }
-        p.parse_command()?
+        p.parse_and_or()?
     }
     let fname = if names.len() == 1 {
         names.get_cloned(0) ?? ""
