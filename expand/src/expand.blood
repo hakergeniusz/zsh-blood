@@ -2165,10 +2165,15 @@ struct ParamResult {
     values: Vec<str>,
     separate: bool,
     quoted: bool,
+    /// The expansion was split and its value began with IFS whitespace, so
+    /// text before it forms its own word (zsh MULTSUB_WS_AT_START).
+    ws_start: bool,
+    /// Likewise for IFS whitespace at the end (MULTSUB_WS_AT_END).
+    ws_end: bool,
 }
 
 fn one_param(value: str, quoted: bool) -> ParamResult {
-    ParamResult { values: [value.clone()], separate: false, quoted: quoted }
+    ParamResult { values: [value.clone()], separate: false, quoted: quoted, ws_start: false, ws_end: false }
 }
 
 fn param_unset_nounset(env: core.Env, name: str) -> bool {
@@ -2189,13 +2194,13 @@ fn param_unset_nounset(env: core.Env, name: str) -> bool {
 
 fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult fails { core.ParseError } {
     if str_eq(name, "@") {
-        return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted }
+        return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted, ws_start: false, ws_end: false }
     }
     if str_eq(name, "*") {
         if quoted {
             return one_param(join_with_ifs(env, env.positional), quoted)
         }
-        return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted }
+        return ParamResult { values: env.positional.clone(), separate: true, quoted: quoted, ws_start: false, ws_end: false }
     }
     // Bare braced array `${arr}`: unquoted behaves like `@` (separate fields),
     // quoted like `*` (joined with the first IFS character).
@@ -2208,14 +2213,14 @@ fn named_expansion(env: core.Env, name: str, quoted: bool) -> ParamResult fails 
             if quoted {
                 return one_param(join_with_ifs(env, values), true)
             }
-            return ParamResult { values: values.clone(), separate: true, quoted: false }
+            return ParamResult { values: values.clone(), separate: true, quoted: false, ws_start: false, ws_end: false }
         }
         .Some(core.Variable.Assoc { entries, .. }) => {
             let vals = entries.values()
             if quoted {
                 return one_param(join_with_ifs(env, vals), true)
             }
-            return ParamResult { values: vals, separate: true, quoted: false }
+            return ParamResult { values: vals, separate: true, quoted: false, ws_start: false, ws_end: false }
         }
         _ => {}
     }
@@ -2762,7 +2767,7 @@ fn apply_expand_flags(mut env: core.Env, flags: str, res_in: ParamResult, body: 
     }
     let sep_out = res_in.separate || fp.has_sep || fp.word_mode
     let q_out = res_in.quoted || fp.quote_plus
-    ParamResult { values: out, separate: sep_out, quoted: q_out }
+    ParamResult { values: out, separate: sep_out, quoted: q_out, ws_start: false, ws_end: false }
 }
 
 fn expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> ParamResult fails { core.ParseError } {
@@ -2800,7 +2805,7 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
         for v in pr.values {
             for f in split_ifs_basic(env, v.clone()) { out.push(f.clone()) }
         }
-        return ParamResult { values: out, separate: true, quoted: quoted }
+        return ParamResult { values: out, separate: true, quoted: quoted, ws_start: false, ws_end: false }
     }
     if body.len() >= 3 && body.byte(0) == 36 && body.byte(1) == 123 && body.byte(body.len() - 1) == 125 {
         let inner = slice_str(body, 2, body.len() - 1)
@@ -2843,13 +2848,13 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
                         }
                         _ => {}
                     }
-                    return ParamResult { values: out, separate: true, quoted: quoted }
+                    return ParamResult { values: out, separate: true, quoted: quoted, ws_start: false, ws_end: false }
                 }
                 if flags.contains("q") && flags.contains("@") {
                     let vals = named_flag_values(env, target.clone())
                     let out: Vec<str> = Vec.new<str>()
                     for v in vals { out.push(quote_zsh_element(v)) }
-                    return ParamResult { values: out, separate: true, quoted: true }
+                    return ParamResult { values: out, separate: true, quoted: true, ws_start: false, ws_end: false }
                 }
             }
             .None => {}
@@ -2995,11 +3000,11 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
         }
         let vals = get_array_values(env, name)
         if rest.len() == 0 && str_eq(sub, "@") {
-            return ParamResult { values: vals, separate: true, quoted: quoted }
+            return ParamResult { values: vals, separate: true, quoted: quoted, ws_start: false, ws_end: false }
         }
         if rest.len() == 0 && str_eq(sub, "*") {
             if quoted { return one_param(join_with_ifs(env, vals), quoted) }
-            return ParamResult { values: vals, separate: true, quoted: quoted }
+            return ParamResult { values: vals, separate: true, quoted: quoted, ws_start: false, ws_end: false }
         }
         // Comma range or scalar character indexing needs the real container
         // kind (a scalar subscript addresses characters, not a 1-elem array).
@@ -3023,7 +3028,7 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
                             if quoted {
                                 return one_param(join_with_ifs(env, picked), true)
                             }
-                            return ParamResult { values: picked, separate: true, quoted: false }
+                            return ParamResult { values: picked, separate: true, quoted: false, ws_start: false, ws_end: false }
                         }
                         let joined = join_with_ifs(env, picked)
                         let applied = apply_param_op(mut env, joined, name, rest, flags.clone())?
@@ -3380,6 +3385,16 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                     }
                     let pr = expand_param(mut env, body, quote)?
                     if pr.separate {
+                        // IFS whitespace at the edge of the value ends the word
+                        // before it (MULTSUB_WS_AT_START) or after it
+                        // (MULTSUB_WS_AT_END).
+                        if pr.ws_start {
+                            done = flush_open(done, open, oact)
+                            let fresh_o: Vec<str> = [""]
+                            let fresh_a: Vec<bool> = [false]
+                            open = fresh_o
+                            oact = fresh_a
+                        }
                         if !pr.quoted && rc_expand_enabled(env) {
                             let r = apply_rc_array(open, oact, pr.values)
                             open = r.0
@@ -3420,6 +3435,13 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                             open = r.0
                             oact = r.1
                         }
+                    }
+                    if pr.ws_end {
+                        done = flush_open(done, open, oact)
+                        let fresh_o: Vec<str> = [""]
+                        let fresh_a: Vec<bool> = [false]
+                        open = fresh_o
+                        oact = fresh_a
                     }
                 }
             },
