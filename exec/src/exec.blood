@@ -1300,6 +1300,7 @@ fn zshb_post_command(mut env: core.Env, r: ExecResult)
 
 pub fn run_script(env: core.Env, script: core.Script) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let state = clone_env(env)
+    zshb_child_clear_procsubst(mut state)
     init_env(mut state)
     let r = run_script_prepared(mut state, script)
     let status = zshb_run_exit_trap(mut state, r.status)
@@ -3218,9 +3219,11 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 let cond_e = zshb_preprocess_arith_for(mut env, cond_raw)
                 let step_e = zshb_preprocess_arith_for(mut env, step_raw)
                 let _ = expand.eval_arith_mut(mut env, init_e) catch { _ => 0 }
+                zshb_drain_arith_warnings(mut env)
                 let last: i32 = 0
                 loop {
                     let cv = expand.eval_arith_mut(mut env, cond_e.clone()) catch { _ => 0 }
+                    zshb_drain_arith_warnings(mut env)
                     if cv == 0 { break }
                     let br = zshb_run_loop_body(mut env, clone_command(std.Box.view(body)))
                     last = br.status
@@ -3228,6 +3231,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                     if br.exit_shell || br.return_func { return br }
                     if br.break_flow { break }
                     let _ = expand.eval_arith_mut(mut env, step_e.clone()) catch { _ => 0 }
+                    zshb_drain_arith_warnings(mut env)
                     if br.continue_flow { continue }
                 }
                 return er(last)
@@ -3478,6 +3482,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
         .Group(inner) => run_command(mut env, std.Box.view(inner)),
         .Subshell(inner) => {
             let sub = clone_env(env)
+            zshb_child_clear_procsubst(mut sub)
             zshb_subshell_enter(mut sub)
             zshb_subshell_trap_reset(mut sub)
             let r = run_command(mut sub, std.Box.view(inner))
@@ -3515,6 +3520,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                     zshb_arith_prefix(env, expr.clone())
                 }
                 std.sys.Stdio.eprintln("${prefix}${e.message}")
+                zshb_drain_arith_warnings(mut env)
                 return er_exit(2)
             } }
             env.vars.insert("__zshb_last_arith".clone(), core.Variable.Scalar { value: std.text.show(v), exported: false, readonly: false })
@@ -3538,6 +3544,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
             let ln = zshb_compute_lineno(env)
             env_set_scalar(mut env, "LINENO".clone(), "${ln}", false)
             let r = run_command(mut env, clone_command(std.Box.view(body)))
+            zshb_drain_arith_warnings(mut env)
             restore_scalar(mut env, "__zshb_cur_line", saved_line)
             if had_lineno {
                 env_set_scalar(mut env, "LINENO".clone(), saved_lineno, false)
@@ -4428,6 +4435,7 @@ fn exec_expand_words(mut env: core.Env, words: Vec<core.Word>) -> Vec<str>
                 out.push(f.clone())
             }
         }
+        zshb_drain_arith_warnings(mut env)
         return out
     }
     let matched_any = false
@@ -4455,8 +4463,10 @@ fn exec_expand_words(mut env: core.Env, words: Vec<core.Word>) -> Vec<str>
         env.vars.insert("__zshb_expand_err".clone(), core.Variable.Scalar {
             value: "no match".clone(), exported: false, readonly: false,
         })
+        zshb_drain_arith_warnings(mut env)
         return Vec.new<str>()
     }
+    zshb_drain_arith_warnings(mut env)
     out
 }
 
@@ -6269,6 +6279,7 @@ fn exec_expand_str(mut env: core.Env, w: core.Word) -> str
     for tname in temps {
         let _ = env.vars.remove(tname);
     }
+    zshb_drain_arith_warnings(mut env)
     result
 }
 
@@ -6425,6 +6436,7 @@ fn run_cmdsub_capture(mut env: core.Env, body: str, backtick: bool) -> str
     let dir = if tmp.len() > 0 { tmp } else { "/tmp".clone() }
     let path = "${dir}/zshb-cap-${pid}-${n}"
     let sub = clone_env(env)
+    zshb_child_clear_procsubst(mut sub)
     zshb_subshell_enter(mut sub)
     zshb_eval_ctx_push(mut sub, "cmdsubst".clone())
     zshb_subshell_trap_reset(mut sub)
@@ -8280,6 +8292,9 @@ fn zshb_prefix_names(assigns: Vec<(str, core.Word)>) -> Vec<str> {
 
 fn zshb_restore_names(mut env: core.Env, names: Vec<str>, saved: core.Env) {
     for nm in names {
+        if nm == "argv" {
+            env.positional = saved.positional.clone()
+        }
         match saved.vars.lookup(nm.clone()) {
             .Some(v) => { env.vars.insert(nm.clone(), clone_var(v)) }
             .None => { let _ = env.vars.remove(nm.clone()) }
@@ -11903,6 +11918,7 @@ fn run_command_captured(mut env: core.Env, cmd: core.Command, input: Vec<u8>, is
             let path = "${dir}/zshb-pipe-${pid}-${n}"
             let _ = std.sys.Fs.write(path.clone(), Vec.new<u8>()) catch { _ => () }
             let stage = clone_env(env)
+            zshb_child_clear_procsubst(mut stage)
             zshb_subshell_trap_reset(mut stage)
             restore_scalar(mut stage, "__zshb_cap", path.clone())
             restore_scalar(mut stage, "__zshb_read_buf", input_text)
@@ -16173,6 +16189,14 @@ fn zshb_procsubst_load(env: core.Env) -> Vec<str> {
     }
 }
 
+/// Drop inherited process-substitution ownership in a child context. Parent
+/// temp files and jobs stay owned by the parent; only paths created inside the
+/// child belong to the child.
+fn zshb_child_clear_procsubst(mut env: core.Env) {
+    let _ = env.vars.remove("__zshb_procsubst_tempfiles".clone())
+    let _ = env.vars.remove("__zshb_procsubst_jobs".clone())
+}
+
 fn zshb_procsubst_temp_load(env: core.Env) -> Vec<str> {
     match env.vars.lookup("__zshb_procsubst_tempfiles".clone()) {
         .Some(core.Variable.Array { values, .. }) => values.clone(),
@@ -16362,6 +16386,7 @@ fn maybe_process_substitution(mut env: core.Env, field: str) -> str needs { std.
     let pid = std.sys.Process.pid().to_u64()
     let cappath = "/tmp/zshb-proccap-${pid}-${capn}"
     let sub = clone_env(env)
+    zshb_child_clear_procsubst(mut sub)
     zshb_subshell_enter(mut sub)
     sub.vars.insert("__zshb_cap".clone(), core.Variable.Scalar { value: cappath.clone(), exported: false, readonly: false })
     let _ = run_script_state(mut sub, script)
@@ -17665,6 +17690,7 @@ fn zshb_math_is_known(env: core.Env, name: str) -> bool {
 fn zshb_eval_arith_ctx(mut env: core.Env, expr: str, record: bool) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let pre = zshb_preprocess_math_calls(mut env, expr)
     let v = expand.eval_arith_mut(mut env, pre) catch { _ => 0 }
+    zshb_drain_arith_warnings(mut env)
     if record {
         env.vars.insert("__zshb_last_arith".clone(), core.Variable.Scalar { value: std.text.show(v), exported: false, readonly: false })
     }

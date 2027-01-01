@@ -4993,52 +4993,67 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             if array_assign {
                 let split_assign = flags.force_ifs_split || ((!quoted) && !flags.no_split_force && sh_word_split_enabled(env))
                 let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
-                let wr = pe_build_arg_words(mut env, pieces, split_assign, protect_glob)
+                let wr = pe_build_arg_words(mut env, pieces.clone(), split_assign, protect_glob)
                 let vals = wr.0
+                let store_vals = if protect_glob {
+                    let wr_raw = pe_build_arg_words(mut env, pieces.clone(), split_assign, false)
+                    wr_raw.0
+                } else { vals.clone() }
                 if flags.assoc_AA {
                     let entries = Map.new<str, str>()
                     let j: u64 = 0
-                    while j + 1 < vals.len() {
-                        entries.insert(vals.get_cloned(j) ?? "", vals.get_cloned(j + 1) ?? "")
+                    while j + 1 < store_vals.len() {
+                        entries.insert(store_vals.get_cloned(j) ?? "", store_vals.get_cloned(j + 1) ?? "")
                         j += 2
                     }
                     env.vars.insert(name.clone(), core.Variable.Assoc { entries: entries, exported: ex_export, readonly: ex_readonly })
                     zshb_attr_set_local(mut env, name.clone(), "A")
                 } else {
-                    env.vars.insert(name.clone(), core.Variable.Array { values: vals.clone(), exported: ex_export, readonly: ex_readonly })
+                    env.vars.insert(name.clone(), core.Variable.Array { values: store_vals.clone(), exported: ex_export, readonly: ex_readonly })
                     zshb_attr_set_local(mut env, name.clone(), "a")
                 }
                 return PeOut { words: vals, is_array: true, is_assoc: flags.assoc_AA, set: true, quoted: quoted, at_sep: false, presplit: true, ws_start: false, ws_end: false }
             }
             let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
-            let wr = pe_build_arg_words(mut env, pieces, false, protect_glob)
+            let wr = pe_build_arg_words(mut env, pieces.clone(), false, protect_glob)
             let sw = wr.0
-            let stored = if sw.len() == 0 { "".clone() } else { join_with_ifs(env, sw.clone()) }
+            let transient = if sw.len() == 0 { "".clone() } else { join_with_ifs(env, sw.clone()) }
+            let stored = if protect_glob {
+                let wr_raw = pe_build_arg_words(mut env, pieces.clone(), false, false)
+                let sw_raw = wr_raw.0
+                if sw_raw.len() == 0 { "".clone() } else { join_with_ifs(env, sw_raw.clone()) }
+            } else { transient.clone() }
             env.vars.insert(name.clone(), core.Variable.Scalar { value: stored.clone(), exported: ex_export, readonly: ex_readonly })
             zshb_attr_set_local(mut env, name.clone(), "")
-            let one: Vec<str> = [stored]
+            let one: Vec<str> = [transient]
             return PeOut { words: one, is_array: false, is_assoc: false, set: true, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false }
         }
-        let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
         let split_active = flags.force_ifs_split || ((!quoted) && !flags.no_split_force && sh_word_split_enabled(env))
         let arg_ws_start = split_active && pe_ws_at_start(env, mut_arg_raw.clone())
         let arg_ws_end = split_active && pe_ws_at_end(env, mut_arg_raw.clone())
-        let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
-        let vals = wr.0
-        let arg_is_array = wr.1
-        let arg_at_sep = wr.2
         if op == "-" {
             if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
+            let vals = wr.0
+            let arg_is_array = wr.1
+            let arg_at_sep = wr.2
             return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
         }
         if op == "+" {
-            if cond {
-                return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
-            }
-            return pe_out_scalar("", quoted)
+            if !cond { return pe_out_scalar("", quoted) }
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
+            let vals = wr.0
+            let arg_is_array = wr.1
+            let arg_at_sep = wr.2
+            return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
         }
         if op == "?" {
             if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
+            let vals = wr.0
             let arg = join_with_ifs(env, vals.clone())
             let pre = if name.len() > 0 { name } else { "parameter" }
             if arg.len() > 0 { fail arith_err("${pre}: ${arg}") }
