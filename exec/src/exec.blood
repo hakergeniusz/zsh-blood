@@ -8173,7 +8173,7 @@ fn run_eval_command(mut env: core.Env, args: Vec<str>) -> ExecResult
         .None => {}
     }
     let src = if env.option_enabled("ALIASES") { alias_expand_source(env, raw) } else { raw.clone() }
-    let parsed = syntax.parse_with_runtime_options(src.clone(), env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB"), env.option_enabled("CSH_JUNKIE_LOOPS"), env.option_enabled("CSH_JUNKIE_QUOTES"), env.option_enabled("SHORT_LOOPS"), env.option_enabled("SHORT_REPEAT")) catch { e => {
+    let parsed = syntax.parse_with_runtime_options_full(src.clone(), env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB"), env.option_enabled("CSH_JUNKIE_LOOPS"), env.option_enabled("CSH_JUNKIE_QUOTES"), env.option_enabled("SHORT_LOOPS"), env.option_enabled("SHORT_REPEAT"), env.option_enabled("POSIX_IDENTIFIERS")) catch { e => {
         std.sys.Stdio.eprintln("(eval):${e.line}: ${zshb_eval_parse_message(e.message.clone())}")
         return er(1)
     } }
@@ -12515,6 +12515,9 @@ fn zshb_err_prefix_at(env: core.Env, line: u64) -> str needs { std.sys.Env, std.
 fn zshb_fn_err_prefix(env: core.Env) -> str needs { std.sys.Fs } {
     let fnname = zshb_scalar(env, "__zshb_fnname".clone())
     if fnname.len() == 0 { return "".clone() }
+    // zsh names the innermost source: when eval'd text is executing inside a
+    // function the error belongs to the eval frame, not to the function.
+    if zshb_scalar(env, "__zshb_cur_frame".clone()) == "eval" { return "".clone() }
     let cur = zshb_get_i64(env, "__zshb_cur_line".clone())
     let fnline = zshb_get_i64(env, "__zshb_fnline".clone())
     let rel = if fnline >= 1 && cur > fnline { cur - fnline } else { zshb_compute_lineno(env) }

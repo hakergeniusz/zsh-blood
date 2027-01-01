@@ -72,6 +72,8 @@ struct PeFlags {
     pad_m: bool
     sub_z: bool
     glob_subst_force: bool
+    /// Index inside the flag text of the first flag zsh rejects (-1: none).
+    bad_flag: i64
 }
 
 fn pe_flags_new() -> PeFlags {
@@ -146,6 +148,7 @@ fn pe_flags_new() -> PeFlags {
         pad_m: false,
         sub_z: false,
         glob_subst_force: false,
+        bad_flag: -1,
     }
 }
 
@@ -310,6 +313,27 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r = pe_read_arg(flags, i + 1)
             f.sub_z = true
             f.z_opts = r.text.clone()
+            if !r.ok {
+                f.bad_flag = (i + 1).to_i64()
+                break
+            }
+            // (Z) options are c (keep comments), C (strip comments) and
+            // n (newlines are whitespace); anything else is a flag error.
+            let dlen = if i + 1 < flags.len() {
+                let dc = pg_char_at(flags.clone(), i + 1)
+                if dc.end > i + 1 { dc.end - (i + 1) } else { 1 }
+            } else { 1 }
+            let zi: u64 = 0
+            let zbad: i64 = -1
+            while zi < r.text.len() {
+                let zb = r.text.byte(zi)
+                if zb != 99 && zb != 67 && zb != 110 { zbad = (i + 1 + dlen + zi).to_i64(); break }
+                zi += 1
+            }
+            if zbad >= 0 {
+                f.bad_flag = zbad
+                break
+            }
             i = r.next
             continue
         }
@@ -441,7 +465,12 @@ fn pe_parse_flags(flags: str) -> PeFlags {
         if c == 35 { f.hash_chars = true; i += 1; continue }
         if c == 48 { f.split_nul = true; i += 1; continue }
         if c == 37 { f.percent_count += 1; i += 1; continue }
-        i += 1
+        // Flags zsh recognises but this engine treats as no-ops.
+        if c == 68 { i += 1; continue }
+        if c == 42 { i += 1; continue }
+        if c == 126 { i += 1; continue }
+        f.bad_flag = i.to_i64()
+        break
     }
     if f.p_escapes {
         if f.split_set { f.split_sep = pe_decode_escapes(f.split_sep.clone(), "") }
@@ -5592,6 +5621,16 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
                 return ParamResult { values: [""], separate: false, quoted: quote_is_quoted(quote), ws_start: false, ws_end: false }
             }
             flags = pe_parse_flags(fs)
+            if flags.bad_flag >= 0 {
+                // zsh reports the 1-based offset of the offending flag inside
+                // the whole `${...}` text, counting the `$` as position 1.
+                let pos = flags.bad_flag + 4
+                let dollar = "$"
+                let ob = "{"
+                let cb = "}"
+                let shown = "${dollar}${ob}${rest_body.clone()}${cb}"
+                fail core.ParseError { message: "error in flags near position ${pos} in '${shown}'", line: 1 }
+            }
             flags = pe_resolve_flags_env(env, flags)
             rest_body = slice_str(rest_body, end.to_u64() + 1, rest_body.len())
             had_flags = true

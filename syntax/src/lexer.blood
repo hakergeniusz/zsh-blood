@@ -18,6 +18,9 @@ struct Lexer {
     in_arith: bool
     shglob: bool
     csh_junkie_quotes: bool
+    /// POSIX_IDENTIFIERS: `$#name` is `$#` followed by text, not the length
+    /// of `name` (zsh gates the braceless form on this option).
+    posix_ident: bool
 }
 
 fn Lexer.new(move src: str) -> Lexer {
@@ -29,12 +32,16 @@ fn Lexer.new_opts(move src: str, rc_quotes: bool) -> Lexer {
 }
 
 fn Lenew_opts2(move src: str, rc_quotes: bool, shglob: bool) -> Lexer {
-    Lenew_runtime(move src, rc_quotes, shglob, false)
+    Lenew_runtime(move src, rc_quotes, shglob, false, false)
 }
 
-fn Lenew_runtime(move src: str, rc_quotes: bool, shglob: bool, csh_junkie_quotes: bool) -> Lexer {
+fn Lenew_opts3(move src: str, rc_quotes: bool, shglob: bool, posix_ident: bool) -> Lexer {
+    Lenew_runtime(move src, rc_quotes, shglob, false, posix_ident)
+}
+
+fn Lenew_runtime(move src: str, rc_quotes: bool, shglob: bool, csh_junkie_quotes: bool, posix_ident: bool) -> Lexer {
     let len = src.len()
-    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false, shglob: shglob, csh_junkie_quotes: csh_junkie_quotes }
+    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false, shglob: shglob, csh_junkie_quotes: csh_junkie_quotes, posix_ident: posix_ident }
 }
 
 fn Lexer.at_end(l: Lexer) -> bool {
@@ -883,7 +890,7 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
     let n = l.peek()
     let nx = l.peek_at(1)
     let nx_special = nx == 63 || nx == 35 || nx == 64 || nx == 42 || nx == 33 || nx == 36 || nx == 45
-    if n == 35 && (is_name_start(nx) || (nx >= 48 && nx <= 57) || nx_special) {
+    if n == 35 && !l.posix_ident && (is_name_start(nx) || (nx >= 48 && nx <= 57) || nx_special) {
         // zsh `$#name` is the length of `name` (same as `${#name}`),
         // and `$#@`/`$#*` etc are lengths of the special parameter.
         out.push("{")
@@ -1464,11 +1471,15 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
 }
 
 pub fn lex_opts_full(src: str, rc_quotes: bool, shglob: bool) -> Vec<core.Token> fails { core.ParseError } {
-    lex_opts_runtime(src, rc_quotes, shglob, false)?
+    lex_opts_runtime(src, rc_quotes, shglob, false, false)?
 }
 
-pub fn lex_opts_runtime(src: str, rc_quotes: bool, shglob: bool, csh_junkie_quotes: bool) -> Vec<core.Token> fails { core.ParseError } {
-    let l = Lenew_runtime(src.clone(), rc_quotes, shglob, csh_junkie_quotes)
+pub fn lex_opts_full4(src: str, rc_quotes: bool, shglob: bool, posix_ident: bool) -> Vec<core.Token> fails { core.ParseError } {
+    lex_opts_runtime(src, rc_quotes, shglob, false, posix_ident)?
+}
+
+pub fn lex_opts_runtime(src: str, rc_quotes: bool, shglob: bool, csh_junkie_quotes: bool, posix_ident: bool) -> Vec<core.Token> fails { core.ParseError } {
+    let l = Lenew_runtime(src.clone(), rc_quotes, shglob, csh_junkie_quotes, posix_ident)
     let out: Vec<core.Token> = []
     let arith_depth: u64 = 0
     let cond_depth: u64 = 0

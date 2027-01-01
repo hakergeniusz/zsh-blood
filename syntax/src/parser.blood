@@ -2820,11 +2820,15 @@ fn parse_opts_mode(src: str, rc_quotes: bool, emit_lines: bool) -> core.Script f
 }
 
 fn parse_opts_full(src: str, rc_quotes: bool, emit_lines: bool, shglob: bool) -> core.Script fails { core.ParseError } {
-    parse_opts_runtime(src, rc_quotes, emit_lines, shglob, false, false, true, false)?
+    parse_opts_runtime(src, rc_quotes, emit_lines, shglob, false, false, true, false, false)?
 }
 
-fn parse_opts_runtime(src: str, rc_quotes: bool, emit_lines: bool, shglob: bool, csh_junkie_loops: bool, csh_junkie_quotes: bool, short_loops: bool, short_repeat: bool) -> core.Script fails { core.ParseError } {
-    let raw_tokens = lex_opts_runtime(src, rc_quotes, shglob, csh_junkie_quotes)?
+fn parse_opts_full5(src: str, rc_quotes: bool, emit_lines: bool, shglob: bool, posix_ident: bool) -> core.Script fails { core.ParseError } {
+    parse_opts_runtime(src, rc_quotes, emit_lines, shglob, false, false, true, false, posix_ident)?
+}
+
+fn parse_opts_runtime(src: str, rc_quotes: bool, emit_lines: bool, shglob: bool, csh_junkie_loops: bool, csh_junkie_quotes: bool, short_loops: bool, short_repeat: bool, posix_ident: bool) -> core.Script fails { core.ParseError } {
+    let raw_tokens = lex_opts_runtime(src, rc_quotes, shglob, csh_junkie_quotes, posix_ident)?
     let tokens = normalize_brace_tokens(raw_tokens)
     let p = Parser.new(tokens)
     p.emit_lines = emit_lines
@@ -2869,5 +2873,15 @@ pub fn parse_with_options(src: str, rc_quotes: bool, shglob: bool) -> core.Scrip
 
 /// Runtime parse with the full parse-time option snapshot.
 pub fn parse_with_runtime_options(src: str, rc_quotes: bool, shglob: bool, csh_junkie_loops: bool, csh_junkie_quotes: bool, short_loops: bool, short_repeat: bool) -> core.Script fails { core.ParseError } {
-    parse_opts_runtime(src, rc_quotes, true, shglob, csh_junkie_loops, csh_junkie_quotes, short_loops, short_repeat)?
+    parse_with_runtime_options_full(src, rc_quotes, shglob, csh_junkie_loops, csh_junkie_quotes, short_loops, short_repeat, false)?
+}
+
+/// Runtime parse with the full parse-time option snapshot including POSIX_IDENTIFIERS.
+pub fn parse_with_runtime_options_full(src: str, rc_quotes: bool, shglob: bool, csh_junkie_loops: bool, csh_junkie_quotes: bool, short_loops: bool, short_repeat: bool, posix_ident: bool) -> core.Script fails { core.ParseError } {
+    parse_opts_runtime(src, rc_quotes, true, shglob, csh_junkie_loops, csh_junkie_quotes, short_loops, short_repeat, posix_ident)?
+}
+
+/// Runtime parse with full option snapshot (RC_QUOTES, SH_GLOB, POSIX_IDENTIFIERS).
+pub fn parse_with_options4(src: str, rc_quotes: bool, shglob: bool, posix_ident: bool) -> core.Script fails { core.ParseError } {
+    parse_opts_full5(src, rc_quotes, true, shglob, posix_ident)?
 }

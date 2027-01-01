@@ -835,7 +835,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
     }
     if name == "eval" {
         let src = std.text.join(args, " ")
-        let script = syntax.parse_with_runtime_options(src, env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB"), env.option_enabled("CSH_JUNKIE_LOOPS"), env.option_enabled("CSH_JUNKIE_QUOTES"), env.option_enabled("SHORT_LOOPS"), env.option_enabled("SHORT_REPEAT")) catch { e => {
+        let script = syntax.parse_with_runtime_options_full(src, env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB"), env.option_enabled("CSH_JUNKIE_LOOPS"), env.option_enabled("CSH_JUNKIE_QUOTES"), env.option_enabled("SHORT_LOOPS"), env.option_enabled("SHORT_REPEAT"), env.option_enabled("POSIX_IDENTIFIERS")) catch { e => {
             err.push("(eval):${e.line}: ")
             err.push(zshb_eval_parse_message(e.message.clone()))
             err.push("\n")
