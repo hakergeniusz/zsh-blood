@@ -8805,17 +8805,18 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
             let fnname = zshb_scalar(env, "__zshb_fnname".clone())
             let evsrc_p = zshb_scalar(env, "__zshb_eval_src".clone())
             let in_eval_src = evsrc_p.len() > 0 && needle.len() > 0 && evsrc_p.contains(needle.clone())
-            let prefix = if msg.contains("parameter not set") && fnname.len() > 0 && !in_eval_src {
-                env.vars.insert("__zshb_soft_exit".clone(), core.Variable.Scalar {
-                    value: "1".clone(), exported: false, readonly: false,
-                })
-                "${fnname}: "
+            let fn_prefix = zshb_fn_err_prefix(env)
+            let prefix = if fn_prefix.len() > 0 {
+                if msg.contains("parameter not set") && !in_eval_src {
+                    env.vars.insert("__zshb_soft_exit".clone(), core.Variable.Scalar {
+                        value: "1".clone(), exported: false, readonly: false,
+                    })
+                }
+                fn_prefix
             } else if evsrc_p.len() > 0 && in_eval_src {
                 zshb_arith_prefix(env, needle)
             } else if evsrc_p.len() > 0 && cur.len() > 0 && cur != "0" {
                 "(eval):${cur}: "
-            } else if fnname.len() > 0 {
-                "${fnname}: "
             } else {
                 zshb_arith_prefix(env, needle)
             }
@@ -12507,6 +12508,18 @@ fn zshb_err_prefix_at(env: core.Env, line: u64) -> str needs { std.sys.Env, std.
         return "${path}:${line}: "
     }
     "(eval):${line}: "
+}
+
+/// Error prefix for the innermost function frame: `name:line: ` with the line
+/// counted relative to the function definition, as zsh reports it.
+fn zshb_fn_err_prefix(env: core.Env) -> str needs { std.sys.Fs } {
+    let fnname = zshb_scalar(env, "__zshb_fnname".clone())
+    if fnname.len() == 0 { return "".clone() }
+    let cur = zshb_get_i64(env, "__zshb_cur_line".clone())
+    let fnline = zshb_get_i64(env, "__zshb_fnline".clone())
+    let rel = if fnline >= 1 && cur > fnline { cur - fnline } else { zshb_compute_lineno(env) }
+    if rel <= 0 { return "${fnname}: " }
+    "${fnname}:${rel}: "
 }
 
 fn zshb_decode_ansi_c_name(s: str) -> str {

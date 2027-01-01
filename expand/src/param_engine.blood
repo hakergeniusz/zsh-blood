@@ -56,12 +56,14 @@ struct PeFlags {
     I_expr: str
     pad_l_set: bool
     pad_l_width: i64
+    pad_l_width_raw: str
     pad_l_fill: str
     pad_l_fill_set: bool
     pad_l_near: str
     pad_l_near_set: bool
     pad_r_set: bool
     pad_r_width: i64
+    pad_r_width_raw: str
     pad_r_fill: str
     pad_r_fill_set: bool
     pad_r_near: str
@@ -128,12 +130,14 @@ fn pe_flags_new() -> PeFlags {
         I_expr: "",
         pad_l_set: false,
         pad_l_width: 0,
+        pad_l_width_raw: "",
         pad_l_fill: "",
         pad_l_fill_set: false,
         pad_l_near: "",
         pad_l_near_set: false,
         pad_r_set: false,
         pad_r_width: 0,
+        pad_r_width_raw: "",
         pad_r_fill: "",
         pad_r_fill_set: false,
         pad_r_near: "",
@@ -341,6 +345,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r1 = pe_read_arg(flags, i + 1)
             f.pad_l_set = true
             f.pad_l_width = pe_i64_from_str(r1.text.clone())
+            f.pad_l_width_raw = r1.text.clone()
             if i + 1 < flags.len() {
                 let dc0 = pg_char_at(flags.clone(), i + 1)
                 if dc0.end > i + 1 {
@@ -392,6 +397,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r1 = pe_read_arg(flags, i + 1)
             f.pad_r_set = true
             f.pad_r_width = pe_i64_from_str(r1.text.clone())
+            f.pad_r_width_raw = r1.text.clone()
             if i + 1 < flags.len() {
                 let dc0 = pg_char_at(flags.clone(), i + 1)
                 if dc0.end > i + 1 {
@@ -465,8 +471,26 @@ fn pe_subst_flag_arg(env: core.Env, arg: str) -> str {
     arg.clone()
 }
 
+/// Evaluate a flag integer argument the way zsh's get_intarg() does: perform
+/// substitutions and then arithmetic evaluation.
+fn pe_flags_int_arg(mut env: core.Env, raw: str) -> i64 {
+    let expanded = if raw.contains("$") { pe_expand_refs(mut env, raw.clone(), .Double) } else { raw.clone() }
+    let v = eval_arith_mut(mut env, expanded.clone()) catch { _ => pe_i64_from_str(expanded.clone()) }
+    if v < 0 { 0 - v } else { v }
+}
+
 fn pe_resolve_flags_env(env: core.Env, f_in: PeFlags) -> PeFlags {
     let f = f_in
+    // zsh runs `l`/`r` widths through get_intarg(): substitute, then evaluate
+    // arithmetically, so `(l:${w}:)` and `(r:${(P)x}:)` work.
+    if f.pad_l_set && f.pad_l_width_raw.contains("$") {
+        let e = env.clone()
+        f.pad_l_width = pe_flags_int_arg(mut e, f.pad_l_width_raw.clone())
+    }
+    if f.pad_r_set && f.pad_r_width_raw.contains("$") {
+        let e = env.clone()
+        f.pad_r_width = pe_flags_int_arg(mut e, f.pad_r_width_raw.clone())
+    }
     if f.p_escapes {
         if f.split_set { f.split_sep = pe_subst_flag_arg(env, f.split_sep.clone()) }
         if f.join_set { f.join_sep = pe_subst_flag_arg(env, f.join_sep.clone()) }
@@ -540,6 +564,31 @@ fn pe_flags_end(body: str) -> i64 {
         i += 1
     }
     -1
+}
+
+/// zsh's MULTSUB_PARAM_NAME case: `${${(P)name}...}`.  Returns the inner
+/// expansion text with the `P` flag removed (so the caller can look at the
+/// name-producing value), or "" when the inner expansion has no `(P)` flag.
+fn pe_nested_name_target(inner: str) -> str {
+    if inner.len() == 0 || inner.byte(0) != 40 { return "" }
+    let end = pe_flags_end(inner.clone())
+    if end <= 0 { return "" }
+    let fs = slice_str(inner.clone(), 1, end.to_u64())
+    if !fs.contains("P") { return "" }
+    let rest = slice_str(inner.clone(), end.to_u64() + 1, inner.len())
+    let out = std.bytes.Bytes.new()
+    out.push_byte(40)
+    let i: u64 = 0
+    let removed = false
+    while i < fs.len() {
+        let b = fs.byte(i)
+        if b == 80 && !removed { removed = true; i += 1; continue }
+        out.push_byte(b)
+        i += 1
+    }
+    out.push_byte(41)
+    out.push_str(rest)
+    bytes_to_str(out)
 }
 
 fn pe_lower_case(s: str) -> str {
@@ -1170,14 +1219,59 @@ fn pe_trim_find(pat: str, text: str, prefix: bool, longest: bool, flags: PeFlags
     (cut, n)
 }
 
+/// Remove the `#` / `#%` / `%` anchors zsh allows at the ends of a
+/// substitution pattern, reporting which anchors were present.
+fn pe_sub_anchors(p_in: str) -> (str, bool, bool) {
+    let p = p_in.clone()
+    let a_start = false
+    let a_end = false
+    if p.len() >= 2 && p.byte(0) == 35 && p.byte(1) == 37 {
+        a_start = true
+        a_end = true
+        p = slice_str(p, 2, p.len())
+    } else if p.len() > 0 && p.byte(0) == 35 {
+        a_start = true
+        p = slice_str(p, 1, p.len())
+    } else if p.len() > 0 && p.byte(0) == 37 {
+        a_end = true
+        p = slice_str(p, 1, p.len())
+    }
+    (p, a_start, a_end)
+}
+
+/// zsh fills `match`/`mbegin`/`mend` for `(#b)` and MATCH/MBEGIN/MEND for
+/// `(#m)` from the portion of `text` that a trim pattern matched.
+fn pe_trim_set_match_vars(mut env: core.Env, text: str, pat: str, start: i64, end: i64) {
+    let has_caps = pat.contains("(#b") || pat.contains("(#B")
+    let has_m = pat.contains("(#m)") || pat.contains("(#M)")
+    if !has_caps && !has_m { return }
+    let matched = logical_slice(text.clone(), start.to_u64(), end.to_u64())
+    if has_caps {
+        let cr = pe_match_caps_here(env.clone(), pat.clone(), matched.clone())
+        if cr.0 {
+            let mb: Vec<i64> = Vec.new<i64>()
+            let me: Vec<i64> = Vec.new<i64>()
+            for v in cr.2 { mb.push(v + start) }
+            for v in cr.3 { me.push(v + start) }
+            pe_apply_match_vars(mut env, cr.1, mb, me)
+        }
+    }
+    if has_m {
+        env.vars.insert("MATCH".clone(), core.Variable.Scalar { value: matched, exported: false, readonly: false })
+        env.vars.insert("MBEGIN".clone(), core.Variable.Scalar { value: "${start + 1}", exported: false, readonly: false })
+        env.vars.insert("MEND".clone(), core.Variable.Scalar { value: "${end}", exported: false, readonly: false })
+    }
+}
+
 /// Trimming supporting substring search `(S)`, longest/shortest, literal `e`.
-fn pe_apply_trim_full(text: str, op: str, pat_raw: str, flags: PeFlags) -> str {
+fn pe_apply_trim_full(mut env: core.Env, text: str, op: str, pat_raw: str, flags: PeFlags) -> str {
     let pat = pat_raw.clone()
     let n = logical_len(text.clone()).to_i64()
     let prefix = op == "#" || op == "##"
     let longest = op == "##" || op == "%%"
-    let m = pe_trim_find(pat, text.clone(), prefix, longest, flags.clone())
+    let m = pe_trim_find(pat.clone(), text.clone(), prefix, longest, flags.clone())
     if m.0 < 0 { return text.clone() }
+    pe_trim_set_match_vars(mut env, text.clone(), pat.clone(), m.0, m.1)
     if flags.substr_S || flags.I_set {
         let out = logical_slice(text.clone(), 0, m.0.to_u64())
         let tail = logical_slice(text.clone(), m.1.to_u64(), n.to_u64())
@@ -2442,9 +2536,10 @@ fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str,
     let pat0 = pat_raw.clone()
     let has_m = pat0.contains("(#m)") || pat0.contains("(#M)")
     let has_e = pat0.contains("(#e)")
-    let has_caps = pat0.contains("(#b") || pat0.contains("(#B")
-    let pat1 = if has_m { pat0.replace("(#m)", "").replace("(#M)", "") } else { pat0 }
-    let pat2 = pat1.replace("(#e)", "").replace("(#b)", "").replace("(#B)", "")
+    let has_caps = pat0.contains("(#b") || pat0.contains("(#B") || has_m || pat0.contains("(#M)")
+    let pat1 = if has_m { pat0.replace("(#m)", "") } else { pat0 }
+    let pat_cap = pat1.replace("(#e)", "")
+    let pat2 = pat_cap.replace("(#b)", "")
     let pat3 = pat2.replace("(#i)", "")
     let a_start = false
     let a_end = has_e
@@ -2460,7 +2555,9 @@ fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str,
         a_end = true
         p = slice_str(p, 1, p.len())
     }
-    let cap_pat = if has_caps { "(#b)${p}" } else { p.clone() }
+    // The capture pass needs the `(#b)` flag, so it uses the un-stripped
+    // pattern with the same anchors removed.
+    let cap_pat = pe_sub_anchors(pat_cap.clone()).0
     let repl0 = if has_m || has_caps { repl_raw.clone() } else { pe_expand_refs(mut env, repl_raw.clone(), .Double) }
     let longest = !flags.substr_S
     let n = src.len().to_i64()
@@ -3332,7 +3429,7 @@ fn pe_quote_q(env: core.Env, v: str, f: PeFlags) -> str {
     if f.q_count >= 4 { return pe_quote_dollar_single(v) }
     if f.q_count == 3 { return pe_quote_double(v) }
     if f.q_count == 2 { return pe_quote_single(v) }
-    if f.q_count == 1 { return pe_quote_backslash(v) }
+    if f.q_count == 1 { return pe_quote_backslash(env, v) }
     v.clone()
 }
 
@@ -3400,7 +3497,25 @@ fn pe_octal3(v: u64) -> str {
     out
 }
 
-fn pe_quote_backslash(v: str) -> str {
+fn pe_quote_bs_escape(env: core.Env, v: str, i: u64) -> bool {
+    let b = v.byte(i)
+    if b == 61 || b == 126 {
+        // zsh's quotestring(): '=' and '~' are only special at the start of
+        // the word (where equals and filename expansion apply), unless
+        // MAGIC_EQUAL_SUBST or EXTENDED_GLOB make them special elsewhere.
+        let magic_eq = option_is_true(env, "MAGIC_EQUAL_SUBST") || option_is_true(env, "magicequalsubst")
+        let ext_glob = option_is_true(env, "EXTENDED_GLOB") || option_is_true(env, "extendedglob")
+        let prev = if i > 0 { v.byte(i - 1) } else { 0 }
+        return i == 0 || (magic_eq && (prev == 61 || prev == 58)) || (b == 126 && ext_glob)
+    }
+    if b == 33 { return env.option_enabled("INTERACTIVE") }
+    b == 32 || b == 9 || b == 10 || b == 39 || b == 34 ||
+        b == 92 || b == 36 || b == 96 || b == 42 || b == 63 || b == 91 || b == 93 ||
+        b == 123 || b == 125 || b == 40 || b == 41 || b == 60 || b == 62 || b == 124 ||
+        b == 38 || b == 59 || b == 35 || b == 94
+}
+
+fn pe_quote_backslash(env: core.Env, v: str) -> str {
     if v.len() == 0 { return "''".clone() }
     let out = std.bytes.Bytes.with_capacity(v.len() + 8)
     let i: u64 = 0
@@ -3433,12 +3548,7 @@ fn pe_quote_backslash(v: str) -> str {
             i = c.end
             continue
         }
-        let b = v.byte(i)
-        let special = b == 32 || b == 9 || b == 10 || b == 13 || b == 39 || b == 34 ||
-            b == 92 || b == 36 || b == 96 || b == 42 || b == 63 || b == 91 || b == 93 ||
-            b == 123 || b == 125 || b == 40 || b == 41 || b == 60 || b == 62 || b == 124 ||
-            b == 38 || b == 59 || b == 35 || b == 126 || b == 33 || b == 61
-        if special { out.push_byte(92) }
+        if pe_quote_bs_escape(env, v.clone(), i) { out.push_byte(92) }
         out.push_str(v[i..c.end].clone())
         i = c.end
     }
@@ -3451,7 +3561,7 @@ fn pe_quote_pattern(v: str) -> str {
     while i < v.len() {
         let b = v.byte(i)
         if b == 42 || b == 63 || b == 91 || b == 93 || b == 40 || b == 41 || b == 124 ||
-           b == 60 || b == 62 || b == 126 || b == 35 || b == 94 || b == 92 || b == 33 || b == 123 || b == 125 {
+           b == 60 || b == 62 || b == 126 || b == 35 || b == 94 || b == 92 {
             out.push_byte(92)
         }
         out.push_byte(b)
@@ -3929,6 +4039,20 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
         basetext = slice_str(basetext, if mut_pos < basetext.len() { mut_pos + 1 } else { mut_pos }, basetext.len())
     }
     if nested_done {
+        // zsh sets MULTSUB_PARAM_NAME when the inner expansion carries (P):
+        // `${${(P)name}...}` treats the inner value as a parameter name and
+        // the outer instance does the fetch.  A name cannot be an array of
+        // more than one element, so zsh aborts with this error instead of
+        // silently using the first element.
+        if nested_inner.len() > 0 {
+            let name_target = pe_nested_name_target(nested_inner.clone())
+            if name_target.len() > 0 {
+                let raw = pe_eval_body(mut env, name_target, quote)?
+                if raw.is_array && raw.words.len() > 1 {
+                    fail core.ParseError { message: "parameter name reference used with array", line: 1 }
+                }
+            }
+        }
         // Apply remaining subscripts/modifiers/operators to inner value.
         let (subs, rest0) = pe_collect_subs(basetext)
         let rest = rest0
@@ -4948,7 +5072,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         if is_array {
             let out: Vec<str> = Vec.new<str>()
             for w in words {
-                let nv = pe_apply_trim_full(w.clone(), op.clone(), pat.clone(), flags.clone())
+                let nv = pe_apply_trim_full(mut env, w.clone(), op.clone(), pat.clone(), flags.clone())
                 if flags.include_M {
                     // (M) keeps matched part? for trim M includes matched portion in result
                     let cut = pe_trim_match(pat.clone(), w.clone(), false, op == "%" || op == "%%", op == "##" || op == "%%", false)
@@ -4962,7 +5086,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             }
             return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false , presplit: false }
         }
-        let nv = pe_apply_trim_full(val.clone(), op.clone(), pat.clone(), flags.clone())
+        let nv = pe_apply_trim_full(mut env, val.clone(), op.clone(), pat.clone(), flags.clone())
         if flags.include_M || flags.inc_B || flags.inc_E || flags.inc_N || flags.inc_R {
             let is_prefix = op == "#" || op == "##"
             let longest = op == "##" || op == "%%"
