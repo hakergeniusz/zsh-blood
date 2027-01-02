@@ -1,6 +1,0 @@
-Package {
-    name: "spike_capture"
-    entry: "spike_capture.main"
-    toolchain: "0.0.26"
-    caps: [.Process, .Stdio, .Env]
-}

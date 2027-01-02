@@ -1,2 +1,0 @@
-name=zsh
-echo ${#name}
