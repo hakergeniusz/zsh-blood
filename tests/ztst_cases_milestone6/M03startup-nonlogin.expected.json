@@ -1,0 +1,33 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M03startup-nonlogin",
+  "category": "M03startup",
+  "description": "ZDOTDIR startup order (non-login)",
+  "locale": "C",
+  "argv": [
+    "-c",
+    "print -r -- main:$-"
+  ],
+  "script": "",
+  "startup_files": {
+    ".zshenv": "print -r -- \"user:zshenv:$-\" >> \"$ZB_LOG\"",
+    ".zprofile": "print -r -- \"user:zprofile:$-\" >> \"$ZB_LOG\"",
+    ".zshrc": "print -r -- \"user:zshrc:$-\" >> \"$ZB_LOG\"",
+    ".zlogin": "print -r -- \"user:zlogin:$-\" >> \"$ZB_LOG\"",
+    ".zlogout": "print -r -- \"user:zlogout:$-\" >> \"$ZB_LOG\"",
+    ".profile": "print -r -- \"user:profile:$-\" >> \"$ZB_LOG\""
+  },
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "main:569X\n",
+    "stderr": "",
+    "startup_log": "user:zshenv:569X\n",
+    "stdout_b64": "bWFpbjo1NjlYCg==",
+    "stderr_b64": "",
+    "startup_log_b64": "dXNlcjp6c2hlbnY6NTY5WAo="
+  }
+}

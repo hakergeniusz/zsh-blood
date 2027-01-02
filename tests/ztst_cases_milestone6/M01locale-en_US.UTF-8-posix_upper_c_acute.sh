@@ -1,0 +1,1 @@
+[[ "Ć" == [[:upper:]] ]] && print Y || print N

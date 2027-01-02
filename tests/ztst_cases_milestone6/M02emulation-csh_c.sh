@@ -1,0 +1,1 @@
+emulate csh -c 'print -r -- ${options[csh_null_glob]}'; print -r -- ${options[csh_null_glob]}

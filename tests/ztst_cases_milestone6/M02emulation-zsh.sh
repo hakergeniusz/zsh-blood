@@ -1,0 +1,1 @@
+emulate zsh; print -r -- ${options[sh_word_split]} ${options[multibyte]} $-

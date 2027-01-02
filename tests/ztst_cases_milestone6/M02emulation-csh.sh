@@ -1,0 +1,1 @@
+emulate csh; print -r -- ${options[csh_null_glob]} ${options[sh_word_split]} ${options[multibyte]} $-

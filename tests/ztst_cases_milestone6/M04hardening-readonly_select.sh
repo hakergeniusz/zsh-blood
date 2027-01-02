@@ -1,0 +1,1 @@
+readonly x=1; print 2 | select x in a b; do break; done; print -r -- $x

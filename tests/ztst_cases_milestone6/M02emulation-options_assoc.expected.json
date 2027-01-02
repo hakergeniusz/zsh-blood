@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M02emulation-options_assoc",
+  "category": "M02emulation",
+  "description": "zsh/parameter options assoc",
+  "locale": "C",
+  "argv": [],
+  "script": "print -r -- ${+options} ${(t)options} ${options[shwordsplit]}",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "1 association-hide-hideval-special off\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "MSBhc3NvY2lhdGlvbi1oaWRlLWhpZGV2YWwtc3BlY2lhbCBvZmYK",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

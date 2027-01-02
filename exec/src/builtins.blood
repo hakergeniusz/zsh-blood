@@ -639,6 +639,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                 err.push("\n")
             }
         }
+        zshb_options_sync(mut env)
         return er(retval)
     }
     if name == "let" {

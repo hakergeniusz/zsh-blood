@@ -1,0 +1,1 @@
+emulate sh -c 'print -r -- ${options[sh_word_split]} $-'; print -r -- ${options[sh_word_split]} $-

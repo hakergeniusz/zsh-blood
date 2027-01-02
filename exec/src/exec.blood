@@ -1476,6 +1476,7 @@ pub fn init_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Proc
 pub fn init_interactive_env(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     init_env(mut env)
     env.options.insert("INTERACTIVE".clone(), true)
+    env.options.insert("ZLE".clone(), true)
     if !env.options.contains("MONITOR".clone()) && std.sys.Stdio.is_tty(0) {
         env.options.insert("MONITOR".clone(), true)
     }
@@ -2964,6 +2965,7 @@ pub fn run_script_state(mut env: core.Env, script: core.Script) -> ExecResult ne
 }
 
 fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
+    env.refresh_locale()
     zshb_modules_refresh(mut env)
     if env.option_enabled("NO_EXEC") && !env.option_enabled("INTERACTIVE") {
         let cmd_unwrapped = match cmd.clone() {
@@ -3264,6 +3266,10 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                         env.positional = pv
                     }
                 } else {
+                    if env.is_readonly(name.clone()) {
+                        let st = zshb_assign_fail(mut env, "${name}=${item}", "read-only variable: ${name}")
+                        return er_exit(st)
+                    }
                     env_set_scalar(mut env, name.clone(), item.clone(), false)
                 }
                 let br = zshb_run_loop_body(mut env, clone_command(std.Box.view(body)))
@@ -3296,7 +3302,7 @@ fn run_command(mut env: core.Env, cmd: core.Command) -> ExecResult needs { std.s
                 if !mut_matched {
                     for pat in arm.0.clone() {
                         let p = exec_expand_str(mut env, pat)
-                        if glob_match(p, w.clone()) {
+                        if glob_match_env(env.clone(), p, w.clone()) catch { _ => false } {
                             mut_matched = true
                             break
                         }
@@ -3693,12 +3699,12 @@ fn run_select(mut env: core.Env, var_name: str, words: Option<Vec<core.Word>>, b
         let reply = first.trim()
         env_set_scalar(mut env, "REPLY", reply.clone(), false)
         let sel = std.num.parse_u64(reply) catch { _ => 0 }
-        if sel >= 1 && sel <= items.len() {
-            let chosen = items.get_cloned(sel - 1) ?? ""
-            env_set_scalar(mut env, var_name.clone(), chosen.clone(), false)
-        } else {
-            env_set_scalar(mut env, var_name.clone(), "".clone(), false)
+        let chosen = if sel >= 1 && sel <= items.len() { items.get_cloned(sel - 1) ?? "" } else { "" }
+        if env.is_readonly(var_name.clone()) {
+            let st = zshb_assign_fail(mut env, "${var_name}=${chosen}", "read-only variable: ${var_name}")
+            return er_exit(st)
         }
+        env_set_scalar(mut env, var_name.clone(), chosen.clone(), false)
         let br = zshb_run_loop_body(mut env, clone_command(body))
         last = br.status
         env.status = last
@@ -3748,6 +3754,8 @@ fn clone_env(env: core.Env) -> core.Env {
         pid: env.pid,
         last_bg_pid: env.last_bg_pid,
         cwd: env.cwd.clone(),
+        locale_utf8: env.locale_utf8,
+        locale_tracked: env.locale_tracked,
     }
 }
 
@@ -3916,6 +3924,7 @@ fn env_set_scalar(mut env: core.Env, name: str, value: str, exported: bool) {
     }
     let ex = exported || was_exported
     env.vars.insert(name.clone(), core.Variable.Scalar { value: value.clone(), exported: ex, readonly: false })
+    env.refresh_locale()
 }
 
 fn env_get_scalar(env: core.Env, name: str) -> str needs { std.sys.Env, std.sys.Process } {
@@ -6887,12 +6896,15 @@ fn zshb_assign_prefix(env: core.Env, needle: str) -> str {
     "zsh-blood: "
 }
 
-fn zshb_assign_fail(env: core.Env, needle: str, msg: str) -> i32
+fn zshb_assign_fail(mut env: core.Env, needle: str, msg: str) -> i32
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty }
 {
     let prefix = zshb_assign_prefix(env, needle)
     let plan = make_redir_plan(mut env.clone(), [])
     emit_stream(plan.err, "${prefix}${msg}\n")
+    if !zshb_continue_on_error(env) {
+        zshb_set_i64(mut env, "__zshb_fatal_expand".clone(), 1)
+    }
     1
 }
 
@@ -6941,7 +6953,7 @@ fn zshb_eval_sub(mut env: core.Env, text: str) -> i64 {
 }
 
 fn zshb_scalar_index_assign(mut env: core.Env, old: str, sub: str, append: bool, rhs: str) -> str {
-    let len = zshb_char_len(old.clone()).to_i64()
+    let len = expand.loc_len(env.clone(), old.clone()).to_i64()
     match zshb_split_range(sub.clone()) {
         .Some(pair) => {
             let lo = zshb_eval_sub(mut env, pair.0)
@@ -6959,9 +6971,9 @@ fn zshb_scalar_index_assign(mut env: core.Env, old: str, sub: str, append: bool,
             if h < l { h = l }
             let l0 = (l - 1).to_u64()
             let h0 = h.to_u64()
-            let sel = zshb_char_slice(old.clone(), l0, h0)
+            let sel = expand.loc_slice(env.clone(), old.clone(), l0, h0)
             let repl = if append { "${sel}${rhs}" } else { rhs.clone() }
-            return "${zshb_char_slice(old.clone(), 0, l0)}${repl}${zshb_char_slice(old.clone(), h0, zshb_char_len(old.clone()))}"
+            return "${expand.loc_slice(env.clone(), old.clone(), 0, l0)}${repl}${expand.loc_slice(env.clone(), old.clone(), h0, expand.loc_len(env.clone(), old.clone()))}"
         }
         .None => {
             let idx0 = zshb_eval_sub(mut env, sub)
@@ -6982,9 +6994,9 @@ fn zshb_scalar_index_assign(mut env: core.Env, old: str, sub: str, append: bool,
                 return "${old}${rhs}"
             }
             let end = pos
-            let sel = zshb_char_slice(old.clone(), start, end)
+            let sel = expand.loc_slice(env.clone(), old.clone(), start, end)
             let repl = if append { "${sel}${rhs}" } else { rhs.clone() }
-            "${zshb_char_slice(old.clone(), 0, start)}${repl}${zshb_char_slice(old.clone(), end, zshb_char_len(old.clone()))}"
+            "${expand.loc_slice(env.clone(), old.clone(), 0, start)}${repl}${expand.loc_slice(env.clone(), old.clone(), end, expand.loc_len(env.clone(), old.clone()))}"
         }
     }
 }
@@ -7089,7 +7101,7 @@ fn zshb_store_scalar(mut env: core.Env, base: str, value: str, keep_attrs: str) 
 
 fn zshb_array_index_assign(mut env: core.Env, base: str, sub: str, append: bool, is_lit: bool, elems: Vec<str>, scalar_val: str, needle: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if env.is_readonly(base.clone()) {
-        return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+        return zshb_assign_fail(mut env, needle, "read-only variable: ${base}")
     }
     let old: Vec<str> = match env.vars.lookup(base.clone()) {
         .Some(core.Variable.Array { values, .. }) => values.clone(),
@@ -7174,7 +7186,7 @@ fn zshb_array_index_assign(mut env: core.Env, base: str, sub: str, append: bool,
             let idx_raw = zshb_eval_sub(mut env, sub)
             let zero_opt = env.option_enabled("KSH_ZERO_SUBSCRIPT")
             if !ksh && idx_raw == 0 && !zero_opt {
-                return zshb_assign_fail(env, needle, "${base}: assignment to invalid subscript range")
+                return zshb_assign_fail(mut env, needle, "${base}: assignment to invalid subscript range")
             }
             let idx = if !ksh && idx_raw == 0 && zero_opt { 1 } else { idx_raw }
             if ksh {
@@ -7258,14 +7270,14 @@ fn zshb_array_index_assign(mut env: core.Env, base: str, sub: str, append: bool,
 fn zshb_assoc_index_assign(mut env: core.Env, base: str, sub: str, append: bool, is_lit: bool, elems: Vec<str>, scalar_val: str, needle: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     let _ = env.vars.remove("__zshb_meta_${base}_unset")
     if env.is_readonly(base.clone()) {
-        return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+        return zshb_assign_fail(mut env, needle, "read-only variable: ${base}")
     }
     let sub_t = sub.trim()
     let is_slice = is_lit || sub_t.contains(",") || sub_t == "*" || sub_t == "@" ||
         sub_t.starts_with("(i") || sub_t.starts_with("(I") || sub_t.starts_with("(r") ||
         sub_t.starts_with("(R") || sub_t.starts_with("(K") || sub_t.starts_with("(k")
     if is_slice {
-        return zshb_assign_fail(env, needle, "${base}: attempt to set slice of associative array")
+        return zshb_assign_fail(mut env, needle, "${base}: attempt to set slice of associative array")
     }
     let key_clean = expand.expand_subscript_key(mut env, sub)
     let entries: Map<str, str> = match env.vars.lookup(base.clone()) {
@@ -7292,7 +7304,7 @@ fn zshb_assoc_index_assign(mut env: core.Env, base: str, sub: str, append: bool,
 
 fn zshb_array_literal_assign(mut env: core.Env, base: str, append: bool, elems: Vec<str>, needle: str) -> i32 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Tty } {
     if env.is_readonly(base.clone()) {
-        return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+        return zshb_assign_fail(mut env, needle, "read-only variable: ${base}")
     }
     let values: Vec<str> = Vec.new<str>()
     if append {
@@ -7609,7 +7621,7 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
     }
     let needle = zshb_assign_needle(raw_name.clone(), clone_word(w))
     if env.option_enabled("RESTRICTED") && (stripped == "PATH".clone() || stripped == "path".clone()) {
-        return zshb_assign_fail(env, needle, "${stripped}: restricted")
+        return zshb_assign_fail(mut env, needle, "${stripped}: restricted")
     }
     // Indexed or associative element assignment.
     if stripped.contains("[") && stripped.ends_with("]") {
@@ -7639,17 +7651,17 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
             return zshb_assoc_index_assign(mut env, base, sub_x, append, is_lit, elems, scalar_val, needle)
         }
         if ex_kind == 1 && is_lit {
-            return zshb_assign_fail(env, needle, "${base}: attempt to assign array value to non-array")
+            return zshb_assign_fail(mut env, needle, "${base}: attempt to assign array value to non-array")
         }
         let is_numeric = zshb_attr_has(env, base.clone(), "i")
             || zshb_attr_has(env, base.clone(), "E") || zshb_attr_has(env, base.clone(), "F")
         if ex_kind == 1 && is_numeric {
-            return zshb_assign_fail(env, needle, "attempt to add to slice of a numeric variable")
+            return zshb_assign_fail(mut env, needle, "attempt to add to slice of a numeric variable")
         }
         if ex_kind == 1 {
             // Scalar string character/substring assignment.
             if env.is_readonly(base.clone()) {
-                return zshb_assign_fail(env, needle, "read-only variable: ${base}")
+                return zshb_assign_fail(mut env, needle, "read-only variable: ${base}")
             }
             let old = match env.vars.lookup(base.clone()) {
                 .Some(core.Variable.Scalar { value, .. }) => value.clone(),
@@ -7660,7 +7672,7 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
                 let idx_raw = zshb_eval_sub(mut env, sub_t.clone())
                 let zero_opt = env.option_enabled("KSH_ZERO_SUBSCRIPT")
                 if idx_raw == 0 && !zero_opt {
-                    return zshb_assign_fail(env, needle, "${base}: assignment to invalid subscript range")
+                    return zshb_assign_fail(mut env, needle, "${base}: assignment to invalid subscript range")
                 }
             }
             let newval = zshb_scalar_index_assign(mut env, old, sub, append, scalar_val)
@@ -7676,7 +7688,7 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
     // Plain name assignment.
     let name = stripped
     if env.is_readonly(name.clone()) {
-        return zshb_assign_fail(env, needle, "read-only variable: ${name}")
+        return zshb_assign_fail(mut env, needle, "read-only variable: ${name}")
     }
     let ex_kind: i32 = match env.vars.lookup(name.clone()) {
         .Some(core.Variable.Assoc { .. }) => 3,
@@ -7695,7 +7707,7 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
             let parsed = parse_array_literal_entries(mut env, inner_kv.clone())
             let is_assoc_ex = match env.vars.lookup(name.clone()) { .Some(core.Variable.Assoc { .. }) => true, _ => zshb_attr_raw(env, name.clone()).contains("A") }
             let msg = zshb_assign_keyvals(mut env, name.clone(), append, parsed.0, is_assoc_ex, false, env.is_exported(name.clone()), env.is_readonly(name.clone()), zshb_attr_has(env, name.clone(), "l"))
-            if msg.len() > 0 { return zshb_assign_fail(env, needle, msg) }
+            if msg.len() > 0 { return zshb_assign_fail(mut env, needle, msg) }
             return 0
         }
     }
@@ -7729,7 +7741,7 @@ fn apply_assignment_raw(mut env: core.Env, raw_name: str, w: core.Word) -> i32
     if ex_kind == 3 {
         if lit_flag {
             if lit_elems.len() % 2 != 0 {
-                return zshb_assign_fail(env, needle, "bad set of key/value pairs for associative array")
+                return zshb_assign_fail(mut env, needle, "bad set of key/value pairs for associative array")
             }
             let entries: Map<str, str> = if append {
                 match env.vars.lookup(name.clone()) {
@@ -8002,6 +8014,7 @@ fn scope_restore_locals(mut env: core.Env, frame: u64, saved: core.Env) needs { 
                 .None => { let _ = env.vars.remove(key.clone()) }
             }
         }
+        zshb_options_sync(mut env)
     }
     let _ = env.vars.remove(restore_marker)
     let marker = "__zshb_locals_${frame}"
@@ -8840,8 +8853,12 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
             }
             let plan = make_redir_plan(mut env, sc.redirs)
             emit_stream(plan.err, "${prefix}${msg}\n")
-            zshb_set_i64(mut env, "__zshb_fatal_expand".clone(), 1)
-            let _ = fatal
+            // `:?`, bad substitution and similar fatal expansion errors still
+            // exit under CONTINUE_ON_ERROR; a plain unbound-variable error
+            // from NOUNSET does not.
+            if fatal || !zshb_continue_on_error(env) {
+                zshb_set_i64(mut env, "__zshb_fatal_expand".clone(), 1)
+            }
             env_set_scalar(mut env, "__zshb_try_expand_err".clone(), "1".clone(), false)
             if zshb_trap_depth(env) > 0 {
                 let rr = er_return(1)
@@ -8960,7 +8977,10 @@ fn run_simple(mut env: core.Env, sc: core.SimpleCmd) -> ExecResult needs { std.s
                 .None => normal.push(a.clone())
             }
         }
-        if normal.len() == 0 { return er(0) }
+        if normal.len() == 0 {
+            zshb_options_sync(mut env)
+            return er(0)
+        }
         return run_builtin_cmd(mut env, name.clone(), normal, sc.assigns, sc.redirs)
     }
 
@@ -11186,7 +11206,7 @@ fn run_builtin_cmd(mut env: core.Env, name: str, args: Vec<str>, assigns: Vec<(s
         let err = if res.message.len() > 0 { "${res.message}\n" } else { "" }
         emit_stream(plan.out, out)
         emit_stream(plan.err, err)
-        if name == "readonly" && res.message.contains("read-only variable") {
+        if res.message.contains("read-only variable") {
             return er_exit(res.status)
         }
         return er(res.status)
@@ -17672,6 +17692,7 @@ pub fn zshb_builtin_emulate(mut env: core.Env, args: Vec<str>, mut out: str, mut
         }
         let saved_admin = std.num.parse_i64(zshb_scalar(saved, "__zshb_sh_mode".clone())) catch { _ => 0 }
         zshb_set_i64(mut env, "__zshb_sh_mode".clone(), saved_admin)
+        zshb_options_sync(mut env)
         return r
     }
     zshb_install_emulation(mut env, norm.clone(), fully)
@@ -17682,6 +17703,7 @@ pub fn zshb_builtin_emulate(mut env: core.Env, args: Vec<str>, mut out: str, mut
         env.options.insert("LOCAL_TRAPS".clone(), true)
         env.options.insert("LOCAL_PATTERNS".clone(), true)
     }
+    zshb_options_sync(mut env)
     er(0)
 }
 

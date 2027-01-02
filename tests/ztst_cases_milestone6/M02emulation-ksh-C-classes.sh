@@ -1,0 +1,1 @@
+emulate ksh; [[ "Ż" == [[:upper:]] ]] && print Y || print N

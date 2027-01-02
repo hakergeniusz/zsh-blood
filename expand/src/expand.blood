@@ -132,15 +132,107 @@ fn logical_slice(s: str, lo: u64, hi: u64) -> str {
     bytes_to_str(out)
 }
 
+
+/// Length/slicing in `MB_CUR_MAX` mode. Under a single-byte locale (C/POSIX)
+/// zsh counts and indexes raw bytes rather than UTF-8 scalars; partial scalars
+/// are carried as U+E000..U+E07F sentinels so invalid bytes survive.
+fn push_internal_byte(mut out: std.bytes.Bytes, b: u8) {
+    if b < 128 {
+        out.push_byte(b)
+    } else {
+        push_utf8_cp(mut out, 0xE000 + (b.to_i64() - 128))
+    }
+}
+
+fn logical_byte_len(s: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = pg_char_at(s.clone(), i)
+        if c.end <= i { break }
+        if c.sentinel { n += 1 } else { n += c.end - i }
+        i = c.end
+    }
+    n
+}
+
+fn logical_byte_slice(s: str, lo: u64, hi: u64) -> str {
+    if lo >= hi { return "" }
+    let out = std.bytes.Bytes.new()
+    let bpos: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = pg_char_at(s.clone(), i)
+        if c.end <= i { break }
+        if c.sentinel {
+            if bpos >= lo && bpos < hi { out.push_str(s[i..c.end].clone()) }
+            bpos += 1
+        } else {
+            let blen = c.end - i
+            let token = s[i..c.end].clone()
+            if bpos >= lo && bpos + blen <= hi {
+                out.push_str(token)
+            } else {
+                let raw = std.bytes.of_str(token)
+                let k: u64 = 0
+                while k < blen {
+                    let at = bpos + k
+                    if at >= lo && at < hi { push_internal_byte(mut out, raw[k]) }
+                    k += 1
+                }
+            }
+            bpos += blen
+        }
+        i = c.end
+    }
+    bytes_to_str(out)
+}
+
+pub fn loc_len(env: core.Env, s: str) -> u64 {
+    if !env.locale_utf8 { return logical_byte_len(s) }
+    logical_len(s)
+}
+
+pub fn loc_slice(env: core.Env, s: str, lo: u64, hi: u64) -> str {
+    if !env.locale_utf8 { return logical_byte_slice(s, lo, hi) }
+    logical_slice(s, lo, hi)
+}
+
+pub fn loc_byte_at(env: core.Env, s: str, idx: u64) -> str {
+    if !env.locale_utf8 { return logical_byte_slice(s, idx, idx + 1) }
+    logical_byte_at(s, idx)
+}
+
+fn fl_chars_env(env: core.Env, s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if !env.locale_utf8 {
+        let raw = logical_byte_len(s.clone())
+        let k: u64 = 0
+        while k < raw {
+            out.push(logical_byte_slice(s.clone(), k, k + 1))
+            k += 1
+        }
+        return out
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = pg_char_at(s.clone(), i)
+        if c.end <= i { break }
+        out.push(s[i..c.end].clone())
+        i = c.end
+    }
+    out
+}
+
 fn get_value_len(env: core.Env, name: str) -> u64 {
     if str_eq(name, "@") || str_eq(name, "*") { return env.positional.len() }
     if str_eq(name, "#") { return logical_len("${env.positional.len()}") }
     if name.len() > 0 && is_digit(name.byte(0)) {
-        return logical_len(get_scalar(env, name.clone()))
+        return loc_len(env, get_scalar(env, name.clone()))
     }
     let .Some(v) = env.vars.lookup(name.clone()) else { return 0 }
     match v {
-        .Scalar { value, .. } => logical_len(value),
+        .Scalar { value, .. } => loc_len(env, value),
         .Array { values, .. } => values.len(),
         .Assoc { entries, .. } => entries.len(),
     }
@@ -401,6 +493,33 @@ fn decode_ansi_c_locale(s: str, posix_strings: bool, c_locale: bool, multibyte: 
     expand_raw_bytes_to_internal_split(out.into_vec())
 }
 
+/// zsh rejects `\uXXXX`/`\UXXXXXXXX` for codepoints outside the single-byte
+/// C/POSIX locale with `character not in range` instead of substituting `?`.
+fn ansi_c_locale_error(s: str, c_locale: bool) -> str {
+    if !c_locale { return "" }
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        if s.byte(i) == 92 && (s.byte(i + 1) == 117 || s.byte(i + 1) == 85) {
+            let want: u64 = if s.byte(i + 1) == 117 { 4 } else { 8 }
+            let cp: i64 = 0
+            let count: u64 = 0
+            let mut_j = i + 2
+            while mut_j < s.len() && count < want {
+                let hv = hex_val(s.byte(mut_j))
+                if hv < 0 { break }
+                cp = cp * 16 + hv
+                mut_j += 1
+                count += 1
+            }
+            if count > 0 && cp > 127 { return "character not in range" }
+            i = mut_j
+            continue
+        }
+        i += 1
+    }
+    ""
+}
+
 fn decode_ansi_c(s: str, posix_strings: bool) -> str {
     decode_ansi_c_locale(s, posix_strings, false, true)
 }
@@ -516,8 +635,8 @@ fn trim_glob_match(pat: str, pi: u64, text: str, ti: u64) -> bool {
     false
 }
 
-fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)> {
-    let n = logical_len(s)
+fn trim_find_match(env: core.Env, s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)> {
+    let n = loc_len(env, s.clone())
     let want_long = op == "##" || op == "%%"
     let suffix = op == "%" || op == "%%"
     if substr {
@@ -528,7 +647,7 @@ fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)
                 let mut_long: u64 = 0
                 let mut_e = st + 1
                 while mut_e <= n {
-                    if pattern_match(pat.clone(), logical_slice(s, st, mut_e)) {
+                    if pattern_match(pat.clone(), loc_slice(env, s, st, mut_e)) {
                         if mut_short is .None { mut_short = .Some(mut_e) }
                         mut_long = mut_e
                     }
@@ -548,7 +667,7 @@ fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)
             let mut_long: u64 = 0
             let mut_e = su + 1
             while mut_e <= n {
-                if pattern_match(pat.clone(), logical_slice(s, su, mut_e)) {
+                if pattern_match(pat.clone(), loc_slice(env, s, su, mut_e)) {
                     if mut_short is .None { mut_short = .Some(mut_e) }
                     mut_long = mut_e
                 }
@@ -566,7 +685,7 @@ fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)
         let mut_long: u64 = 0
         let mut_e = 1
         while mut_e <= n {
-            if pattern_match(pat.clone(), logical_slice(s, 0, mut_e)) {
+            if pattern_match(pat.clone(), loc_slice(env, s, 0, mut_e)) {
                 if mut_short is .None { mut_short = .Some(mut_e) }
                 mut_long = mut_e
             }
@@ -583,7 +702,7 @@ fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)
     let st: i64 = n.to_i64() - 1
     while st >= 0 {
         let su = st.to_u64()
-        if pattern_match(pat.clone(), logical_slice(s, su, n)) {
+        if pattern_match(pat.clone(), loc_slice(env, s, su, n)) {
             if mut_short is .None { mut_short = .Some(su) }
             mut_long_start = su
             mut_found_long = true
@@ -599,13 +718,13 @@ fn trim_find_match(s: str, pat: str, op: str, substr: bool) -> Option<(u64, u64)
 
 fn apply_trim(env: core.Env, s: str, op: str, pat: str, flags: str) -> str {
     let substr = flags.contains("S") || flags.contains("s")
-    let found = trim_find_match(s.clone(), pat.clone(), op.clone(), substr)
+    let found = trim_find_match(env, s.clone(), pat.clone(), op.clone(), substr)
     match found {
         .None => s.clone(),
         .Some(pair) => {
             let b0 = pair.0
             let e0 = pair.1
-            let unmatched = "${logical_slice(s.clone(), 0, b0)}${logical_slice(s.clone(), e0, logical_len(s.clone()))}"
+            let unmatched = "${loc_slice(env, s.clone(), 0, b0)}${loc_slice(env, s.clone(), e0, loc_len(env, s.clone()))}"
             let has_b = flags.contains("B")
             let has_e = flags.contains("E")
             let has_n = flags.contains("N")
@@ -630,7 +749,7 @@ fn apply_trim(env: core.Env, s: str, op: str, pat: str, flags: str) -> str {
                 }
                 if has_m {
                     if !first { out.push(" ") }
-                    out.push(logical_slice(s.clone(), b0, e0))
+                    out.push(loc_slice(env, s.clone(), b0, e0))
                     first = false
                 }
                 if has_r {
@@ -1918,17 +2037,17 @@ struct ScalarMatch {
     end_long: u64
 }
 
-fn scalar_find_matches(value: str, ss: SubSearch) -> Vec<ScalarMatch> {
+fn scalar_find_matches(env: core.Env, value: str, ss: SubSearch) -> Vec<ScalarMatch> {
     let out = Vec.new<ScalarMatch>()
-    let n = logical_len(value)
-    let plen = logical_len(ss.pat)
+    let n = loc_len(env, value.clone())
+    let plen = loc_len(env, ss.pat.clone())
     let start: u64 = 0
     while start < n {
         let mut_hit = false
         let short_e: u64 = 0
         let long_e: u64 = 0
         if ss.literal {
-            if start + plen <= n && logical_slice(value, start, start + plen) == ss.pat {
+            if start + plen <= n && loc_slice(env, value, start, start + plen) == ss.pat {
                 mut_hit = true
                 short_e = start + plen
                 long_e = start + plen
@@ -1936,7 +2055,7 @@ fn scalar_find_matches(value: str, ss: SubSearch) -> Vec<ScalarMatch> {
         } else {
             let mut_e = start + 1
             while mut_e <= n {
-                let cand = logical_slice(value, start, mut_e)
+                let cand = loc_slice(env, value, start, mut_e)
                 if pattern_match(ss.pat.clone(), cand) {
                     if !mut_hit { short_e = mut_e }
                     long_e = mut_e
@@ -1954,9 +2073,9 @@ fn scalar_find_matches(value: str, ss: SubSearch) -> Vec<ScalarMatch> {
 }
 
 fn scalar_select_match(env: core.Env, value: str, ss: SubSearch) -> Option<ScalarMatch> {
-    let all = scalar_find_matches(value.clone(), ss.clone())
+    let all = scalar_find_matches(env, value.clone(), ss.clone())
     let filtered = Vec.new<ScalarMatch>()
-    let n = logical_len(value)
+    let n = loc_len(env, value.clone())
     let start_min: i64 = if ss.b_pos > 0 { ss.b_pos - 1 } else if ss.b_pos < 0 { n.to_i64() + ss.b_pos } else { 0 }
     for m in all {
         if m.start0.to_i64() >= start_min { filtered.push(m.clone()) }
@@ -1977,7 +2096,7 @@ fn scalar_select_match(env: core.Env, value: str, ss: SubSearch) -> Option<Scala
 
 fn scalar_search_value(env: core.Env, value: str, sub: str) -> str {
     let ss = parse_sub_search(env, sub)
-    let n = logical_len(value).to_i64()
+    let n = loc_len(env, value.clone()).to_i64()
     if ss.mode == 2 || ss.mode == 3 {
         match scalar_select_match(env, value.clone(), ss.clone()) {
             .Some(m) => return std.text.show(m.start0 + 1),
@@ -1990,9 +2109,9 @@ fn scalar_search_value(env: core.Env, value: str, sub: str) -> str {
     match scalar_select_match(env, value.clone(), ss.clone()) {
         .Some(m) => {
             if ss.mode == 1 && ss.n_idx <= 0 {
-                return logical_slice(value, m.start0, m.start0 + 1)
+                return loc_slice(env, value, m.start0, m.start0 + 1)
             }
-            return logical_slice(value, m.start0, m.start0 + 1)
+            return loc_slice(env, value, m.start0, m.start0 + 1)
         },
         .None => "".clone(),
     }
@@ -2000,7 +2119,7 @@ fn scalar_search_value(env: core.Env, value: str, sub: str) -> str {
 
 fn scalar_search_endpoint(env: core.Env, value: str, sub: str, is_end: bool) -> i64 {
     let ss = parse_sub_search(env, sub)
-    let n = logical_len(value).to_i64()
+    let n = loc_len(env, value.clone()).to_i64()
     match scalar_select_match(env, value.clone(), ss.clone()) {
         .Some(m) => {
             if !is_end { return m.start0.to_i64() + 1 }
@@ -2067,10 +2186,10 @@ fn scalar_subscript(mut env: core.Env, value: str, idx_text: str) -> str fails {
         return words.get_cloned(z.to_u64()) ?? ""
     }
     let idx = eval_arith(env, idx_text)?
-    let n = logical_len(value).to_i64()
+    let n = loc_len(env, value.clone()).to_i64()
     let z = if idx > 0 { idx - 1 } else { n + idx }
     if z < 0 || z >= n { return "" }
-    logical_byte_at(value, z.to_u64())
+    loc_byte_at(env, value.clone(), z.to_u64())
 }
 
 /// Character range for a scalar subscript (`${s[2,4]}` -> bytes 2..=4).
@@ -2089,13 +2208,13 @@ fn scalar_range(mut env: core.Env, value: str, lo_text: str, hi_text: str) -> st
     } else {
         eval_arith(env, hi_text)?
     }
-    let n = logical_len(value).to_i64()
+    let n = loc_len(env, value.clone()).to_i64()
     if n <= 0 { return "" }
     if lo > n { return "" }
     let a = range_endpoint(lo, n)
     let b = range_endpoint(hi, n)
     if a > b { return "" }
-    logical_slice(value, a.to_u64(), (b + 1).to_u64())
+    loc_slice(env, value.clone(), a.to_u64(), (b + 1).to_u64())
 }
 
 /// zsh single-letter parameter modifiers `:l :u :h :t :r :e`. Returns `None`
@@ -2167,7 +2286,7 @@ fn apply_substring(env: core.Env, val: str, rest: str) -> str fails { core.Parse
         .None => slice_str(rest, 1, rest.len()),
     }
     let offset = eval_arith(env, offset_text)?
-    let len_i = logical_len(val).to_i64()
+    let len_i = loc_len(env, val.clone()).to_i64()
     let start_i = if offset < 0 { len_i + offset } else { offset }
     let start = if start_i < 0 { 0 } else if start_i > len_i { len_i } else { start_i }
     let end: i64 = match second_colon {
@@ -2185,7 +2304,7 @@ fn apply_substring(env: core.Env, val: str, rest: str) -> str fails { core.Parse
         .None => len_i,
     }
     if end <= start { return "".clone() }
-    logical_slice(val, start.to_u64(), end.to_u64())
+    loc_slice(env, val.clone(), start.to_u64(), end.to_u64())
 }
 
 fn mod_find_delim(s: str, pos: u64, delim: str) -> Option<u64> {
@@ -2274,6 +2393,9 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str, flags: str)
     if has_prefix(rest, ":?") {
         let msg = slice_str(rest, 2, rest.len())
         if val.len() == 0 {
+            env.vars.insert("__zshb_expand_fatal".clone(), core.Variable.Scalar {
+                value: "1".clone(), exported: false, readonly: false,
+            })
             if msg.len() > 0 { fail arith_err("${name}: $msg") }
             fail arith_err("${name}: parameter null or not set")
         }
@@ -2334,6 +2456,9 @@ fn apply_param_op(mut env: core.Env, val: str, name: str, rest: str, flags: str)
     if has_prefix(rest, "?") {
         let msg = slice_str(rest, 1, rest.len())
         if !env_is_set(env, name) {
+            env.vars.insert("__zshb_expand_fatal".clone(), core.Variable.Scalar {
+                value: "1".clone(), exported: false, readonly: false,
+            })
             if msg.len() > 0 { fail arith_err("${name}: $msg") }
             fail arith_err("${name}: parameter not set")
         }
@@ -2623,10 +2748,10 @@ fn fl_parse_flags(flags: str) -> FlagParsed {
     fp
 }
 
-fn fl_split_by(value: str, sep: str) -> Vec<str> {
+fn fl_split_by(env: core.Env, value: str, sep: str) -> Vec<str> {
     let out = Vec.new<str>()
     if sep.len() == 0 {
-        let cs = fl_chars(value)
+        let cs = fl_chars_env(env, value)
         let k: u64 = 0
         while k < cs.len() {
             out.push(cs.get_cloned(k) ?? "")
@@ -2642,7 +2767,7 @@ fn fl_split_by(value: str, sep: str) -> Vec<str> {
     let mut_found = false
     while k < nc {
         if starts[k] + sep.len() <= value.len() && fl_starts_at(value.clone(), starts[k], sep.clone()) {
-            let seg = logical_slice(value.clone(), cur_start, k)
+            let seg = loc_slice(env, value.clone(), cur_start, k)
             if seg.len() > 0 { out.push(seg) }
             k += sep_chars
             cur_start = k
@@ -2651,7 +2776,7 @@ fn fl_split_by(value: str, sep: str) -> Vec<str> {
         }
         k += 1
     }
-    let seg = logical_slice(value.clone(), cur_start, nc)
+    let seg = loc_slice(env, value.clone(), cur_start, nc)
     if seg.len() > 0 { out.push(seg) }
     let _ = mut_found
     out
@@ -2917,7 +3042,7 @@ fn apply_expand_flags(mut env: core.Env, flags: str, res_in: ParamResult, body: 
     let vals = Vec.new<str>()
     if fp.has_sep {
         for v in res_in.values.clone() {
-            let parts = fl_split_by(v.clone(), fp.sep.clone())
+            let parts = fl_split_by(env, v.clone(), fp.sep.clone())
             for p in parts { vals.push(p.clone()) }
         }
     } else {
@@ -3083,7 +3208,7 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
                 }
                 return one_param(std.text.show(mut_cnt), quoted)
             }
-            return one_param(std.text.show(logical_len(expanded)), quoted)
+            return one_param(std.text.show(loc_len(env, expanded)), quoted)
         }
         if flags.contains("w") {
             let raw = get_scalar(env, target.clone())
@@ -3117,7 +3242,7 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
                     .Some(pair) => scalar_range(mut env, sval, pair.0, pair.1)?,
                     .None => scalar_subscript(mut env, sval, sub.clone())?,
                 }
-                return one_param("${logical_len(picked)}", quoted)
+                return one_param("${loc_len(env, picked)}", quoted)
             },
             SubjData.Arr(avals) => {
                 if str_eq(sub, "@") || str_eq(sub, "*") {
@@ -3127,10 +3252,10 @@ fn expand_param_core(mut env: core.Env, body: str, quote: core.QuoteKind, flags:
                 if range is .Some(pr) {
                     let picked = array_range_values(mut env, avals, pr.0, pr.1)?
                     let joined = join_with_ifs(env, picked)
-                    return one_param("${logical_len(joined)}", quoted)
+                    return one_param("${loc_len(env, joined)}", quoted)
                 }
                 let sel = select_subscript(env, avals, sub.clone())
-                return one_param("${logical_len(sel)}", quoted)
+                return one_param("${loc_len(env, sel)}", quoted)
             },
             SubjData.Other => {
                 return one_param("0".clone(), quoted)
@@ -3436,6 +3561,10 @@ pub fn expand_word_mut(mut env: core.Env, w: core.Word) -> Vec<str> fails { core
                         if mut_loc.len() == 0 { mut_loc = env.get_scalar("LC_CTYPE") ?? "" }
                         if mut_loc.len() == 0 { mut_loc = env.get_scalar("LANG") ?? "" }
                         let c_locale = mut_loc == "C" || mut_loc == "POSIX"
+                        let range_err = ansi_c_locale_error(text, c_locale)
+                        if range_err.len() > 0 {
+                            fail core.ParseError { message: range_err, line: 0 }
+                        }
                         let decoded = decode_ansi_c_locale(text, posix_strings, c_locale, env.option_enabled("MULTIBYTE"))
                         let r = append_all(open, oact, decoded, true)
                         open = r.0

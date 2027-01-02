@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-POSIX-printf_width",
+  "category": "M01locale",
+  "description": "[POSIX] printf %s padding width under locale",
+  "locale": "POSIX",
+  "argv": [],
+  "script": "printf \"%2s|%-2s\\n\" \"ż\" \"a\"",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "ż|a \n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "xbx8YSAK",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

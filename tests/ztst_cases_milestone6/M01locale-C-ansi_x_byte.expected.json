@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-C-ansi_x_byte",
+  "category": "M01locale",
+  "description": "[C] ANSI-C \\x byte escape",
+  "locale": "C",
+  "argv": [],
+  "script": "print -r -- $'\\xFC'",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "�\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "/Ao=",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

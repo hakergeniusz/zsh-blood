@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M02emulation-unknown_mode",
+  "category": "M02emulation",
+  "description": "invalid emulation mode error",
+  "locale": "C",
+  "argv": [],
+  "script": "emulate nosuchmode",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

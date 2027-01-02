@@ -1,0 +1,34 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M03startup-login",
+  "category": "M03startup",
+  "description": "ZDOTDIR startup order (login)",
+  "locale": "C",
+  "argv": [
+    "-l",
+    "-c",
+    "print -r -- main:$-"
+  ],
+  "script": "",
+  "startup_files": {
+    ".zshenv": "print -r -- \"user:zshenv:$-\" >> \"$ZB_LOG\"",
+    ".zprofile": "print -r -- \"user:zprofile:$-\" >> \"$ZB_LOG\"",
+    ".zshrc": "print -r -- \"user:zshrc:$-\" >> \"$ZB_LOG\"",
+    ".zlogin": "print -r -- \"user:zlogin:$-\" >> \"$ZB_LOG\"",
+    ".zlogout": "print -r -- \"user:zlogout:$-\" >> \"$ZB_LOG\"",
+    ".profile": "print -r -- \"user:profile:$-\" >> \"$ZB_LOG\""
+  },
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "main:569Xl\n",
+    "stderr": "",
+    "startup_log": "user:zshenv:569Xl\nuser:zprofile:569Xl\nuser:zlogin:569Xl\n",
+    "stdout_b64": "bWFpbjo1NjlYbAo=",
+    "stderr_b64": "",
+    "startup_log_b64": "dXNlcjp6c2hlbnY6NTY5WGwKdXNlcjp6cHJvZmlsZTo1NjlYbAp1c2VyOnpsb2dpbjo1NjlYbAo="
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M03startup-emulate_sh_login",
+  "category": "M03startup",
+  "description": "sh emulation login .profile",
+  "locale": "C",
+  "argv": [
+    "--emulate",
+    "sh",
+    "-l",
+    "-c",
+    "print -r -- main:$-"
+  ],
+  "script": "",
+  "startup_files": {
+    ".zshenv": "print -r -- \"user:zshenv:$-\" >> \"$ZB_LOG\"",
+    ".zprofile": "print -r -- \"user:zprofile:$-\" >> \"$ZB_LOG\"",
+    ".zshrc": "print -r -- \"user:zshrc:$-\" >> \"$ZB_LOG\"",
+    ".zlogin": "print -r -- \"user:zlogin:$-\" >> \"$ZB_LOG\"",
+    ".zlogout": "print -r -- \"user:zlogout:$-\" >> \"$ZB_LOG\"",
+    ".profile": "print -r -- \"user:profile:$-\" >> \"$ZB_LOG\""
+  },
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "main:l\n",
+    "stderr": "",
+    "startup_log": "user:profile:l\n",
+    "stdout_b64": "bWFpbjpsCg==",
+    "stderr_b64": "",
+    "startup_log_b64": "dXNlcjpwcm9maWxlOmwK"
+  }
+}

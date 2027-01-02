@@ -1,0 +1,1 @@
+readonly x=1; for x in 2 3; do :; done; print -r -- $x

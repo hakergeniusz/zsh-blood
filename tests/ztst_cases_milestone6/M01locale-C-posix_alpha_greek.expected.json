@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-C-posix_alpha_greek",
+  "category": "M01locale",
+  "description": "[C] POSIX class alpha on Greek",
+  "locale": "C",
+  "argv": [],
+  "script": "[[ \"α\" == [[:alpha:]] ]] && print Y || print N",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "N\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "Tgo=",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

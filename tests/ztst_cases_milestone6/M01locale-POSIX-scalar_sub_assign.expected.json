@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-POSIX-scalar_sub_assign",
+  "category": "M01locale",
+  "description": "[POSIX] scalar subscript assignment under locale",
+  "locale": "POSIX",
+  "argv": [],
+  "script": "s=\"żółć\"; s[2]=X; print -r -- $s",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "�Xółć\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "xVjDs8WCxIcK",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

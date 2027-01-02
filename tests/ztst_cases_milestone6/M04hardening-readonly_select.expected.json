@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M04hardening-readonly_select",
+  "category": "M04hardening",
+  "description": "readonly select variable fails",
+  "locale": "C",
+  "argv": [],
+  "script": "readonly x=1; print 2 | select x in a b; do break; done; print -r -- $x",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "1) a  2) b  \n?# <WORK>/case.sh:1: read-only variable: x\n",
+    "startup_log": "",
+    "stdout_b64": "",
+    "stderr_b64": "MSkgYSAgMikgYiAgCj8jIDxXT1JLPi9jYXNlLnNoOjE6IHJlYWQtb25seSB2YXJpYWJsZTogeAo=",
+    "startup_log_b64": ""
+  }
+}

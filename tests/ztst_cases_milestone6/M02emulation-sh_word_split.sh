@@ -1,0 +1,1 @@
+emulate sh; x="a b  c"; print -r -- ${x}

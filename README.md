@@ -59,14 +59,19 @@ exclusions are in [`docs/ztst/`](docs/ztst/) and the historical record in
 
 **This is not yet a full daily-driver zsh replacement.** Non-interactive core
 behaviour is strong on the locked corpora, stage 3 is complete at 667/667 extracted cases, and an interactive REPL backed by the
-[`lineedit`](lineedit/README.md) package is available on a TTY. Still
+[`lineedit`](lineedit/README.md) package is available on a TTY. The
+milestone 6 locale/emulation/startup/hardening matrix is green at 178/178
+(including zwc startup files, dynamic `LC_ALL`/`LC_CTYPE`/`LANG` handling and
+hidden internal shell state). Still
 incomplete: stage-6 module candidate
-parity, stage-7 interactive/PTY candidate parity (0/314 measured baseline;
-the missing `zsh/zpty` module blocks all 314, with ZLE/bindkey/compsys gaps
-behind it), the full
-`W`/`X`/`Y` history, job-control, ZLE, and compsys suites, full sh/ksh/POSIX
-emulation and complete startup-file semantics, and broad multibyte/locale
-behaviour. Compsys builtins are now on `main`, but they are a practical subset
+parity (230/278), stage-7 interactive/PTY candidate parity (the current
+`zsh/zpty` builtin is an in-process line-buffer stub rather than a real
+kernel PTY child, so the ZLE/bindkey/compsys-driven stage-7 corpus is not
+green yet), the full
+`W`/`X`/`Y` history, job-control, ZLE, and compsys suites, remaining
+sh/ksh/POSIX emulation edges, the `zsh/newuser` module, and broader
+multibyte/locale behaviour beyond the audited matrix. Compsys builtins are
+now on `main`, but they are a practical subset
 rather than the full zsh completion system. See [`Limitations`](#limitations)
 and [`PLAN.md`](PLAN.md).
 
@@ -357,15 +362,23 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
 
 ## Limitations
 
-- **Parity is partial and measured per corpus.** Stage 3 is complete at 667/667 extracted cases (timeout 10 on `8c6032d`); stage 6 extracted 278 oracle-validated `V`-module
-  cases (92/278 candidate pass at timeout 5) with candidate parity still
-  active, stage 7 extracted 314 interactive/PTY cases (oracle-validated
-  314/314, candidate baseline **0/314** at timeout 15 on `09c6d42`, all
-  blocked by missing `zsh/zpty` plus downstream ZLE/bindkey/compsys gaps), and
+- **Parity is partial and measured per corpus.** Stage 3 is complete at 667/667 extracted cases (timeout 10 on `8c6032d`); the milestone 6
+  locale/emulation/startup/hardening matrix is **178/178** on
+  `feat/milestone6-hardening` (2027-01-02, oracle self-check 178/178 with the
+  same locale fixture); stage 6 extracted 278 oracle-validated `V`-module
+  cases (**230/278** candidate pass at timeout 5 on that branch, determinism
+  278/278) with candidate parity still active, stage 7 extracted 314
+  interactive/PTY cases (oracle-validated 314/314, candidate baseline
+  **0/314** at timeout 15 on `09c6d42`, all blocked by missing real
+  `zsh/zpty` PTY spawning plus downstream ZLE/bindkey/compsys gaps), and
   the `W02`/`W03` job-control blocks remain excluded from stage 5. Passing the
   extracted suites is not a claim of full zsh 5.9.3 compatibility; see
   [`docs/parity.md`](docs/parity.md) and the
-  generated matrix exclusions.
+  generated matrix exclusions. Host note: the milestone 6 matrix was measured
+  on a machine with installed zsh 5.9.2 and no system `pl_PL.UTF-8`; its
+  UTF-8 locales were generated with `localedef` into a private `LOCPATH`, and
+  the stage-4 `D01prompt-01` sidecar hostname mismatch (`acer-archlinux` vs
+  `bad-computer`) fails identically on pristine baseline `4d940ba`.
 - **Interactive editing is not full ZLE/compsys.** `lineedit` covers Alt/Meta
   word movement, kill ring, transpose, quoted insert, overwrite mode, reverse
   history search, bracketed paste, Unicode display width, horizontal scrolling,
@@ -405,20 +418,30 @@ python3 tools/fuzz_diff.py --candidate out/zsh-blood --oracle /usr/bin/zsh \
   line is being edited, and independent per-stage pipeline wait statuses.
   `zmodload` and core zsh modules (`zsh/main`, `zsh/parameter`,
   `zsh/mathfunc`, `zsh/datetime`, `zsh/stat`, `zsh/system`, `zsh/zutil`) are
-  implemented in-process; loadable modules such as `zpty`, `pcre`, `db/gdbm`,
-  `zsh/regex`, and `zsh/zprof` are not, so stage-6 `V`-module candidate parity
-  is still active. `A09` zwc plus `Z01`-`Z03` helpers are covered by stage 5.
+  implemented in-process; `zregexparse`, a PCRE-subset `pcre`, in-process
+  `db/gdbm` tied arrays, and an in-process `zpty` (line-buffer stub, not a
+  kernel PTY child) exist as partial loadable-module support, so stage-6
+  `V`-module candidate parity is still active at **230/278** and real
+  `zpty` PTY spawning remains a stage-7 blocker. `A09` zwc plus `Z01`-`Z03`
+  helpers are covered by stage 5.
 - **Startup files and emulation are partial.** Native zsh global/user
   `zshenv`/`zprofile`/`zshrc`/`zlogin`/`zlogout` ordering, `ZDOTDIR`, `-f`,
-  `-d`, `-l`, `-n`, interactive login logout, and the sh/ksh `/etc/profile` +
+  `-d`, `-l`, `-n`, interactive login logout, zwc precompiled startup files
+  (used when newer than source), and the sh/ksh `/etc/profile` +
   `.profile` + `$ENV` startup/logout branch with Bourne option letters and
-  `$-` are implemented. Still missing: zwc precompiled startup files and the
+  `$-` are implemented. The milestone 6 matrix (178/178) covers five locales
+  (`C`, `POSIX`, `C.UTF-8`, `en_US.UTF-8`, `pl_PL.UTF-8`), `emulate`
+  `zsh`/`sh`/`ksh`/`csh` defaults and `-R`/`-o`/`+o`/`-c` forms, startup
+  ordering, and hardening edge cases; `LC_ALL`/`LC_CTYPE`/`LANG` assignments
+  after startup update multibyte mode dynamically. Still missing: the
   `zsh/newuser` module, plus full sh/ksh/POSIX emulation edge cases, locale/
-  multibyte edge cases, and complete signal/job semantics. Global config uses
-  `/etc/zsh` when present, else `/etc`; sh/ksh uses `/etc/profile` and
-  `/etc/suid_profile`. Tests inject temporary etc directories for the global
-  profile paths and do not modify host `/etc`; PTY login cases also exercise
-  the host `/etc/profile` alongside temporary `HOME` fixtures.
+  multibyte edge cases beyond the matrix, and complete signal/job semantics.
+  Global config uses `/etc/zsh` when present, else `/etc`; sh/ksh uses
+  `/etc/profile` and `/etc/suid_profile`. Tests inject temporary etc
+  directories for the global profile paths and do not modify host `/etc`;
+  PTY login cases also exercise the host `/etc/profile` alongside temporary
+  `HOME` fixtures. On hosts without system UTF-8 locales, run the matrix with
+  a `localedef`-generated tree via `LOCPATH` (as `docs/parity.md` does).
 - **Drop-in caveats.** Treat this as an actively developed parity project, not
   a certified drop-in replacement for `/usr/bin/zsh`. Command failures outside
   the tested corpora may differ in wording, status, or unsupported features.

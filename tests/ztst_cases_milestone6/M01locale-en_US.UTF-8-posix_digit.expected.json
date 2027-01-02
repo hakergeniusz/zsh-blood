@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-en_US.UTF-8-posix_digit",
+  "category": "M01locale",
+  "description": "[en_US.UTF-8] POSIX class digit",
+  "locale": "en_US.UTF-8",
+  "argv": [],
+  "script": "[[ \"2\" == [[:digit:]] ]] && print Y || print N",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Y\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "WQo=",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

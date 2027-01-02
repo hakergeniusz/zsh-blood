@@ -54,6 +54,22 @@ pub fn zshb_modules_bootstrap(mut env: core.Env) {
         }
         core.write_loaded_modules(mut env, out)
     }
+    zshb_options_sync(mut env)
+}
+
+/// Keep the `options` associative array in sync with live option state.
+/// zsh exposes `options` by default (zsh/parameter is autoloaded), so scripts
+/// query it without an explicit zmodload.
+pub fn zshb_options_sync(mut env: core.Env) {
+    let om = Map.new<str, str>()
+    for canon in core.known_option_names() {
+        let key = core.option_compact_name(canon.clone())
+        let val = if env.option_enabled(canon.clone()) { "on" } else { "off" }
+        om.insert(key, val.clone())
+    }
+    env.vars.insert("options".clone(), core.Variable.Assoc {
+        entries: om, exported: false, readonly: false,
+    })
 }
 
 fn mod_feature_is_enabled(env: core.Env, module: str, feature: str) -> bool {
@@ -408,6 +424,9 @@ pub fn zshb_module_param_owned(env: core.Env, name: str) -> bool {
 }
 
 pub fn zshb_modules_refresh(mut env: core.Env) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // `options` is synced at bootstrap and after option-mutating builtins
+    // (setopt/unsetopt/emulate), not on every command: rebuilding a ~200-entry
+    // associative array twice per simple command dominated loop runtime.
     if zshb_scalar(env, "__zshb_trap_depth".clone()) != "0" && zshb_scalar(env, "__zshb_trap_depth".clone()).len() > 0 {
         // A DEBUG/ZERR trap already provides its own functrace view.
         return

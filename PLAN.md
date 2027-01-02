@@ -67,7 +67,8 @@ parity fixes (`9e5fb23`), the stage-3 glob/procsubst/POSIX cluster
 | Stage 3 extracted ztst (19 files) | **667/667** | complete at timeout 10 (`8c6032d`, PR #1) |
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
-| Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions; repeat-run determinism 275/278 at `35db9fa` | parity active |
+| Stage 6 `V` modules / `P01` | **230/278** at timeout 5 on `feat/milestone6-hardening` (2027-01-02; 48 remaining, determinism 278/278; was 92/278 at `09c6d42`); 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions | parity active |
+| Milestone 6 locale/emulation/startup/hardening matrix (`tests/ztst_cases_milestone6/`) | **178/178** pass (`M01locale` 135/135, `M02emulation` 23/23, `M03startup` 12/12, `M04hardening` 8/8), Blood 0.0.26, 2027-01-02; oracle self-check 178/178 with the same `LOCPATH` fixture | complete for the audited matrix; see `docs/ztst/matrix-milestone6.md` |
 | Stage 7 interactive/PTY corpus (`W02`/`W03`, `X02`-`X04`, `Y01`-`Y03`) | **0/314** candidate pass at timeout 15; W02 0/11, W03 0/3, X02 0/94, X03 0/9, X04 0/12, Y01 0/30, Y02 0/58, Y03 0/97; all blocked by missing `zsh/zpty` | baseline measured, active |
 | Interactive REPL / `lineedit` | `lineedit` v2 in REPL with completion-package Tab completion (quoting/escape, tilde, commands, grouped listings, menu cycling), compsys builtins (`compinit`/`compdef`/`compadd`/`compset`, `_files`/`_directories`/`_commands`/`_arguments` helpers) and compdef function execution; PTY smoke + completion PTY + compsys PTY + job control PTY + job-control polish PTY green | active |
 | Interactive `read` + `fc` | TTY `read` through `lineedit` (prompt/editing/`-s`/`-q`/`-k`, cooked fallback off-TTY), `fc -l` ranges/`-n`/`-r`/`-m`, `fc -s` substitution/re-execution, `fc -e` editor, REPL history seeding; Blood unit tests + `app/tests/pty_read_fc.py` | active |
@@ -177,6 +178,15 @@ historical record and reproducible commands.
   escaping, tilde, hidden files, grouped listings, repeated-Tab menu cycling)
   with candidate dedupe/sorting no longer quadratic. Covered by Blood adapter
   tests, `app/tests/pty_completion.py`, and the PTY smoke suite.
+- **Milestone 6 locale/emulation/startup/hardening matrix.** Branch
+  `feat/milestone6-hardening` adds `tools/milestone6_matrix.py` and 178
+  oracle-validated cases under `tests/ztst_cases_milestone6/` covering five
+  locales, emulation modes (`zsh`/`sh`/`ksh`/`csh`), startup files/zwc, and
+  drop-in hardening. Candidate parity is **178/178**; the generated report is
+  `docs/ztst/matrix-milestone6.{md,json}`. Dynamic locale tracking, hidden
+  internal state, `CONTINUE_ON_ERROR` assignment handling, and options-map
+  synchronization at bootstrap/mutation are included. `zsh/newuser` remains
+  unimplemented (documented limitation).
 
 ## Active milestones and stop conditions
 
@@ -278,14 +288,33 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 6: Startup, emulation, locales, and drop-in hardening
 
-- **Status:** native zsh startup/logout ordering, CLI option flow, and the
-  sh/ksh (`/etc/profile`, `$HOME/.profile`, expanded `$ENV`, Bourne option
-  letters and `$-`) startup branch are implemented on `main` (`5b4edc0`);
-  `blood test` is 540 passed and the PTY startup gate compares sh/ksh
-  invocation paths against `/usr/bin/zsh`.
-- **Gap:** zwc precompiled startup files and the `zsh/newuser` module are not
-  implemented; full sh/ksh/POSIX emulation edge cases, multibyte/UTF-8 locale
-  edge cases, and broader signal/control behaviour remain incomplete.
+- **Status:** **complete for the audited 178-case matrix** on branch
+  `feat/milestone6-hardening` (2027-01-02, Blood 0.0.26): `tools/milestone6_matrix.py
+  validate` reports **178/178 pass** (`M01locale` 135/135, `M02emulation`
+  23/23, `M03startup` 12/12, `M04hardening` 8/8); oracle self-check 178/178
+  with the same locale fixture (`LOCPATH` built with `localedef` for
+  `C.UTF-8`, `en_US.UTF-8`, `pl_PL.UTF-8`; see
+  `docs/ztst/matrix-milestone6.md`). Native zsh startup/logout ordering, CLI
+  option flow, sh/ksh `/etc/profile` + `.profile` + `$ENV` startup, zwc
+  precompiled startup files (`.zshenv.zwc` newer than source), and hidden
+  internal state are covered. Locale-aware scalar lengths/slices, subscripts,
+  `${(s::)}`, printf widths, POSIX classes in `[[ ]]`/`case`, and ANSI-C
+  escapes follow `LC_ALL`/`LC_CTYPE`/`LANG` dynamically, including assignments
+  after startup; `CONTINUE_ON_ERROR` lets failed assignments continue while
+  `:?`/bad substitution stay fatal; readonly `for`/`select` variables fail
+  cleanly; `${+__zshb_*}`/user expansions do not see internal shell markers.
+  Regression gates on the same binary: corpus 137/137, mandatory 209/209,
+  next-stage 300/300, A01/A02/A05 163/163, stage 3 667/667, stage 4 165/166
+  (only `D01prompt-01` fails because the sidecar captured host `%M`/`%m`
+  as `acer-archlinux`; the pristine baseline `4d940ba` fails identically on
+  this host `bad-computer`), stage 5 23/23, PTY smoke/completion/compsys/
+  job-control/polish green.
+- **Remaining gaps / exclusions:** the `zsh/newuser` module is not
+  implemented; full locale collation/width beyond the audited cases and
+  untested sh/ksh/POSIX emulation edges remain documented limitations in
+  `README.md`. Host note: this machine ships zsh 5.9.2 while sidecars were
+  captured with zsh 5.9.3; the matrix oracle self-check passes 178/178 on the
+  installed oracle with the generated locales.
 - **Scope:** startup file matrix, emulation mode differences, locale-aware
   string/cell-width and pattern handling, diagnostics/drop-in compatibility,
   and hardening security/edge findings from

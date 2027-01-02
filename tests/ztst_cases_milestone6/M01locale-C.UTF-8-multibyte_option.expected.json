@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-C.UTF-8-multibyte_option",
+  "category": "M01locale",
+  "description": "[C.UTF-8] MULTIBYTE option under locale",
+  "locale": "C.UTF-8",
+  "argv": [],
+  "script": "print -r -- ${options[multibyte]}",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "on\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "b24K",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

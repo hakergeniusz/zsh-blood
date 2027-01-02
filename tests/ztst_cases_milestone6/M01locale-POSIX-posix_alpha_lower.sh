@@ -1,0 +1,1 @@
+[[ "ż" == [[:alpha:]] ]] && print Y || print N

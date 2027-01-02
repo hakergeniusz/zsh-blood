@@ -1,0 +1,1 @@
+emulate sh -o nolocaloptions; print -r -- ${options[local_options]} ${options[sh_word_split]} $-

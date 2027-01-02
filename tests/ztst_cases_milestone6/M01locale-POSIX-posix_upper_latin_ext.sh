@@ -1,0 +1,1 @@
+[[ "Ż" == [[:upper:]] ]] && print Y || print N

@@ -1,0 +1,1 @@
+zmodload zsh/parameter; print -r -- ${+options}

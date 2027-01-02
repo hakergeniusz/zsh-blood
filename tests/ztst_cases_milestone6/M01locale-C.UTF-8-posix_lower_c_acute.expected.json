@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-C.UTF-8-posix_lower_c_acute",
+  "category": "M01locale",
+  "description": "[C.UTF-8] POSIX class lower on U+0107",
+  "locale": "C.UTF-8",
+  "argv": [],
+  "script": "[[ \"ć\" == [[:lower:]] ]] && print Y || print N",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "Y\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "WQo=",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

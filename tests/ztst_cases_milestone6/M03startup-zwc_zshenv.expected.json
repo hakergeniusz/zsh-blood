@@ -1,0 +1,28 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M03startup-zwc_zshenv",
+  "category": "M03startup",
+  "description": "precompiled .zshenv.zwc is used when newer than source",
+  "locale": "C",
+  "argv": [
+    "-c",
+    "print -r -- main:$ZB_ZWC"
+  ],
+  "script": "",
+  "startup_files": {
+    ".zshenv": "ZB_ZWC=source; print -r -- from_source >> \"$ZB_LOG\""
+  },
+  "setup": "zcompile_zshenv",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "main:source\n",
+    "stderr": "",
+    "startup_log": "from_source\n",
+    "stdout_b64": "bWFpbjpzb3VyY2UK",
+    "stderr_b64": "",
+    "startup_log_b64": "ZnJvbV9zb3VyY2UK"
+  }
+}

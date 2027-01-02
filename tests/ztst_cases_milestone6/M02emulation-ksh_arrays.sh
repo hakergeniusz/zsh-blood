@@ -1,0 +1,1 @@
+emulate ksh; a=(x y z); print -r -- ${a[0]} ${a[1]} ${#a}

@@ -645,7 +645,11 @@ fn parse_dollar_part(text: str, i: u64, n: u64, line: u64, quote: core.QuoteKind
                     continue
                 }
             }
-            if bj == 40 { depth = depth + 1; j = j + 1; continue }
+            if bj == 40 {
+                if case_depth == 0 { depth = depth + 1 }
+                j = j + 1
+                continue
+            }
             if bj == 41 {
                 if case_depth > 0 {
                     // `case` pattern terminator: not the end of $(...).
