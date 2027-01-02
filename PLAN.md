@@ -34,7 +34,10 @@ gaps.
    keeps zsh notices. Do not copy GPL-only optional completion code. Do not
    claim a clean-room implementation or audit was not performed.
 
-## Current state (measured on `main` `09c6d42`, 2026-12-31)
+## Current state (measured on `main` `8c6032d`, 2027-01-02)
+
+`8c6032d` merges PR #1 and completes the 667-case stage-3 corpus. The
+paragraph below retains the preceding `09c6d42` feature summary.
 
 `main` at `09c6d42` (shell code identical to `35db9fa`, plus CI corpus
 coverage `03ad667`) includes the stage-4 follow-up (`be5ba17`), the stage-6
@@ -61,7 +64,7 @@ parity fixes (`9e5fb23`), the stage-3 glob/procsubst/POSIX cluster
 | Mandatory extracted ztst `A03/A04/A06/A07` | 209/209 | green |
 | Next-stage extracted ztst `B03/C01/C02/C04/D08/D09` | 300/300 | green |
 | `A01/A02/A05` extracted ztst | 163/163 | green |
-| Stage 3 extracted ztst (19 files) | 623/667 | active, 44 remaining (timeout 5) |
+| Stage 3 extracted ztst (19 files) | **667/667** | complete at timeout 10 (`8c6032d`, PR #1) |
 | Stage 4 extracted ztst (6 files) | 166/166 | green (timeout 5) |
 | Stage 5 extracted ztst (`A09`, `Z01`-`Z03`) | 23/23 | green; 14 `W02`/`W03` blocks excluded (extracted in stage 7) |
 | Stage 6 `V` modules / `P01` | 92/278 at timeout 5; 278 extracted cases, oracle 278/278 at `a6b3fc9`; 14 exclusions; repeat-run determinism 275/278 at `35db9fa` | parity active |
@@ -183,13 +186,16 @@ the measured numbers are recorded in `docs/parity.md`.
 
 ### Milestone 1: Finish stage 3 (`B01`/`B02`/`B04`-`B13`, `D02`-`D06`, `E01`, `E03`)
 
-- **Gap:** 623/667 pass at timeout 5 (510/667 at `1a51237`; 501/667 at
-  `c41a544`); 44 failures remain across the residual stage-3 clusters. Any
-  further cluster work is in flight on other branches.
-- **Stop condition:** `python3 tools/ztst_matrix_stage3.py validate --shell
+- **Status:** complete on `main` `8c6032d` (2027-01-02, PR #1). The final
+  matrix run reports **667/667 pass, 0 fail, 0 missing** at timeout 10.
+  `blood check` is green; the merged tree passed **584/584** Blood tests in CI
+  and locally before merge. The 137 differential, 209 mandatory, 300 next-stage,
+  163 A01/A02/A05, 166 stage-4, and 23 stage-5 gates were re-run locally after
+  the merge and remained green.
+- **Stop condition met:** `python3 tools/ztst_matrix_stage3.py validate --shell
   "$PWD/out/zsh-blood" --timeout 10` reports 667/667 on `main`, with the 9
-  documented exclusions unchanged and zero regressions in the 137/209/300/163
-  gates and `blood test`.
+  documented upstream exclusions unchanged and no regressions in the locked
+  gates or `blood test`.
 
 ### Milestone 2: Finish stage 4 (`C03`, `C05`, `D01`, `D07`, `E02`, `W01`)
 
