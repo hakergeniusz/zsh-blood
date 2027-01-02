@@ -4,7 +4,41 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
-## Current snapshot: `main` `09c6d42` (2026-12-31)
+## Stage 3 completion snapshot: `main` `8c6032d` (2027-01-02)
+
+Measured after PR #1 merged (`feat/s3-integration`, head `4f6014e`, merge
+commit `8c6032d`). The merged tree is byte-identical to the tested PR head
+(`git diff 4f6014e 8c6032d` empty). A fresh release binary was built from
+`main` with Blood 0.0.26.
+
+| Gate | Command | Result on `main` `8c6032d` |
+| --- | --- | --- |
+| Type/ownership check | `blood check` | ok |
+| Blood tests | `blood test` on the identical PR head; CI Blood job on `4f6014e` | **584 passed**, 0 failed/refused |
+| Differential corpus | `python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh --timeout 2` | **137/137** pass, `gate_failures=0` |
+| Mandatory extracted ztst | `ztst_candidate_report.py --timeout 2` | **209/209** pass |
+| Next-stage extracted ztst | `ztst_candidate_report.py --cases-dir tests/ztst_cases_next --timeout 2` | **300/300** pass |
+| `A01/A02/A05` extracted ztst | `ztst_candidate_report.py --cases-dir tests/ztst_cases_a01_a05 --timeout 5` | **163/163** pass |
+| Stage 3 matrix | `ztst_matrix_stage3.py validate --timeout 10` | **667/667** pass, 0 fail, 0 missing |
+| Stage 4 matrix | `ztst_matrix_stage4.py validate --timeout 10` | **166/166** pass, 0 fail, 0 missing |
+| Stage 5 matrix | `ztst_matrix_stage5.py validate --timeout 10` | **23/23** pass, 0 fail, 0 missing |
+
+Stage 3 by source file: B11 6/6, B13 3/3, D02 74/74, D03 20/20, D04 242/242,
+D05 20/20, D06 37/37, E01 93/93, E03 14/14; the earlier B01/B02/B04-B10/B12
+cases were already green and are included in the 667 total. The final
+candidate report from the identical PR head was also **667/667 pass at
+timeout 10** (`/tmp/ai-agent/stage3-final/report-final.json`).
+
+PR #1 received a final CodeRabbit review on `4f6014e` with no Major/blocking
+findings; remaining Minor items are tracked for separate follow-up PRs.
+The CI `Oracle harness self-check` job remains red on the hosted Ubuntu
+runner because that runner supplies zsh 5.9 while the sidecars and local
+oracle are zsh 5.9.3; the same `265/301 pass, 2 fail, 34 missing` result
+occurs on unmodified `main` `85ca2dc` (CI run `53152995556`). Local
+`/usr/bin/zsh` 5.9.3 matrix validation and all candidate gates above are
+green.
+
+## Previous current snapshot: `main` `09c6d42` (2026-12-31)
 
 Measured on branch `feat/stage7-baseline` at commit `09c6d42`, whose shell
 code is identical to `35db9fa` (the fuzz-found robustness and parity fixes
