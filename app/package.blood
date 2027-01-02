@@ -1,7 +1,0 @@
-Package {
-    name: "app"
-    entry: "app.main"
-    caps: [.Env, .Fs, .Process, .Stdio, .Tty]
-    test_caps: [.Env, .Fs, .Process, .Stdio, .Tty]
-    deps: [Dep { name: "core" }, Dep { name: "syntax" }, Dep { name: "expand" }, Dep { name: "exec", caps: [.Env, .Fs, .Process, .Stdio, .Tty] }, Dep { name: "lineedit", caps: [.Stdio, .Tty, .Fs, .Env] }, Dep { name: "completion", caps: [.Fs] }]
-}

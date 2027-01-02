@@ -1,6 +1,0 @@
-Package {
-    name: "exec"
-    caps: [.Env, .Fs, .Process, .Stdio, .Tty]
-    test_caps: [.Env, .Fs, .Process, .Stdio, .Tty]
-    deps: [Dep { name: "core" }, Dep { name: "syntax" }, Dep { name: "expand" }, Dep { name: "completion", source: .Path { path: "../completion" }, caps: [.Fs] }, Dep { name: "lineedit", caps: [.Stdio, .Tty, .Fs, .Env] }]
-}
