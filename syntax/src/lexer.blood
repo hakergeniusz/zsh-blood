@@ -17,6 +17,10 @@ struct Lexer {
     rc_quotes: bool
     in_arith: bool
     shglob: bool
+    csh_junkie_quotes: bool
+    /// POSIX_IDENTIFIERS: `$#name` is `$#` followed by text, not the length
+    /// of `name` (zsh gates the braceless form on this option).
+    posix_ident: bool
 }
 
 fn Lexer.new(move src: str) -> Lexer {
@@ -28,8 +32,16 @@ fn Lexer.new_opts(move src: str, rc_quotes: bool) -> Lexer {
 }
 
 fn Lenew_opts2(move src: str, rc_quotes: bool, shglob: bool) -> Lexer {
+    Lenew_runtime(move src, rc_quotes, shglob, false, false)
+}
+
+fn Lenew_opts3(move src: str, rc_quotes: bool, shglob: bool, posix_ident: bool) -> Lexer {
+    Lenew_runtime(move src, rc_quotes, shglob, false, posix_ident)
+}
+
+fn Lenew_runtime(move src: str, rc_quotes: bool, shglob: bool, csh_junkie_quotes: bool, posix_ident: bool) -> Lexer {
     let len = src.len()
-    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false, shglob: shglob }
+    Lexer { src: src, len: len, i: 0, line: 1, heredocs: [], rc_quotes: rc_quotes, in_arith: false, shglob: shglob, csh_junkie_quotes: csh_junkie_quotes, posix_ident: posix_ident }
 }
 
 fn Lexer.at_end(l: Lexer) -> bool {
@@ -361,6 +373,15 @@ fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
                 out.push("'")
                 return out
             }
+            if l.csh_junkie_quotes && b == 10 {
+                if body.len() > 0 && body.byte(body.len() - 1) == 92 {
+                    body = body[0..body.len() - 1].clone()
+                    body.push("\n")
+                    let _ = l.bump()
+                    continue
+                }
+                fail err("unterminated single quote", start_line)
+            }
             body.push(l.char_chunk().clone())
             let _ = l.bump()
         }
@@ -374,6 +395,15 @@ fn Lexer.lex_single_quoted(mut l: Lexer, move out: str) -> str fails { core.Pars
             out.push("'")
             let _ = l.bump()
             return out
+        }
+        if l.csh_junkie_quotes && b == 10 {
+            if out.len() > 0 && out.byte(out.len() - 1) == 92 {
+                out = out[0..out.len() - 1].clone()
+                out.push("\n")
+                let _ = l.bump()
+                continue
+            }
+            fail err("unterminated single quote", start_line)
         }
         // push raw byte
         let chunk = l.char_chunk()
@@ -575,6 +605,23 @@ fn Lexer.lex_nested_braces_body(mut l: Lexer, move out: str, start_line: u64) ->
     out
 }
 
+/// zsh reports an unterminated `$(...)` as `parse error near `<text>'`, where
+/// the text is the token being read with line continuations removed.
+fn err_unterminated_cmdsub(text: str, line: u64) -> core.ParseError {
+    let mut_b = std.bytes.Bytes.with_capacity(text.len())
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 92 && i + 1 < text.len() && text.byte(i + 1) == 10 { i += 2; continue }
+        mut_b.push_byte(b)
+        i += 1
+    }
+    let tick = std.text.from_scalar(96)
+    let sq = std.text.from_scalar(39)
+    let t = mut_b.into_str_lossy()
+    core.ParseError { message: "parse error near ${tick}${t}${sq}", line: line }
+}
+
 fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.ParseError } {
     let start_line = l.line
     out.push("(")
@@ -582,7 +629,7 @@ fn Lexer.lex_cmdsub_paren(mut l: Lexer, move out: str) -> str fails { core.Parse
     let depth: u64 = 1
     let case_depth: u64 = 0
     loop {
-        if l.at_end() { fail err("unterminated command substitution", start_line) }
+        if l.at_end() { fail err_unterminated_cmdsub(out.clone(), start_line) }
         let b = l.peek()
         if b == 60 && l.peek_at(1) == 60 && l.peek_at(2) == 60 {
             out.push("<<<")
@@ -860,7 +907,7 @@ fn Lexer.lex_dollar(mut l: Lexer, move out: str) -> str fails { core.ParseError 
     let n = l.peek()
     let nx = l.peek_at(1)
     let nx_special = nx == 63 || nx == 35 || nx == 64 || nx == 42 || nx == 33 || nx == 36 || nx == 45
-    if n == 35 && (is_name_start(nx) || (nx >= 48 && nx <= 57) || nx_special) {
+    if n == 35 && !l.posix_ident && (is_name_start(nx) || (nx >= 48 && nx <= 57) || nx_special) {
         // zsh `$#name` is the length of `name` (same as `${#name}`),
         // and `$#@`/`$#*` etc are lengths of the special parameter.
         out.push("{")
@@ -1388,11 +1435,12 @@ fn is_assignment_word(s: str) -> bool {
 fn Lexer.lex_cond_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
     let start_line = l.line
     let out = ""
+    let paren: i64 = 0
     loop {
         if out == "]]" { break }
         if l.at_end() { break }
         let b = l.peek()
-        if is_space(b) || is_newline(b) { break }
+        if (is_space(b) || is_newline(b)) && paren == 0 { break }
         if b == 39 {
             out = l.lex_single_quoted(move out)?
             continue
@@ -1422,6 +1470,8 @@ fn Lexer.lex_cond_word(mut l: Lexer) -> core.Token fails { core.ParseError } {
         }
         let chunk = l.char_chunk()
         out.push(chunk)
+        if b == 40 { paren = paren + 1 }
+        else if b == 41 && paren > 0 { paren = paren - 1 }
         let _ = l.bump()
     }
     make_token(.Word, out, start_line)
@@ -1438,7 +1488,15 @@ pub fn lex_opts(src: str, rc_quotes: bool) -> Vec<core.Token> fails { core.Parse
 }
 
 pub fn lex_opts_full(src: str, rc_quotes: bool, shglob: bool) -> Vec<core.Token> fails { core.ParseError } {
-    let l = Lenew_opts2(src.clone(), rc_quotes, shglob)
+    lex_opts_runtime(src, rc_quotes, shglob, false, false)?
+}
+
+pub fn lex_opts_full4(src: str, rc_quotes: bool, shglob: bool, posix_ident: bool) -> Vec<core.Token> fails { core.ParseError } {
+    lex_opts_runtime(src, rc_quotes, shglob, false, posix_ident)?
+}
+
+pub fn lex_opts_runtime(src: str, rc_quotes: bool, shglob: bool, csh_junkie_quotes: bool, posix_ident: bool) -> Vec<core.Token> fails { core.ParseError } {
+    let l = Lenew_runtime(src.clone(), rc_quotes, shglob, csh_junkie_quotes, posix_ident)
     let out: Vec<core.Token> = []
     let arith_depth: u64 = 0
     let cond_depth: u64 = 0

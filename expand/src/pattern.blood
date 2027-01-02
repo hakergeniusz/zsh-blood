@@ -238,7 +238,7 @@ fn pg_class_body_contains(p: str, body_start: u64, body_end: u64, c: GlChar, pos
                 mut_k += 1
             }
             if found {
-                let name = p[k..mut_k].clone()
+                let name = p[k..mut_k].clone().replace("\\", "")
                 if pg_class_name_matches(name, c, posix_ident) { return true }
                 i = mut_k + 2
                 continue
@@ -639,6 +639,7 @@ struct PatParser {
     approx: i64
     cap_active: bool
     next_cap: u64
+    ksh_group_depth: u64
     nodes: Vec<PatNode>
 }
 
@@ -669,6 +670,7 @@ fn pat_parser_new(pat: str, extended: bool, ksh: bool, sh: bool) -> PatParser {
         approx: 0,
         cap_active: false,
         next_cap: 0,
+        ksh_group_depth: 0,
         nodes: Vec.new<PatNode>(),
     }
 }
@@ -1008,7 +1010,7 @@ fn pp_parse_class(mut p: PatParser) -> Option<u64> {
             let found = false
             while mut_q + 1 <= close {
                 if mut_q + 1 < n && pat.byte(mut_q) == 58 && pat.byte(mut_q + 1) == 93 {
-                    let nm = pat[nm_s..mut_q].clone()
+                    let nm = pat[nm_s..mut_q].clone().replace("\\", "")
                     items.push(ClsItem.Posix(nm))
                     mut_k = mut_q + 2
                     found = true
@@ -1079,12 +1081,16 @@ fn pp_parse_atom(mut p: PatParser, stop_paren: bool) -> Option<u64> fails { core
         if p.extended && p.pos + 1 < n && pat.byte(p.pos + 1) == 35 {
             return pp_parse_flags(mut p)?
         }
+        if p.sh {
+            // SH_GLOB disables bare parenthesised groups; the parenthesis is
+            // an ordinary pattern character.
+            p.pos += 1
+            let nd = pat_new_node(PK_EXACT, p.ci, p.approx)
+            nd.cps.push(40)
+            return .Some(pp_push(mut p, nd))
+        }
         if p.ksh && pp_has_group_close(pat, p.pos) {
             return .Some(pp_parse_group_inner(mut p)?)
-        }
-        if p.sh {
-            // SH_GLOB disables bare parenthesised groups.
-            return .None
         }
         if !pp_has_group_close(pat, p.pos) {
             p.pos += 1
@@ -1107,7 +1113,9 @@ fn pp_parse_atom(mut p: PatParser, stop_paren: bool) -> Option<u64> fails { core
         let s_ap = p.approx
         let s_cap = p.cap_active
         p.pos += 1
+        p.ksh_group_depth = p.ksh_group_depth + 1
         let inner = pp_parse_group_inner(mut p)?
+        p.ksh_group_depth = p.ksh_group_depth - 1
         p.ci = s_ci
         p.approx = s_ap
         p.cap_active = s_cap
@@ -1162,15 +1170,16 @@ fn pp_parse_atom(mut p: PatParser, stop_paren: bool) -> Option<u64> fails { core
         }
     }
     if c == 60 {
-        match pp_parse_numrange(mut p) {
-            .Some(id) => return .Some(id),
-            .None => {
-                p.pos += 1
-                let nd = pat_new_node(PK_EXACT, p.ci, p.approx)
-                nd.cps.push(60)
-                return .Some(pp_push(mut p, nd))
-            },
+        if !p.sh {
+            match pp_parse_numrange(mut p) {
+                .Some(id) => return .Some(id),
+                .None => {}
+            }
         }
+        p.pos += 1
+        let nd = pat_new_node(PK_EXACT, p.ci, p.approx)
+        nd.cps.push(60)
+        return .Some(pp_push(mut p, nd))
     }
     if c == 92 {
         if p.pos + 1 < n && (pat.byte(p.pos + 1) == 34 || pat.byte(p.pos + 1) == 39) {
@@ -1216,10 +1225,14 @@ fn pp_is_excl_at(p: PatParser) -> bool {
     true
 }
 
+fn pp_pipe_is_alt(sh: bool, ksh_group_depth: u64) -> bool {
+    !sh || ksh_group_depth > 0
+}
+
 fn pp_concat_stop(p: PatParser, stop_paren: bool) -> bool {
     if p.pos >= p.pat.len() { return true }
     let c = p.pat.byte(p.pos)
-    if c == 124 { return true }
+    if c == 124 && pp_pipe_is_alt(p.sh, p.ksh_group_depth) { return true }
     if pp_is_excl_at(p) { return true }
     if c == 41 && stop_paren { return true }
     false
@@ -1322,7 +1335,7 @@ fn pp_parse_alt(mut p: PatParser, stop_paren: bool) -> u64 fails { core.ParseErr
         p.cap_active = save_cap
         let br = pp_parse_excl(mut p, stop_paren)?
         branches.push(br)
-        if p.pos < p.pat.len() && p.pat.byte(p.pos) == 124 {
+        if p.pos < p.pat.len() && p.pat.byte(p.pos) == 124 && pp_pipe_is_alt(p.sh, p.ksh_group_depth) {
             p.pos += 1
             continue
         }

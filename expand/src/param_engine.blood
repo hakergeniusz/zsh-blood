@@ -56,12 +56,14 @@ struct PeFlags {
     I_expr: str
     pad_l_set: bool
     pad_l_width: i64
+    pad_l_width_raw: str
     pad_l_fill: str
     pad_l_fill_set: bool
     pad_l_near: str
     pad_l_near_set: bool
     pad_r_set: bool
     pad_r_width: i64
+    pad_r_width_raw: str
     pad_r_fill: str
     pad_r_fill_set: bool
     pad_r_near: str
@@ -69,6 +71,14 @@ struct PeFlags {
     percent_count: u64
     pad_m: bool
     sub_z: bool
+    glob_subst_force: bool
+    /// `~` inside a flag group: zsh's tok_arg, toggled by each `~`.
+    tok_arg: bool
+    /// The `j` separator was read while tok_arg was set, so its characters
+    /// stay active pattern syntax (zsh's shtokenize in untok_and_escape).
+    join_sep_tok: bool
+    /// Index inside the flag text of the first flag zsh rejects (-1: none).
+    bad_flag: i64
 }
 
 fn pe_flags_new() -> PeFlags {
@@ -127,12 +137,14 @@ fn pe_flags_new() -> PeFlags {
         I_expr: "",
         pad_l_set: false,
         pad_l_width: 0,
+        pad_l_width_raw: "",
         pad_l_fill: "",
         pad_l_fill_set: false,
         pad_l_near: "",
         pad_l_near_set: false,
         pad_r_set: false,
         pad_r_width: 0,
+        pad_r_width_raw: "",
         pad_r_fill: "",
         pad_r_fill_set: false,
         pad_r_near: "",
@@ -140,6 +152,10 @@ fn pe_flags_new() -> PeFlags {
         percent_count: 0,
         pad_m: false,
         sub_z: false,
+        glob_subst_force: false,
+        tok_arg: false,
+        join_sep_tok: false,
+        bad_flag: -1,
     }
 }
 
@@ -303,7 +319,29 @@ fn pe_parse_flags(flags: str) -> PeFlags {
         if c == 90 {
             let r = pe_read_arg(flags, i + 1)
             f.sub_z = true
+            f.split_z = true
             f.z_opts = r.text.clone()
+            if !r.ok {
+                f.bad_flag = (i + 1).to_i64()
+                break
+            }
+            // (Z) options are c (keep comments), C (strip comments) and
+            // n (newlines are whitespace); anything else is a flag error.
+            let dlen = if i + 1 < flags.len() {
+                let dc = pg_char_at(flags.clone(), i + 1)
+                if dc.end > i + 1 { dc.end - (i + 1) } else { 1 }
+            } else { 1 }
+            let zi: u64 = 0
+            let zbad: i64 = -1
+            while zi < r.text.len() {
+                let zb = r.text.byte(zi)
+                if zb != 99 && zb != 67 && zb != 110 { zbad = (i + 1 + dlen + zi).to_i64(); break }
+                zi += 1
+            }
+            if zbad >= 0 {
+                f.bad_flag = zbad
+                break
+            }
             i = r.next
             continue
         }
@@ -330,6 +368,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r = pe_read_arg(flags, i + 1)
             f.join_set = true
             f.join_sep = r.text.clone()
+            if f.tok_arg { f.join_sep_tok = true }
             i = r.next
             continue
         }
@@ -339,6 +378,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r1 = pe_read_arg(flags, i + 1)
             f.pad_l_set = true
             f.pad_l_width = pe_i64_from_str(r1.text.clone())
+            f.pad_l_width_raw = r1.text.clone()
             if i + 1 < flags.len() {
                 let dc0 = pg_char_at(flags.clone(), i + 1)
                 if dc0.end > i + 1 {
@@ -390,6 +430,7 @@ fn pe_parse_flags(flags: str) -> PeFlags {
             let r1 = pe_read_arg(flags, i + 1)
             f.pad_r_set = true
             f.pad_r_width = pe_i64_from_str(r1.text.clone())
+            f.pad_r_width_raw = r1.text.clone()
             if i + 1 < flags.len() {
                 let dc0 = pg_char_at(flags.clone(), i + 1)
                 if dc0.end > i + 1 {
@@ -433,7 +474,12 @@ fn pe_parse_flags(flags: str) -> PeFlags {
         if c == 35 { f.hash_chars = true; i += 1; continue }
         if c == 48 { f.split_nul = true; i += 1; continue }
         if c == 37 { f.percent_count += 1; i += 1; continue }
-        i += 1
+        // Flags zsh recognises but this engine treats as no-ops.
+        if c == 68 { i += 1; continue }
+        if c == 42 { i += 1; continue }
+        if c == 126 { f.tok_arg = !f.tok_arg; i += 1; continue }
+        f.bad_flag = i.to_i64()
+        break
     }
     if f.p_escapes {
         if f.split_set { f.split_sep = pe_decode_escapes(f.split_sep.clone(), "") }
@@ -463,8 +509,40 @@ fn pe_subst_flag_arg(env: core.Env, arg: str) -> str {
     arg.clone()
 }
 
+/// Evaluate a flag integer argument the way zsh's get_intarg() does: perform
+/// substitutions and then arithmetic evaluation.
+fn pe_flags_int_arg(mut env: core.Env, raw: str) -> i64 {
+    let expanded = if raw.contains("$") { pe_expand_refs(mut env, raw.clone(), .Double) } else { raw.clone() }
+    let v = eval_arith_mut(mut env, expanded.clone()) catch { _ => pe_i64_from_str(expanded.clone()) }
+    if v < 0 { 0 - v } else { v }
+}
+
+fn pe_ifs_ws_byte(env: core.Env, b: u8) -> bool {
+    if b != 32 && b != 9 && b != 10 && b != 13 { return false }
+    let ifs = env.ifs_value()
+    ifs.len() == 0 || ifs_contains(ifs, b)
+}
+
+fn pe_ws_at_start(env: core.Env, value: str) -> bool {
+    value.len() > 0 && pe_ifs_ws_byte(env, value.byte(0))
+}
+
+fn pe_ws_at_end(env: core.Env, value: str) -> bool {
+    value.len() > 0 && pe_ifs_ws_byte(env, value.byte(value.len() - 1))
+}
+
 fn pe_resolve_flags_env(env: core.Env, f_in: PeFlags) -> PeFlags {
     let f = f_in
+    // zsh runs `l`/`r` widths through get_intarg(): substitute, then evaluate
+    // arithmetically, so `(l:${w}:)` and `(r:${(P)x}:)` work.
+    if f.pad_l_set && f.pad_l_width_raw.contains("$") {
+        let e = env.clone()
+        f.pad_l_width = pe_flags_int_arg(mut e, f.pad_l_width_raw.clone())
+    }
+    if f.pad_r_set && f.pad_r_width_raw.contains("$") {
+        let e = env.clone()
+        f.pad_r_width = pe_flags_int_arg(mut e, f.pad_r_width_raw.clone())
+    }
     if f.p_escapes {
         if f.split_set { f.split_sep = pe_subst_flag_arg(env, f.split_sep.clone()) }
         if f.join_set { f.join_sep = pe_subst_flag_arg(env, f.join_sep.clone()) }
@@ -476,8 +554,7 @@ fn pe_resolve_flags_env(env: core.Env, f_in: PeFlags) -> PeFlags {
     f.clone()
 }
 
-fn pe_split_ifs_fields(env: core.Env, value: str, keep_empty: bool) -> Vec<str> {
-    let ifs = env.ifs_value()
+fn pe_split_ifs_fields(env: core.Env, value: str, keep_empty: bool) -> Vec<str> {    let ifs = env.ifs_value()
     if ifs.len() == 0 {
         let one: Vec<str> = Vec.new<str>()
         one.push(value.clone())
@@ -538,6 +615,43 @@ fn pe_flags_end(body: str) -> i64 {
         i += 1
     }
     -1
+}
+
+/// True when a parameter body starts with flags whose `j` separator was read
+/// under zsh's tok_arg (`~`) state, so the separator stays active pattern text.
+pub fn pe_body_join_tok(body: str) -> bool {
+    let r = if body.len() > 0 && body.byte(0) == 2 { slice_str(body, 1, body.len()) } else { body.clone() }
+    if r.len() == 0 || r.byte(0) != 40 { return false }
+    let end = pe_flags_end(r.clone())
+    if end <= 0 { return false }
+    let fs = slice_str(r, 1, end.to_u64())
+    let pf = pe_parse_flags(fs)
+    pf.join_sep_tok
+}
+
+/// zsh's MULTSUB_PARAM_NAME case: `${${(P)name}...}`.  Returns the inner
+/// expansion text with the `P` flag removed (so the caller can look at the
+/// name-producing value), or "" when the inner expansion has no `(P)` flag.
+fn pe_nested_name_target(inner: str) -> str {
+    if inner.len() == 0 || inner.byte(0) != 40 { return "" }
+    let end = pe_flags_end(inner.clone())
+    if end <= 0 { return "" }
+    let fs = slice_str(inner.clone(), 1, end.to_u64())
+    if !fs.contains("P") { return "" }
+    let rest = slice_str(inner.clone(), end.to_u64() + 1, inner.len())
+    let out = std.bytes.Bytes.new()
+    out.push_byte(40)
+    let i: u64 = 0
+    let removed = false
+    while i < fs.len() {
+        let b = fs.byte(i)
+        if b == 80 && !removed { removed = true; i += 1; continue }
+        out.push_byte(b)
+        i += 1
+    }
+    out.push_byte(41)
+    out.push_str(rest)
+    bytes_to_str(out)
 }
 
 fn pe_lower_case(s: str) -> str {
@@ -1168,14 +1282,59 @@ fn pe_trim_find(pat: str, text: str, prefix: bool, longest: bool, flags: PeFlags
     (cut, n)
 }
 
+/// Remove the `#` / `#%` / `%` anchors zsh allows at the ends of a
+/// substitution pattern, reporting which anchors were present.
+fn pe_sub_anchors(p_in: str) -> (str, bool, bool) {
+    let p = p_in.clone()
+    let a_start = false
+    let a_end = false
+    if p.len() >= 2 && p.byte(0) == 35 && p.byte(1) == 37 {
+        a_start = true
+        a_end = true
+        p = slice_str(p, 2, p.len())
+    } else if p.len() > 0 && p.byte(0) == 35 {
+        a_start = true
+        p = slice_str(p, 1, p.len())
+    } else if p.len() > 0 && p.byte(0) == 37 {
+        a_end = true
+        p = slice_str(p, 1, p.len())
+    }
+    (p, a_start, a_end)
+}
+
+/// zsh fills `match`/`mbegin`/`mend` for `(#b)` and MATCH/MBEGIN/MEND for
+/// `(#m)` from the portion of `text` that a trim pattern matched.
+fn pe_trim_set_match_vars(mut env: core.Env, text: str, pat: str, start: i64, end: i64) {
+    let has_caps = pat.contains("(#b") || pat.contains("(#B")
+    let has_m = pat.contains("(#m)") || pat.contains("(#M)")
+    if !has_caps && !has_m { return }
+    let matched = logical_slice(text.clone(), start.to_u64(), end.to_u64())
+    if has_caps {
+        let cr = pe_match_caps_here(env.clone(), pat.clone(), matched.clone())
+        if cr.0 {
+            let mb: Vec<i64> = Vec.new<i64>()
+            let me: Vec<i64> = Vec.new<i64>()
+            for v in cr.2 { mb.push(v + start) }
+            for v in cr.3 { me.push(v + start) }
+            pe_apply_match_vars(mut env, cr.1, mb, me)
+        }
+    }
+    if has_m {
+        env.vars.insert("MATCH".clone(), core.Variable.Scalar { value: matched, exported: false, readonly: false })
+        env.vars.insert("MBEGIN".clone(), core.Variable.Scalar { value: "${start + 1}", exported: false, readonly: false })
+        env.vars.insert("MEND".clone(), core.Variable.Scalar { value: "${end}", exported: false, readonly: false })
+    }
+}
+
 /// Trimming supporting substring search `(S)`, longest/shortest, literal `e`.
-fn pe_apply_trim_full(text: str, op: str, pat_raw: str, flags: PeFlags) -> str {
+fn pe_apply_trim_full(mut env: core.Env, text: str, op: str, pat_raw: str, flags: PeFlags) -> str {
     let pat = pat_raw.clone()
     let n = logical_len(text.clone()).to_i64()
     let prefix = op == "#" || op == "##"
     let longest = op == "##" || op == "%%"
-    let m = pe_trim_find(pat, text.clone(), prefix, longest, flags.clone())
+    let m = pe_trim_find(pat.clone(), text.clone(), prefix, longest, flags.clone())
     if m.0 < 0 { return text.clone() }
+    pe_trim_set_match_vars(mut env, text.clone(), pat.clone(), m.0, m.1)
     if flags.substr_S || flags.I_set {
         let out = logical_slice(text.clone(), 0, m.0.to_u64())
         let tail = logical_slice(text.clone(), m.1.to_u64(), n.to_u64())
@@ -1487,11 +1646,17 @@ struct PeOut {
     set: bool
     quoted: bool
     at_sep: bool
+    presplit: bool
+    /// An IFS split of this value began with IFS whitespace, so any text
+    /// before the expansion forms its own word (zsh MULTSUB_WS_AT_START).
+    ws_start: bool
+    /// Likewise for IFS whitespace at the end (MULTSUB_WS_AT_END).
+    ws_end: bool
 }
 
 fn pe_out_scalar(v: str, quoted: bool) -> PeOut {
     let w: Vec<str> = [v.clone()]
-    PeOut { words: w, is_array: false, is_assoc: false, set: true, quoted: quoted, at_sep: false }
+    PeOut { words: w, is_array: false, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
 }
 
 fn pe_find_matching(s: str, start: u64, open: u8, close: u8) -> i64 {
@@ -2437,11 +2602,12 @@ fn pe_sub_find(p: str, src: str, search: i64, longest: bool, a_start: bool, a_en
 
 fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str, global: bool, flags: PeFlags) -> str {
     let pat0 = pat_raw.clone()
-    let has_m = pat0.contains("(#m)")
+    let has_m = pat0.contains("(#m)") || pat0.contains("(#M)")
     let has_e = pat0.contains("(#e)")
     let has_caps = pat0.contains("(#b") || pat0.contains("(#B") || has_m || pat0.contains("(#M)")
     let pat1 = if has_m { pat0.replace("(#m)", "") } else { pat0 }
-    let pat2 = pat1.replace("(#e)", "").replace("(#b)", "")
+    let pat_cap = pat1.replace("(#e)", "")
+    let pat2 = pat_cap.replace("(#b)", "")
     let pat3 = pat2.replace("(#i)", "")
     let a_start = false
     let a_end = has_e
@@ -2457,6 +2623,9 @@ fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str,
         a_end = true
         p = slice_str(p, 1, p.len())
     }
+    // The capture pass needs the `(#b)` flag, so it uses the un-stripped
+    // pattern with the same anchors removed.
+    let cap_pat = pe_sub_anchors(pat_cap.clone()).0
     let repl0 = if has_m || has_caps { repl_raw.clone() } else { pe_expand_refs(mut env, repl_raw.clone(), .Double) }
     let longest = !flags.substr_S
     let n = src.len().to_i64()
@@ -2487,7 +2656,7 @@ fn pe_substitute_first(mut env: core.Env, src: str, pat_raw: str, repl_raw: str,
         out.push_str(slice_str(src, search.to_u64(), st.to_u64()))
         let matched = slice_str(src, st.to_u64(), en.to_u64())
         if has_caps {
-            let cr = pe_match_caps_here(env.clone(), pat0.clone(), matched.clone())
+            let cr = pe_match_caps_here(env.clone(), cap_pat.clone(), matched.clone())
             if cr.0 { pe_apply_match_vars(mut env, cr.1, cr.2, cr.3) }
         }
         if has_m {
@@ -2953,6 +3122,38 @@ fn pe_apply_mod_chunk(mut env: core.Env, value: str, chunk: str) -> str {
             j = cc.end
         }
         let r_raw = bytes_to_str(r_buf)
+        if option_is_true(env, "HIST_SUBST_PATTERN") {
+            let pat_l = l.clone()
+            let mut_repl = ""
+            let qi: u64 = 0
+            while qi < r_raw.len() {
+                let qb = r_raw.byte(qi)
+                if qb == 39 || qb == 34 {
+                    let qc = qb
+                    let qj = qi + 1
+                    let qk = qj
+                    while qk < r_raw.len() && r_raw.byte(qk) != qc { qk += 1 }
+                    mut_repl.push(slice_str(r_raw.clone(), qj, qk))
+                    qi = if qk < r_raw.len() { qk + 1 } else { qk }
+                    continue
+                }
+                if qb == 1 { mut_repl.push("&") }
+                else if qb == 2 { mut_repl.push("\\") }
+                else { mut_repl.push_byte(qb) }
+                qi += 1
+            }
+            let esc_b = std.bytes.Bytes.with_capacity(mut_repl.len() + 4)
+            let ei: u64 = 0
+            while ei < mut_repl.len() {
+                // pe_expand_refs strips one backslash layer before
+                // pe_substitute_first expands `&`, so double it here.
+                if mut_repl.byte(ei) == 38 { esc_b.push_byte(92); esc_b.push_byte(92) }
+                esc_b.push_byte(mut_repl.byte(ei))
+                ei += 1
+            }
+            let hflags = pe_flags_new()
+            return pe_substitute_first(mut env, value, pat_l, bytes_to_str(esc_b), global, hflags)
+        }
         let r = pe_expand_refs(mut env, r_raw, .Double)
         return pe_substitute_literal_once(value, l, r, global)
     }
@@ -3305,7 +3506,7 @@ fn pe_quote_q(env: core.Env, v: str, f: PeFlags) -> str {
     if f.q_count >= 4 { return pe_quote_dollar_single(v) }
     if f.q_count == 3 { return pe_quote_double(v) }
     if f.q_count == 2 { return pe_quote_single(v) }
-    if f.q_count == 1 { return pe_quote_backslash(v) }
+    if f.q_count == 1 { return pe_quote_backslash(env, v) }
     v.clone()
 }
 
@@ -3373,7 +3574,25 @@ fn pe_octal3(v: u64) -> str {
     out
 }
 
-fn pe_quote_backslash(v: str) -> str {
+fn pe_quote_bs_escape(env: core.Env, v: str, i: u64) -> bool {
+    let b = v.byte(i)
+    if b == 61 || b == 126 {
+        // zsh's quotestring(): '=' and '~' are only special at the start of
+        // the word (where equals and filename expansion apply), unless
+        // MAGIC_EQUAL_SUBST or EXTENDED_GLOB make them special elsewhere.
+        let magic_eq = option_is_true(env, "MAGIC_EQUAL_SUBST") || option_is_true(env, "magicequalsubst")
+        let ext_glob = option_is_true(env, "EXTENDED_GLOB") || option_is_true(env, "extendedglob")
+        let prev = if i > 0 { v.byte(i - 1) } else { 0 }
+        return i == 0 || (magic_eq && (prev == 61 || prev == 58)) || (b == 126 && ext_glob)
+    }
+    if b == 33 { return env.option_enabled("INTERACTIVE") }
+    b == 32 || b == 9 || b == 10 || b == 39 || b == 34 ||
+        b == 92 || b == 36 || b == 96 || b == 42 || b == 63 || b == 91 || b == 93 ||
+        b == 123 || b == 125 || b == 40 || b == 41 || b == 60 || b == 62 || b == 124 ||
+        b == 38 || b == 59 || b == 35 || b == 94
+}
+
+fn pe_quote_backslash(env: core.Env, v: str) -> str {
     if v.len() == 0 { return "''".clone() }
     let out = std.bytes.Bytes.with_capacity(v.len() + 8)
     let i: u64 = 0
@@ -3406,12 +3625,7 @@ fn pe_quote_backslash(v: str) -> str {
             i = c.end
             continue
         }
-        let b = v.byte(i)
-        let special = b == 32 || b == 9 || b == 10 || b == 13 || b == 39 || b == 34 ||
-            b == 92 || b == 36 || b == 96 || b == 42 || b == 63 || b == 91 || b == 93 ||
-            b == 123 || b == 125 || b == 40 || b == 41 || b == 60 || b == 62 || b == 124 ||
-            b == 38 || b == 59 || b == 35 || b == 126 || b == 33 || b == 61
-        if special { out.push_byte(92) }
+        if pe_quote_bs_escape(env, v.clone(), i) { out.push_byte(92) }
         out.push_str(v[i..c.end].clone())
         i = c.end
     }
@@ -3424,7 +3638,7 @@ fn pe_quote_pattern(v: str) -> str {
     while i < v.len() {
         let b = v.byte(i)
         if b == 42 || b == 63 || b == 91 || b == 93 || b == 40 || b == 41 || b == 124 ||
-           b == 60 || b == 62 || b == 126 || b == 35 || b == 94 || b == 92 || b == 33 || b == 123 || b == 125 {
+           b == 60 || b == 62 || b == 126 || b == 35 || b == 94 || b == 92 {
             out.push_byte(92)
         }
         out.push_byte(b)
@@ -3828,7 +4042,7 @@ fn pe_length_of(env: core.Env, text: str, words: Vec<str>, is_array: bool, flags
 fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.QuoteKind, had_flags: bool) -> PeOut fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     if body.len() == 0 {
-        let base = PeOut { words: [""], is_array: false, is_assoc: false, set: false, quoted: quoted, at_sep: false }
+        let base = PeOut { words: [""], is_array: false, is_assoc: false, set: false, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
         return pe_apply_post_flags(mut env, base, flags, quote)?
     }
     if body.len() >= 2 && body.byte(0) == 34 {
@@ -3902,6 +4116,20 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
         basetext = slice_str(basetext, if mut_pos < basetext.len() { mut_pos + 1 } else { mut_pos }, basetext.len())
     }
     if nested_done {
+        // zsh sets MULTSUB_PARAM_NAME when the inner expansion carries (P):
+        // `${${(P)name}...}` treats the inner value as a parameter name and
+        // the outer instance does the fetch.  A name cannot be an array of
+        // more than one element, so zsh aborts with this error instead of
+        // silently using the first element.
+        if nested_inner.len() > 0 {
+            let name_target = pe_nested_name_target(nested_inner.clone())
+            if name_target.len() > 0 {
+                let raw = pe_eval_body(mut env, name_target, quote)?
+                if raw.is_array && raw.words.len() > 1 {
+                    fail core.ParseError { message: "parameter name reference used with array", line: 1 }
+                }
+            }
+        }
         // Apply remaining subscripts/modifiers/operators to inner value.
         let (subs, rest0) = pe_collect_subs(basetext)
         let rest = rest0
@@ -3962,7 +4190,7 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
             let res = pe_apply_rest(mut env, words, is_array, is_assoc, is_set, "", rest, flags.clone(), quote)?
             return pe_apply_post_flags(mut env, res, flags.clone(), quote)?
         }
-        let mid = PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false }
+        let mid = PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
         return pe_apply_post_flags(mut env, mid, flags.clone(), quote)?
     }
     // Plus set test
@@ -3984,6 +4212,14 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
     }
     // Length operator `#...`
     if basetext.len() >= 1 && basetext.byte(0) == 35 {
+        if basetext.len() > 2 && basetext.byte(1) == 35 {
+            // `##pattern` / `###pattern` after the leading length marker are
+            // prefix-removal operations on the special parameter `$#`.
+            let (hwords, hia, hias, hiset) = pe_resolve_base(env, "#".clone(), flags.clone())
+            let hrest = slice_str(basetext.clone(), 1, basetext.len())
+            let hres = pe_apply_rest(mut env, hwords, hia, hias, hiset, "#".clone(), hrest, flags.clone(), quote)?
+            return pe_apply_post_flags(mut env, hres, flags.clone(), quote)?
+        }
         let target = slice_str(basetext, 1, basetext.len())
         if target.len() == 0 {
             return pe_out_scalar("${env.positional.len()}", quoted)
@@ -4120,7 +4356,7 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
             let res = pe_apply_rest(mut env, words, is_array, is_assoc, is_set, tnm, combined, fflags.clone(), quote)?
             return pe_apply_post_flags(mut env, res, fflags.clone(), quote)?
         }
-        let mid = PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false }
+        let mid = PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
         return pe_apply_post_flags(mut env, mid, fflags.clone(), quote)?
     }
     // Apply rest operators/modifiers.
@@ -4136,7 +4372,7 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
     // like `${arr[@]}`, while the quoted form joins with IFS.
     if has_sub {
         if sub_at_sep || (all_star && !quoted) {
-            let mid = PeOut { words: words, is_array: true, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false }
+            let mid = PeOut { words: words, is_array: true, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false, ws_start: false, ws_end: false, presplit: false }
             return pe_apply_post_flags(mut env, mid, fflags.clone(), quote)?
         }
         if all_star {
@@ -4145,7 +4381,7 @@ fn pe_eval_body_inner(mut env: core.Env, body: str, flags: PeFlags, quote: core.
             return pe_apply_post_flags(mut env, mid, fflags.clone(), quote)?
         }
     }
-    let mid = PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false }
+    let mid = PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
     pe_apply_post_flags(mut env, mid, fflags.clone(), quote)?
 }
 
@@ -4169,7 +4405,7 @@ fn pe_handle_subscript_assign(mut env: core.Env, name: str, subs: Vec<str>, word
     let force_assign = rest.starts_with("::=")
     let cond = if colon { non_null } else { is_set }
     if !force_assign && cond {
-        return .Some(PeOut { words: words.clone(), is_array: false, is_assoc: false, set: is_set, quoted: quoted, at_sep: false })
+        return .Some(PeOut { words: words.clone(), is_array: false, is_assoc: false, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false })
     }
     let mut_arg_raw = slice_str(rest, arg_start, rest.len())
     let mut_arg_q = quote
@@ -4251,6 +4487,479 @@ fn pe_handle_subscript_assign(mut env: core.Env, name: str, subs: Vec<str>, word
     .Some(pe_out_scalar(arg, quoted))
 }
 
+struct PeArgPiece {
+    kind: u8
+    text: str
+    words: Vec<str>
+    quoted: bool
+    is_array: bool
+    at_sep: bool
+}
+
+fn pe_arg_lit(text: str, quoted: bool) -> PeArgPiece {
+    PeArgPiece { kind: 0, text: text.clone(), words: Vec.new<str>(), quoted: quoted, is_array: false, at_sep: false }
+}
+
+fn pe_arg_exp(words: Vec<str>, quoted: bool, is_array: bool, at_sep: bool) -> PeArgPiece {
+    PeArgPiece { kind: 1, text: "".clone(), words: words.clone(), quoted: quoted, is_array: is_array, at_sep: at_sep }
+}
+
+fn pe_glob_is_magic_byte(b: u8) -> bool {
+    b == 42 || b == 63 || b == 91 || b == 93 || b == 40 || b == 41 || b == 124 ||
+        b == 123 || b == 125 || b == 60 || b == 62 || b == 126 || b == 35 || b == 94 || b == 92
+}
+
+fn pe_mark_quoted_glob(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 8)
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if pe_glob_is_magic_byte(b) {
+            out.push_byte(0xEE)
+            out.push_byte(0x86)
+            out.push_byte(0x80)
+            out.push_byte(b)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+pub fn pe_unprotect_glob_marks(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        if i + 3 < s.len() && s.byte(i) == 0xEE && s.byte(i + 1) == 0x86 && s.byte(i + 2) == 0x80 {
+            out.push_byte(s.byte(i + 3))
+            i += 4
+            continue
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+pub fn pe_glob_marks_to_pattern(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        if i + 3 < s.len() && s.byte(i) == 0xEE && s.byte(i + 1) == 0x86 && s.byte(i + 2) == 0x80 {
+            out.push_byte(92)
+            out.push_byte(s.byte(i + 3))
+            i += 4
+            continue
+        }
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    bytes_to_str(out)
+}
+
+fn pe_fs_append_quoted(done_in: Vec<str>, cur_in: str, active_in: bool, after_in: bool, text: str) -> (Vec<str>, str, bool, bool) {
+    let cur = "${cur_in}${text}"
+    (done_in.clone(), cur, true, false)
+}
+
+fn pe_fs_append_plain(done_in: Vec<str>, cur_in: str, active_in: bool, after_in: bool, text: str) -> (Vec<str>, str, bool, bool) {
+    let cur = "${cur_in}${text}"
+    let active = active_in || text.len() > 0
+    (done_in.clone(), cur, active, false)
+}
+
+fn pe_fs_append_split(env: core.Env, done_in: Vec<str>, cur_in: str, active_in: bool, after_in: bool, text: str) -> (Vec<str>, str, bool, bool) {
+    let done = done_in.clone()
+    let cur = cur_in.clone()
+    let active = active_in
+    let after = after_in
+    let ifs = env.ifs_value()
+    if ifs.len() == 0 {
+        let ncur = "${cur}${text}"
+        return (done, ncur, active || text.len() > 0, false)
+    }
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        let b = text.byte(i)
+        if ifs_contains(ifs.clone(), b) {
+            let ws = b == 32 || b == 9 || b == 10 || b == 13
+            if ws {
+                if active || cur.len() > 0 {
+                    done.push(cur.clone())
+                    cur = "".clone()
+                    active = false
+                }
+                while i < n && ifs_contains(ifs.clone(), text.byte(i)) &&
+                    (text.byte(i) == 32 || text.byte(i) == 9 || text.byte(i) == 10 || text.byte(i) == 13) {
+                    i += 1
+                }
+                after = false
+                continue
+            }
+            done.push(cur.clone())
+            cur = "".clone()
+            active = false
+            after = true
+            i += 1
+            while i < n && ifs_contains(ifs.clone(), text.byte(i)) &&
+                (text.byte(i) == 32 || text.byte(i) == 9 || text.byte(i) == 10 || text.byte(i) == 13) {
+                i += 1
+            }
+            continue
+        }
+        cur.push(text[i..i + 1].clone())
+        active = true
+        after = false
+        i += 1
+    }
+    (done, cur, active, after)
+}
+
+fn pe_scan_dq_close(raw: str, start: u64) -> u64 {
+    let i = start
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == 92 && i + 1 < raw.len() { i += 2; continue }
+        if b == 34 { return i }
+        i += 1
+    }
+    raw.len()
+}
+
+fn pe_scan_sq_close(raw: str, start: u64) -> u64 {
+    let i = start
+    while i < raw.len() {
+        if raw.byte(i) == 39 { return i }
+        i += 1
+    }
+    raw.len()
+}
+
+fn pe_eval_nested_nosplit(mut env: core.Env, body: str, quote: core.QuoteKind) -> PeOut fails { core.ParseError } {
+    let saved = env.options.lookup("SH_WORD_SPLIT".clone())
+    env.options.insert("SH_WORD_SPLIT".clone(), false)
+    let res = pe_eval_body(mut env, body, quote) catch { e => {
+        match saved {
+            .Some(v) => { env.options.insert("SH_WORD_SPLIT".clone(), v) },
+            .None => { let _ = env.options.remove("SH_WORD_SPLIT".clone()) },
+        }
+        fail e
+    } }
+    match saved {
+        .Some(v) => { env.options.insert("SH_WORD_SPLIT".clone(), v) },
+        .None => { let _ = env.options.remove("SH_WORD_SPLIT".clone()) },
+    }
+    res
+}
+
+fn pe_scan_arg_pieces(mut env: core.Env, raw: str, in_dq: bool, outer_quoted: bool, protect_glob: bool) -> Vec<PeArgPiece> fails { core.ParseError } {
+    let pieces: Vec<PeArgPiece> = Vec.new<PeArgPiece>()
+    let i: u64 = 0
+    let n = raw.len()
+    while i < n {
+        let b = raw.byte(i)
+        if b == 92 {
+            if i + 1 < n {
+                let nb = raw.byte(i + 1)
+                if nb == 10 {
+                    i += 2
+                    continue
+                }
+                if in_dq {
+                    if nb == 36 || nb == 34 || nb == 92 || nb == 96 {
+                        pieces.push(pe_arg_lit(raw[i + 1..i + 2].clone(), true))
+                        i += 2
+                        continue
+                    }
+                    pieces.push(pe_arg_lit("\\".clone(), true))
+                    i += 1
+                    continue
+                }
+                let cl = pg_char_at(raw.clone(), i + 1)
+                let end = if cl.end > i + 1 { cl.end } else { i + 2 }
+                pieces.push(pe_arg_lit(raw[i + 1..end].clone(), true))
+                i = end
+                continue
+            }
+            pieces.push(pe_arg_lit("\\".clone(), in_dq))
+            i += 1
+            continue
+        }
+        if b == 39 && !in_dq {
+            let close = pe_scan_sq_close(raw.clone(), i + 1)
+            let inner = slice_str(raw.clone(), i + 1, close)
+            pieces.push(pe_arg_lit(inner, true))
+            i = if close < n { close + 1 } else { n }
+            continue
+        }
+        if b == 34 && !in_dq {
+            let close = pe_scan_dq_close(raw.clone(), i + 1)
+            let inner = slice_str(raw.clone(), i + 1, close)
+            let sub = pe_scan_arg_pieces(mut env, inner, true, outer_quoted, protect_glob)?
+            for p in sub { pieces.push(p.clone()) }
+            if inner.len() == 0 {
+                pieces.push(pe_arg_lit("".clone(), true))
+            }
+            i = if close < n { close + 1 } else { n }
+            continue
+        }
+        if b == 36 {
+            if i + 1 < n {
+                let nb = raw.byte(i + 1)
+                if nb == 39 && !in_dq {
+                    let j: u64 = i + 2
+                    let closed = false
+                    let inner_end = n
+                    let after = n
+                    while j < n {
+                        if raw.byte(j) == 92 && j + 1 < n { j += 2; continue }
+                        if raw.byte(j) == 39 {
+                            inner_end = j
+                            after = j + 1
+                            closed = true
+                            break
+                        }
+                        j += 1
+                    }
+                    let inner = slice_str(raw.clone(), i + 2, inner_end)
+                    pieces.push(pe_arg_lit(decode_ansi_c(inner, false), true))
+                    i = if closed { after } else { n }
+                    continue
+                }
+                if nb == 34 && !in_dq {
+                    let close = pe_scan_dq_close(raw.clone(), i + 2)
+                    let inner = slice_str(raw.clone(), i + 2, close)
+                    let sub = pe_scan_arg_pieces(mut env, inner, true, outer_quoted, protect_glob)?
+                    for p in sub { pieces.push(p.clone()) }
+                    if inner.len() == 0 { pieces.push(pe_arg_lit("".clone(), true)) }
+                    i = if close < n { close + 1 } else { n }
+                    continue
+                }
+                let nested_q = if in_dq || outer_quoted { core.QuoteKind.Double } else { core.QuoteKind.Unquoted }
+                let nested_nq = quote_is_quoted(nested_q)
+                if nb == 123 {
+                    let close = pe_find_matching(raw.clone(), i + 1, 123, 125)
+                    if close > 0 {
+                        let body0 = slice_str(raw.clone(), i + 2, close.to_u64())
+                        let body = if in_dq { pe_unescape_dq_nested(body0.clone()) } else { body0.clone() }
+                        let out = pe_eval_nested_nosplit(mut env, body, nested_q)?
+                        let ia = out.is_array || out.words.len() > 1
+                        let pq = nested_nq || out.quoted
+                        pieces.push(pe_arg_exp(out.words.clone(), pq, ia, out.at_sep))
+                        i = close.to_u64() + 1
+                        continue
+                    }
+                }
+                if nb == 40 {
+                    if i + 2 < n && raw.byte(i + 2) == 40 {
+                        let close = pe_find_matching(raw.clone(), i + 1, 40, 41)
+                        if close > 0 {
+                            let inner = slice_str(raw.clone(), i + 3, if close > 0 { close.to_u64() - 1 } else { close.to_u64() })
+                            let val = eval_arith_text(mut env, inner)?
+                            let q = if in_dq || outer_quoted { core.QuoteKind.Double } else { core.QuoteKind.Unquoted }
+                            pieces.push(pe_arg_exp([val], quote_is_quoted(q), false, false))
+                            i = close.to_u64() + 1
+                            continue
+                        }
+                    }
+                    let close = pe_find_matching(raw.clone(), i + 1, 40, 41)
+                    if close > 0 {
+                        let raw_sub = slice_str(raw.clone(), i, close.to_u64() + 1)
+                        pieces.push(pe_arg_lit(raw_sub, in_dq))
+                        i = close.to_u64() + 1
+                        continue
+                    }
+                    pieces.push(pe_arg_lit("$(".clone(), in_dq))
+                    i += 2
+                    continue
+                }
+                let is_special = nb == 63 || nb == 35 || nb == 64 || nb == 42 || nb == 33 || nb == 36 || nb == 45
+                if is_special {
+                    let body = raw[i + 1..i + 2].clone()
+                    let out = pe_eval_nested_nosplit(mut env, body, nested_q)?
+                    let ia = out.is_array || out.words.len() > 1
+                    let pq = nested_nq || out.quoted
+                    pieces.push(pe_arg_exp(out.words.clone(), pq, ia, out.at_sep))
+                    i += 2
+                    continue
+                }
+                if is_digit(nb) || is_alpha(nb) || nb >= 128 {
+                    let j = i + 1
+                    if is_digit(nb) {
+                        while j < n && is_digit(raw.byte(j)) { j += 1 }
+                    } else {
+                        while j < n && (is_alnum(raw.byte(j)) || raw.byte(j) >= 128) { j += 1 }
+                    }
+                    if j < n && raw.byte(j) == 91 {
+                        let close = pe_find_matching(raw.clone(), j, 91, 93)
+                        if close > 0 { j = close.to_u64() + 1 }
+                    }
+                    let body0 = slice_str(raw.clone(), i + 1, j)
+                    let body = if in_dq { pe_unescape_dq_nested(body0.clone()) } else { body0.clone() }
+                    let out = pe_eval_nested_nosplit(mut env, body, nested_q)?
+                    let ia = out.is_array || out.words.len() > 1
+                    let pq = nested_nq || out.quoted
+                    pieces.push(pe_arg_exp(out.words.clone(), pq, ia, out.at_sep))
+                    i = j
+                    continue
+                }
+            }
+            pieces.push(pe_arg_lit("$".clone(), in_dq))
+            i += 1
+            continue
+        }
+        if b == 96 {
+            let j = i + 1
+            while j < n && raw.byte(j) != 96 { j += 1 }
+            if j < n {
+                let raw_sub = slice_str(raw.clone(), i, j + 1)
+                pieces.push(pe_arg_lit(raw_sub, in_dq))
+                i = j + 1
+                continue
+            }
+            pieces.push(pe_arg_lit(raw[i..n].clone(), in_dq))
+            i = n
+            continue
+        }
+        // ordinary run until next special
+        let start = i
+        while i < n {
+            let c = raw.byte(i)
+            if c == 92 || c == 36 || c == 96 { break }
+            if !in_dq && (c == 39 || c == 34) { break }
+            if in_dq && c == 34 { break }
+            i += 1
+        }
+        if i == start {
+            pieces.push(pe_arg_lit(raw[i..i + 1].clone(), in_dq))
+            i += 1
+        } else {
+            pieces.push(pe_arg_lit(slice_str(raw.clone(), start, i), in_dq))
+        }
+    }
+    pieces
+}
+
+fn pe_build_arg_words(mut env: core.Env, pieces: Vec<PeArgPiece>, split_active: bool, protect_glob: bool) -> (Vec<str>, bool, bool) {
+    let done: Vec<str> = Vec.new<str>()
+    let cur = ""
+    let active = false
+    let after = false
+    let had_array = false
+    let saw_multi = false
+    let result_at_sep = false
+    for piece in pieces.clone() {
+        if piece.kind == 0 {
+            if piece.quoted {
+                let text = if protect_glob { pe_mark_quoted_glob(piece.text.clone()) } else { piece.text.clone() }
+                let r = pe_fs_append_quoted(done.clone(), cur, active, after, text)
+                done = r.0; cur = r.1; active = r.2; after = r.3
+            } else {
+                let text = piece.text
+                let expanded_tilde = false
+                if !active && cur.len() == 0 && text.len() > 0 && text.byte(0) == 126 {
+                    let slash = text.find("/") catch { _ => text.len() }
+                    let name = slice_str(text.clone(), 1, slash)
+                    let exp = expand_tilde(env, name.clone())
+                    let orig = "~${name}"
+                    if exp != orig {
+                        let marked = if protect_glob { pe_mark_quoted_glob(exp.clone()) } else { exp.clone() }
+                        let r = pe_fs_append_quoted(done.clone(), cur, active, after, marked)
+                        done = r.0; cur = r.1; active = r.2; after = r.3
+                        if slash < text.len() {
+                            let rest = slice_str(text.clone(), slash, text.len())
+                            if split_active {
+                                let r2 = pe_fs_append_split(env, done.clone(), cur, active, after, rest)
+                                done = r2.0; cur = r2.1; active = r2.2; after = r2.3
+                            } else {
+                                let r2 = pe_fs_append_plain(done.clone(), cur, active, after, rest)
+                                done = r2.0; cur = r2.1; active = r2.2; after = r2.3
+                            }
+                        }
+                        expanded_tilde = true
+                    }
+                }
+                if !expanded_tilde {
+                    if split_active {
+                        let r = pe_fs_append_split(env, done.clone(), cur, active, after, text)
+                        done = r.0; cur = r.1; active = r.2; after = r.3
+                    } else {
+                        let r = pe_fs_append_plain(done.clone(), cur, active, after, text)
+                        done = r.0; cur = r.1; active = r.2; after = r.3
+                    }
+                }
+            }
+        } else {
+            let words = piece.words
+            let pq = piece.quoted
+            let pia = piece.is_array || words.len() > 1
+            if piece.at_sep { result_at_sep = true }
+            if pia { had_array = true }
+            if words.len() > 1 { saw_multi = true }
+            if words.len() == 0 {
+                if pq && !pia {
+                    let r = pe_fs_append_quoted(done.clone(), cur, active, after, "".clone())
+                    done = r.0; cur = r.1; active = r.2; after = r.3
+                }
+                continue
+            }
+            if pia {
+                let idx: u64 = 0
+                while idx < words.len() {
+                    let w = words.get_cloned(idx) ?? ""
+                    if idx > 0 {
+                        if active || cur.len() > 0 {
+                            done.push(cur.clone())
+                        }
+                        cur = "".clone()
+                        active = false
+                        after = false
+                    }
+                    if pq || !split_active {
+                        let text = if pq && protect_glob { pe_mark_quoted_glob(w.clone()) } else { w.clone() }
+                        if pq || text.len() > 0 {
+                            let r = pe_fs_append_quoted(done.clone(), cur, active, after, text)
+                            done = r.0; cur = r.1; active = r.2; after = r.3
+                        } else {
+                            let r = pe_fs_append_plain(done.clone(), cur, active, after, text)
+                            done = r.0; cur = r.1; active = r.2; after = r.3
+                        }
+                    } else {
+                        let r = pe_fs_append_split(env, done.clone(), cur, active, after, w.clone())
+                        done = r.0; cur = r.1; active = r.2; after = r.3
+                    }
+                    idx += 1
+                }
+            } else {
+                let w = words.get_cloned(0) ?? ""
+                if pq {
+                    let text = if protect_glob { pe_mark_quoted_glob(w.clone()) } else { w.clone() }
+                    let r = pe_fs_append_quoted(done.clone(), cur, active, after, text)
+                    done = r.0; cur = r.1; active = r.2; after = r.3
+                } else if split_active {
+                    let r = pe_fs_append_split(env, done.clone(), cur, active, after, w.clone())
+                    done = r.0; cur = r.1; active = r.2; after = r.3
+                } else if w.len() > 0 {
+                    let r = pe_fs_append_plain(done.clone(), cur, active, after, w.clone())
+                    done = r.0; cur = r.1; active = r.2; after = r.3
+                }
+            }
+        }
+    }
+    if active || cur.len() > 0 || after {
+        done.push(cur.clone())
+    }
+    let is_array = saw_multi || had_array || done.len() > 1
+    if done.len() == 0 {
+        if had_array { return (done, is_array, result_at_sep) }
+        let one: Vec<str> = ["".clone()]
+        return (one, false, result_at_sep)
+    }
+    (done, is_array, result_at_sep)
+}
+
 fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc: bool, is_set: bool, name: str, rest: str, flags: PeFlags, quote: core.QuoteKind) -> PeOut fails { core.ParseError } {
     let quoted = quote_is_quoted(quote)
     let words = words_in
@@ -4258,7 +4967,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
     let non_null = is_set && !(words.len() == 0) && (if words.len() == 1 { val.len() > 0 } else { true })
     // array default forms
     if rest.len() == 0 {
-        return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false }
+        return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
     }
     // `:-`, `:=`, `::=`, `:+`, `:?`, `:-` etc
     if rest.starts_with("::=") || rest.starts_with(":=") || rest.starts_with(":-") || rest.starts_with(":+") || rest.starts_with(":?") ||
@@ -4272,35 +4981,12 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             else if colon { 2 }
             else { 1 }
         let mut_arg_raw = slice_str(rest, arg_start, rest.len())
-        let mut_arg_q = quote
-        if mut_arg_raw.len() >= 2 && mut_arg_raw.byte(0) == 34 && mut_arg_raw.byte(mut_arg_raw.len() - 1) == 34 {
-            mut_arg_raw = slice_str(mut_arg_raw.clone(), 1, mut_arg_raw.len() - 1)
-            mut_arg_q = .Double
-            mut_arg_raw = pe_unescape_dq_nested(mut_arg_raw)
-        } else if mut_arg_raw.len() >= 2 && mut_arg_raw.byte(0) == 39 && mut_arg_raw.byte(mut_arg_raw.len() - 1) == 39 {
-            mut_arg_raw = slice_str(mut_arg_raw.clone(), 1, mut_arg_raw.len() - 1)
-            mut_arg_q = .Single
-        }
-        let arg = pe_expand_refs(mut env, mut_arg_raw.clone(), mut_arg_q)
         let force_assign = rest.starts_with("::=")
         let cond = if colon { non_null } else { is_set }
-        if op == "-" {
-            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false } }
-            let vals = pe_split_arg_words(mut env, arg.clone(), flags.clone(), quoted)
-            return PeOut { words: vals, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
-        }
-        if op == "+" {
-            if cond {
-                let vals = pe_split_arg_words(mut env, arg.clone(), flags.clone(), quoted)
-                if vals.len() == 1 { return pe_out_scalar(vals.get_cloned(0) ?? "", quoted) }
-                return PeOut { words: vals, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
-            }
-            return pe_out_scalar("", quoted)
-        }
+        let protect_glob = env.option_enabled("GLOB_SUBST") && !flags.glob_subst_force
         if op == "=" {
             let should = force_assign || !cond
-            if !should { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false } }
-            // Preserve export/readonly attributes; readonly rejects assignment.
+            if !should { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
             let ex_export = false
             let ex_readonly = false
             match env.vars.lookup(name.clone()) {
@@ -4312,39 +4998,72 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             if ex_readonly {
                 fail arith_err("read-only variable: ${name}")
             }
-            // Perform assignment
-            let vals: Vec<str> = if flags.assoc_AA || flags.split_set || flags.f_newlines || flags.force_ifs_split {
-                pe_split_arg_words(mut env, arg.clone(), flags.clone(), quoted)
-            } else {
-                let one: Vec<str> = Vec.new<str>()
-                one.push(arg.clone())
-                one
-            }
-            if flags.assoc_AA {
-                let entries = Map.new<str, str>()
-                let j: u64 = 0
-                while j + 1 < vals.len() {
-                    entries.insert(vals.get_cloned(j) ?? "", vals.get_cloned(j + 1) ?? "")
-                    j += 2
+            let array_assign = flags.assoc_AA || flags.array_A
+            if array_assign {
+                let split_assign = flags.force_ifs_split || ((!quoted) && !flags.no_split_force && sh_word_split_enabled(env))
+                let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+                let wr = pe_build_arg_words(mut env, pieces.clone(), split_assign, protect_glob)
+                let vals = wr.0
+                let store_vals = if protect_glob {
+                    let wr_raw = pe_build_arg_words(mut env, pieces.clone(), split_assign, false)
+                    wr_raw.0
+                } else { vals.clone() }
+                if flags.assoc_AA {
+                    let entries = Map.new<str, str>()
+                    let j: u64 = 0
+                    while j + 1 < store_vals.len() {
+                        entries.insert(store_vals.get_cloned(j) ?? "", store_vals.get_cloned(j + 1) ?? "")
+                        j += 2
+                    }
+                    env.vars.insert(name.clone(), core.Variable.Assoc { entries: entries, exported: ex_export, readonly: ex_readonly })
+                    zshb_attr_set_local(mut env, name.clone(), "A")
+                } else {
+                    env.vars.insert(name.clone(), core.Variable.Array { values: store_vals.clone(), exported: ex_export, readonly: ex_readonly })
+                    zshb_attr_set_local(mut env, name.clone(), "a")
                 }
-                env.vars.insert(name.clone(), core.Variable.Assoc { entries: entries, exported: ex_export, readonly: ex_readonly })
-                zshb_attr_set_local(mut env, name.clone(), "A")
-            } else if flags.array_A || (vals.len() > 1) {
-                env.vars.insert(name.clone(), core.Variable.Array { values: vals.clone(), exported: ex_export, readonly: ex_readonly })
-                zshb_attr_set_local(mut env, name.clone(), "a")
-            } else {
-                env.vars.insert(name.clone(), core.Variable.Scalar { value: arg.clone(), exported: ex_export, readonly: ex_readonly })
-                zshb_attr_set_local(mut env, name.clone(), "")
+                return PeOut { words: vals, is_array: true, is_assoc: flags.assoc_AA, set: true, quoted: quoted, at_sep: false, presplit: true, ws_start: false, ws_end: false }
             }
-            // For (A) with no split: result is words? `${(A)newarray=splitting by numbers}` expected one line "splitting by numbers" for print -l? Actually print -l outputs one line when array has one? Wait expected first line splitting by numbers then type array. So assignment makes array of 1 element? Output print -l of expansion shows line "splitting by numbers". Return one word.
-            if vals.len() > 1 || flags.array_A || flags.assoc_AA {
-                return PeOut { words: vals, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
-            }
-            return pe_out_scalar(arg, quoted)
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces.clone(), false, protect_glob)
+            let sw = wr.0
+            let transient = if sw.len() == 0 { "".clone() } else { join_with_ifs(env, sw.clone()) }
+            let stored = if protect_glob {
+                let wr_raw = pe_build_arg_words(mut env, pieces.clone(), false, false)
+                let sw_raw = wr_raw.0
+                if sw_raw.len() == 0 { "".clone() } else { join_with_ifs(env, sw_raw.clone()) }
+            } else { transient.clone() }
+            env.vars.insert(name.clone(), core.Variable.Scalar { value: stored.clone(), exported: ex_export, readonly: ex_readonly })
+            zshb_attr_set_local(mut env, name.clone(), "")
+            let one: Vec<str> = [transient]
+            return PeOut { words: one, is_array: false, is_assoc: false, set: true, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false }
+        }
+        let split_active = flags.force_ifs_split || ((!quoted) && !flags.no_split_force && sh_word_split_enabled(env))
+        let arg_ws_start = split_active && pe_ws_at_start(env, mut_arg_raw.clone())
+        let arg_ws_end = split_active && pe_ws_at_end(env, mut_arg_raw.clone())
+        if op == "-" {
+            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
+            let vals = wr.0
+            let arg_is_array = wr.1
+            let arg_at_sep = wr.2
+            return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
+        }
+        if op == "+" {
+            if !cond { return pe_out_scalar("", quoted) }
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
+            let vals = wr.0
+            let arg_is_array = wr.1
+            let arg_at_sep = wr.2
+            return PeOut { words: vals, is_array: (arg_is_array || arg_ws_start || arg_ws_end), is_assoc: false, set: true, quoted: quoted, at_sep: arg_at_sep, presplit: true, ws_start: arg_ws_start, ws_end: arg_ws_end }
         }
         if op == "?" {
-            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false } }
-            // Expand message and fail with it; exec converts ParseError message
+            if cond { return PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, presplit: false, ws_start: false, ws_end: false } }
+            let pieces = pe_scan_arg_pieces(mut env, mut_arg_raw.clone(), false, quoted, protect_glob)?
+            let wr = pe_build_arg_words(mut env, pieces, split_active, protect_glob)
+            let vals = wr.0
+            let arg = pe_unprotect_glob_marks(join_with_ifs(env, vals.clone()))
             let pre = if name.len() > 0 { name } else { "parameter" }
             if arg.len() > 0 { fail arith_err("${pre}: ${arg}") }
             fail arith_err("${pre}: parameter not set")
@@ -4361,7 +5080,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                 let keep = if flags.include_M { hit } else { !hit }
                 if keep { out.push(w.clone()) }
             }
-            return PeOut { words: out, is_array: true, is_assoc: false, set: out.len() > 0, quoted: quoted, at_sep: false }
+            return PeOut { words: out, is_array: true, is_assoc: false, set: out.len() > 0, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
         }
         let hit = pe_glob_match(pat, val.clone())
         if flags.include_M {
@@ -4395,7 +5114,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             for w in words {
                 out.push(pe_substitute_first(mut env, w.clone(), pat_raw.clone(), repl_raw.clone(), global, flags.clone()))
             }
-            return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
+            return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
         }
         let nv = pe_substitute_first(mut env, val.clone(), pat_raw.clone(), repl_raw.clone(), global, flags.clone())
         return pe_out_scalar(nv, quoted)
@@ -4430,7 +5149,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                         out_c.push(w.clone())
                     }
                 }
-                return PeOut { words: out_c, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
+                return PeOut { words: out_c, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
             }
         }
         // elementwise substitution on arrays
@@ -4447,7 +5166,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         if is_array {
             let out: Vec<str> = Vec.new<str>()
             for w in words {
-                let nv = pe_apply_trim_full(w.clone(), op.clone(), pat.clone(), flags.clone())
+                let nv = pe_apply_trim_full(mut env, w.clone(), op.clone(), pat.clone(), flags.clone())
                 if flags.include_M {
                     // (M) keeps matched part? for trim M includes matched portion in result
                     let cut = pe_trim_match(pat.clone(), w.clone(), false, op == "%" || op == "%%", op == "##" || op == "%%", false)
@@ -4459,9 +5178,9 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                     out.push(nv)
                 }
             }
-            return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
+            return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
         }
-        let nv = pe_apply_trim_full(val.clone(), op.clone(), pat.clone(), flags.clone())
+        let nv = pe_apply_trim_full(mut env, val.clone(), op.clone(), pat.clone(), flags.clone())
         if flags.include_M || flags.inc_B || flags.inc_E || flags.inc_N || flags.inc_R {
             let is_prefix = op == "#" || op == "##"
             let longest = op == "##" || op == "%%"
@@ -4478,7 +5197,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                 if flags.inc_N { parts.push("${logical_len(matched.clone())}") }
                 if flags.include_M { parts.push(matched.clone()) }
                 if flags.inc_R { parts.push(nv.clone()) }
-                if parts.len() > 1 { return PeOut { words: parts, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false } }
+                if parts.len() > 1 { return PeOut { words: parts, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false } }
                 if parts.len() == 1 { return pe_out_scalar(parts.get_cloned(0) ?? "", quoted) }
             }
         }
@@ -4507,7 +5226,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             let keep_it = if keep { found } else { !found }
             if keep_it { out.push(w.clone()) }
         }
-        return PeOut { words: out.clone(), is_array: true, is_assoc: false, set: out.len() > 0, quoted: quoted, at_sep: flags.at_sep }
+        return PeOut { words: out.clone(), is_array: true, is_assoc: false, set: out.len() > 0, quoted: quoted, at_sep: flags.at_sep, ws_start: false, ws_end: false, presplit: false }
     }
     if rest.starts_with(":^^") || rest.starts_with(":^") {
         let gap = rest.starts_with(":^^")
@@ -4535,9 +5254,9 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         let ln = lw.len().to_i64()
         let rn = other.len().to_i64()
         if ln == 0 || rn == 0 {
-            if gap && ln > 0 { return PeOut { words: lw, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true } }
-            if gap && rn > 0 { return PeOut { words: other, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true } }
-            return PeOut { words: Vec.new<str>(), is_array: true, is_assoc: false, set: false, quoted: quoted, at_sep: true }
+            if gap && ln > 0 { return PeOut { words: lw, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false } }
+            if gap && rn > 0 { return PeOut { words: other, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false } }
+            return PeOut { words: Vec.new<str>(), is_array: true, is_assoc: false, set: false, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false }
         }
         let n = if gap { if ln > rn { ln } else { rn } } else { if ln < rn { ln } else { rn } }
         let out: Vec<str> = Vec.new<str>()
@@ -4549,7 +5268,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
             out.push(other.get_cloned(ri) ?? "")
             mut_i += 1
         }
-        return PeOut { words: out.clone(), is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true }
+        return PeOut { words: out.clone(), is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: true, ws_start: false, ws_end: false, presplit: false }
     }
     // Colon-prefixed modifiers or substring
     if rest.len() > 0 && rest.byte(0) == 58 {
@@ -4563,7 +5282,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                     let out: Vec<str> = Vec.new<str>()
                     if is_array {
                         for w in words.clone() { out.push(pe_apply_modifiers(mut env, w.clone(), rest.clone())) }
-                        return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
+                        return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
                     }
                     return pe_out_scalar(pe_apply_modifiers(mut env, val.clone(), rest.clone()), quoted)
                 }
@@ -4571,7 +5290,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
                 if is_array {
                     let out: Vec<str> = Vec.new<str>()
                     for w in words.clone() { out.push(pe_apply_modifiers(mut env, w.clone(), rest.clone())) }
-                    return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false }
+                    return PeOut { words: out, is_array: true, is_assoc: false, set: true, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
                 }
                 return pe_out_scalar(pe_apply_modifiers(mut env, val.clone(), rest.clone()), quoted)
             }
@@ -4581,7 +5300,7 @@ fn pe_apply_rest(mut env: core.Env, words_in: Vec<str>, is_array: bool, is_assoc
         return subres
     }
     // fallback: ignore unknown rest
-    PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false }
+    PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
 }
 
 fn pe_split_arg_words(mut env: core.Env, arg: str, flags: PeFlags, quoted: bool) -> Vec<str> {
@@ -4652,6 +5371,27 @@ fn pe_apply_substring_full(mut env: core.Env, name: str, val: str, rest: str, is
         let p = second.to_u64()
         let lt = slice_str(rest, p + 1, rest.len())
         length_text = lt
+        if length_text.len() > 0 {
+            let lc0 = length_text.byte(0)
+            if is_alpha(lc0) {
+                fail arith_err("unrecognized modifier")
+            }
+            // zsh treats `:&` as the no-op history modifier, leaving the
+            // substring without a length.
+            if length_text == "&" {
+                length_present = false
+            }
+            // zsh's check_colon_subscript() rejects `${"}` after the length
+            // colon; the text then falls through as a modifier starting `$`.
+            if lc0 == 36 && length_text.len() >= 4 && length_text.byte(1) == 123 &&
+                length_text.byte(length_text.len() - 1) == 125 {
+                let inner = slice_str(length_text.clone(), 2, length_text.len() - 1)
+                if inner.len() == 1 && (inner.byte(0) == 34 || inner.byte(0) == 39 || inner.byte(0) == 92) {
+                    let bt = std.text.from_scalar(96)
+                    fail arith_err("unrecognized modifier ${bt}$'")
+                }
+            }
+        }
         let le = pe_expand_refs(mut env, length_text.clone(), .Double)
         let lit = le.trim()
         if length_text.len() == 0 {
@@ -4687,7 +5427,7 @@ fn pe_apply_substring_full(mut env: core.Env, name: str, val: str, rest: str, is
             out.push(sw.get_cloned(k.to_u64()) ?? "")
             k += 1
         }
-        return PeOut { words: out, is_array: true, is_assoc: false, set: out.len() > 0, quoted: quoted, at_sep: false }
+        return PeOut { words: out, is_array: true, is_assoc: false, set: out.len() > 0, quoted: quoted, at_sep: false, ws_start: false, ws_end: false, presplit: false }
     }
     let len = logical_len(val).to_i64()
     let start = if offset < 0 { len + offset } else { offset }
@@ -4718,6 +5458,7 @@ fn pe_eval_body(mut env: core.Env, body: str, quote: core.QuoteKind) -> PeOut fa
             let pf = pe_resolve_flags_env(env, pf0)
             let mut_rb = slice_str(rest_body, end.to_u64() + 1, rest_body.len())
             if mut_rb.len() > 0 && mut_rb.byte(0) == 126 {
+                pf.glob_subst_force = true
                 mut_rb = slice_str(mut_rb, 1, mut_rb.len())
             }
             let had_eq = mut_rb.len() > 0 && mut_rb.byte(0) == 61 && !(mut_rb.len() > 1 && mut_rb.byte(1) == 61)
@@ -4744,6 +5485,7 @@ fn pe_eval_body(mut env: core.Env, body: str, quote: core.QuoteKind) -> PeOut fa
         else if eq_count > 0 { flags.no_split_force = true }
     }
     if rest_body.len() > 0 && rest_body.byte(0) == 126 {
+        flags.glob_subst_force = true
         rest_body = slice_str(rest_body, 1, rest_body.len())
     }
     pe_eval_body_inner(mut env, rest_body, flags, quote, false)?
@@ -4760,17 +5502,33 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
     // Joining step rule 10: if joining requested (j or F) join to scalar.
     if f.F_join_newlines || f.join_set {
         let sep = if f.F_join_newlines && !f.join_set { "\n".clone() } else { f.join_sep.clone() }
-        let joined = join_words(words.clone(), sep)
+        let joined = if f.join_sep_tok && f.join_set {
+            let marked: Vec<str> = Vec.new<str>()
+            for w in words.clone() { marked.push(pe_mark_quoted_glob(w.clone())) }
+            join_words(marked, sep)
+        } else {
+            join_words(words.clone(), sep)
+        }
         words = [joined]
         is_array = false
     }
-    let ifs_split_active = (!quoted && !f.no_split_force && sh_word_split_enabled(env))
-    let explicit_split = f.split_set || f.f_newlines || f.split_nul || f.force_ifs_split || f.split_z
+    let ifs_split_active = (!inp.presplit && !quoted && !f.no_split_force && sh_word_split_enabled(env))
+    let zsplit_flag = f.split_set || f.f_newlines || f.split_nul || f.split_z || f.sub_z
+    let force_split_flag = (!inp.presplit) && f.force_ifs_split
+    let explicit_split = zsplit_flag || force_split_flag
     let split_mode = explicit_split || ifs_split_active
     let split_generated = false
+    let ws_start = false
+    let ws_end = false
     if split_mode {
         if is_array && !f.at_sep && explicit_split {
-            let joined = if f.join_set { join_words(words.clone(), f.join_sep.clone()) } else { join_with_ifs(env, words.clone()) }
+            let joined = if f.join_set {
+                if f.join_sep_tok {
+                    let marked: Vec<str> = Vec.new<str>()
+                    for w in words.clone() { marked.push(pe_mark_quoted_glob(w.clone())) }
+                    join_words(marked, f.join_sep.clone())
+                } else { join_words(words.clone(), f.join_sep.clone()) }
+            } else { join_with_ifs(env, words.clone()) }
             words = [joined]
         }
         let out: Vec<str> = Vec.new<str>()
@@ -4795,12 +5553,23 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
             } else if f.f_newlines {
                 let parts = split_lines_text(sv.clone())
                 for p in parts { out.push(p.clone()) }
-            } else if f.split_z {
-                let parts = split_z_words(sv.clone())
-                for p in parts { out.push(p.clone()) }
+            } else if f.split_z || f.sub_z {
+                if f.sub_z {
+                    let cshq = option_is_true(env, "CSH_JUNKIE_QUOTES") || option_is_true(env, "cshjunkiequotes")
+                    let parts = split_z_words_z(sv.clone(), f.z_opts.clone(), cshq)
+                    for p in parts { out.push(p.clone()) }
+                } else {
+                    let parts = split_z_words_opts(env, sv.clone(), "".clone())
+                    for p in parts { out.push(p.clone()) }
+                }
             } else {
                 let parts = pe_split_ifs_fields(env, sv.clone(), true)
+                // zsh's multsub() records IFS whitespace at the edges of a
+                // split value (MULTSUB_WS_AT_START/END) so the surrounding
+                // literal text becomes its own word.
+                if pe_ws_at_start(env, sv.clone()) { ws_start = true }
                 for p in parts { out.push(p.clone()) }
+                if pe_ws_at_end(env, sv.clone()) { ws_end = true }
             }
         }
         words = out
@@ -4896,8 +5665,14 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
     if is_array && quoted && !f.at_sep && !inp.at_sep && !split_generated {
         // subscript @ already marked separate outside; here join
         let sep = if f.join_set { f.join_sep.clone() } else { "" }
-        let joined = if sep.len() > 0 { join_words(words.clone(), sep) } else { join_with_ifs(env, words.clone()) }
-        return PeOut { words: [joined], is_array: false, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false }
+        let joined = if sep.len() > 0 {
+            if f.join_sep_tok && f.join_set {
+                let marked: Vec<str> = Vec.new<str>()
+                for w in words.clone() { marked.push(pe_mark_quoted_glob(w.clone())) }
+                join_words(marked, sep)
+            } else { join_words(words.clone(), sep) }
+        } else { join_with_ifs(env, words.clone()) }
+        return PeOut { words: [joined], is_array: false, is_assoc: is_assoc, set: is_set, quoted: true, at_sep: false, ws_start: false, ws_end: false, presplit: false }
     }
     // splitting quoted empties handling: if split generated array and quoted without @, drop empties
     if is_array && quoted && !f.at_sep && (f.split_set || f.f_newlines) {
@@ -4907,7 +5682,7 @@ fn pe_apply_post_flags(mut env: core.Env, inp: PeOut, f: PeFlags, quote: core.Qu
     }
     // Separate quoted arrays with @ flag keep quoted=true to retain empties
     let out_quoted = if is_array && quoted && f.at_sep { true } else if is_array && quoted { true } else { quoted }
-    PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: out_quoted, at_sep: f.at_sep || inp.at_sep }
+    PeOut { words: words.clone(), is_array: is_array, is_assoc: is_assoc, set: is_set, quoted: out_quoted, at_sep: f.at_sep || inp.at_sep, ws_start: ws_start || inp.ws_start, ws_end: ws_end || inp.ws_end, presplit: false }
 }
 
 
@@ -4922,7 +5697,7 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             let lit_m = slice_str(rb_m.clone(), lb_m, rb_m.len())
             let rbm = pe_resolve_base(env, base_m, pe_flags_new())
             let first_m = if rbm.0.len() > 0 { rbm.0.get_cloned(0) ?? "" } else { "" }
-            return ParamResult { values: ["${first_m}${lit_m}"], separate: false, quoted: quote_is_quoted(quote) }
+            return ParamResult { values: ["${first_m}${lit_m}"], separate: false, quoted: quote_is_quoted(quote), ws_start: false, ws_end: false }
         }
         rb_m
     } else { body.clone() }
@@ -4934,9 +5709,19 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
             if fs.contains("%") {
                 // Prompt expansion flags are not performed by the expand
                 // package; preserve the pre-engine empty result.
-                return ParamResult { values: [""], separate: false, quoted: quote_is_quoted(quote) }
+                return ParamResult { values: [""], separate: false, quoted: quote_is_quoted(quote), ws_start: false, ws_end: false }
             }
             flags = pe_parse_flags(fs)
+            if flags.bad_flag >= 0 {
+                // zsh reports the 1-based offset of the offending flag inside
+                // the whole `${...}` text, counting the `$` as position 1.
+                let pos = flags.bad_flag + 4
+                let dollar = "$"
+                let ob = "{"
+                let cb = "}"
+                let shown = "${dollar}${ob}${rest_body.clone()}${cb}"
+                fail core.ParseError { message: "error in flags near position ${pos} in '${shown}'", line: 1 }
+            }
             flags = pe_resolve_flags_env(env, flags)
             rest_body = slice_str(rest_body, end.to_u64() + 1, rest_body.len())
             had_flags = true
@@ -4944,6 +5729,7 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
     }
     // Leading ~ (GLOB_SUBST), ^ (RC), = (split toggle) modifiers
     if rest_body.len() > 0 && rest_body.byte(0) == 126 {
+        flags.glob_subst_force = true
         rest_body = slice_str(rest_body, 1, rest_body.len())
     }
     if rest_body.len() > 0 && rest_body.byte(0) == 94 {
@@ -4964,19 +5750,21 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
     // Quoted "$@" / "${@}" with no positional arguments produces zero words,
     // unlike "$*" which produces one empty word.
     if rest_body == "@" && quote_is_quoted(quote) && env.positional.len() == 0 {
-        return ParamResult { values: [], separate: true, quoted: true }
+        return ParamResult { values: [], separate: true, quoted: true, ws_start: false, ws_end: false }
     }
     let out = pe_eval_body_inner(mut env, rest_body, flags.clone(), quote, had_flags)?
     let quoted = quote_is_quoted(quote)
+    let ws_start = out.ws_start
+    let ws_end = out.ws_end
     let vals = out.words
     // Determine ParamResult separation semantics.
     let separate = out.is_array
     let pr_quoted = out.quoted
     if out.is_array {
-        if quoted && !flags.at_sep && !out.at_sep && !(flags.split_set || flags.f_newlines || flags.split_nul || flags.force_ifs_split) {
+        if quoted && !flags.at_sep && !out.at_sep && !(flags.split_set || flags.f_newlines || flags.split_nul || flags.force_ifs_split || flags.split_z || flags.sub_z) {
             // already joined in post flags (or join here)
             let joined = join_with_ifs(env, vals)
-            return ParamResult { values: [joined], separate: false, quoted: true }
+            return ParamResult { values: [joined], separate: false, quoted: true, ws_start: false, ws_end: false }
         }
         if quoted {
             pr_quoted = true
@@ -4993,7 +5781,7 @@ pub fn pe_expand_param(mut env: core.Env, body: str, quote: core.QuoteKind) -> P
         pr_quoted = quoted
     }
     if vals.len() == 0 { separate = true }
-    ParamResult { values: vals, separate: separate, quoted: pr_quoted }
+    ParamResult { values: vals, separate: separate, quoted: pr_quoted, ws_start: ws_start, ws_end: ws_end }
 }
 
 fn zshb_attr_set_local(mut env: core.Env, name: str, attrs: str) {

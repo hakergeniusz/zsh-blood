@@ -646,11 +646,13 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
         let last: i64 = 0
         for a in args {
             let v = expand.eval_arith_mut(mut env, a.clone()) catch { e => {
+                zshb_drain_arith_warnings(mut env)
                 err.push(zshb_arith_prefix(env, a.clone()))
                 err.push(e.message)
                 err.push("\n")
                 return er(1)
             } }
+            zshb_drain_arith_warnings(mut env)
             last = v
         }
         return er(if last != 0 { 0 } else { 1 })
@@ -805,6 +807,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
             }
             if mut_have {
                 let v = try { expand.eval_arith_mut(mut env, operand.clone())? } catch { _ => 0 }
+                zshb_drain_arith_warnings(mut env)
                 if v < 0 {
                     err.push(zshb_shift_err_prefix(env, operand.clone()))
                     err.push("argument to shift must be non-negative\n")
@@ -822,6 +825,7 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                 _ => expand.eval_arith_mut(mut env, args[0].clone()).to_i32() catch { _ => 0 }
             }
         } else { env.status }
+        zshb_drain_arith_warnings(mut env)
         return er_exit_explicit(code)
     }
     if name == "return" {
@@ -830,14 +834,15 @@ fn run_builtin_inner(mut env: core.Env, name: str, args: Vec<str>, mut out: str,
                 _ => expand.eval_arith_mut(mut env, args[0].clone()).to_i32() catch { _ => 0 }
             }
         } else { env.status }
+        zshb_drain_arith_warnings(mut env)
         env_set_scalar(mut env, "__zshb_return_seen".clone(), "1".clone(), false)
         return er_return(code)
     }
     if name == "eval" {
         let src = std.text.join(args, " ")
-        let script = syntax.parse_with_options(src, env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB")) catch { e => {
+        let script = syntax.parse_with_runtime_options_full(src, env.option_enabled("RC_QUOTES"), env.option_enabled("SH_GLOB"), env.option_enabled("CSH_JUNKIE_LOOPS"), env.option_enabled("CSH_JUNKIE_QUOTES"), env.option_enabled("SHORT_LOOPS"), env.option_enabled("SHORT_REPEAT"), env.option_enabled("POSIX_IDENTIFIERS")) catch { e => {
             err.push("(eval):${e.line}: ")
-            err.push(e.message)
+            err.push(zshb_eval_parse_message(e.message.clone()))
             err.push("\n")
             return er(1)
         } }

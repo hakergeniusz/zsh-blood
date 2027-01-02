@@ -256,3 +256,69 @@ test "unbraced multi-digit positional parameter reads all digits" {
         _ => assert false,
     }
 }
+
+test "runtime parse options gate short loops and repeat" {
+    let no_short = parse_with_runtime_options(r#"for f in a b; print $f"#, false, false, false, false, false, false) catch { e => {
+        assert e.message == "parse error near `print'"
+        assert e.line == 1
+        core.Script { commands: Vec.new<core.Command>() }
+    } }
+    assert no_short.commands.len() == 0
+    let no_repeat = parse_with_runtime_options("repeat 3 print x", false, false, false, false, false, false) catch { e => {
+        assert e.message == "parse error near `print'"
+        core.Script { commands: Vec.new<core.Command>() }
+    } }
+    assert no_repeat.commands.len() == 0
+    let repeat_ok = parse_with_runtime_options("repeat 3 print x", false, false, false, false, false, true)?
+    assert repeat_ok.commands.len() == 1
+    let paren_for = parse_with_runtime_options(r#"for f (a b) print $f"#, false, false, false, false, true, false)?
+    assert paren_for.commands.len() == 1
+    let paren_for_bad = parse_with_runtime_options(r#"for f (a b) print $f"#, false, false, false, false, false, false) catch { e => {
+        assert e.message == "parse error near `print'"
+        core.Script { commands: Vec.new<core.Command>() }
+    } }
+    assert paren_for_bad.commands.len() == 0
+}
+
+test "runtime parse csh junkie loops consume end terminator" {
+    let ok = parse_with_runtime_options(r#"for f in a b; print $f; end"#, false, false, true, false, true, false)?
+    assert ok.commands.len() == 1
+    let bad = parse_with_runtime_options(r#"for f in a b; print $f; end"#, false, false, false, false, true, false) catch { e => {
+        assert e.message == "parse error near `end'"
+        assert e.line == 1
+        core.Script { commands: Vec.new<core.Command>() }
+    } }
+    assert bad.commands.len() == 0
+}
+
+test "runtime parse csh junkie quotes rejects raw newline in single quote" {
+    let bad = parse_with_runtime_options("print 'line one\nline two'", false, false, false, true, true, false) catch { e => {
+        assert e.message == "unterminated single quote"
+        assert e.line == 1
+        core.Script { commands: Vec.new<core.Command>() }
+    } }
+    assert bad.commands.len() == 0
+    let cont = parse_with_runtime_options("print 'line three\\\nline four'", false, false, false, true, true, false)?
+    assert cont.commands.len() == 1
+}
+
+test "condition lexer keeps spaces inside parenthesised pattern group" {
+    let toks = lex_opts_full("[[ x = (#b)ce\\ (f[^ ]#) ]]", false, false)?
+    let found = false
+    for t in toks {
+        if t.kind == .Word && t.text.contains("f[^ ]#") { found = true }
+    }
+    assert found
+}
+test "short for loop body includes and-or list" {
+    let script: core.Script = parse("for 1; print x && print\n")?
+    match script.commands[0] {
+        .For { body, .. } => {
+            match std.Box.view(body) {
+                .AndOr { .. } => {},
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}

@@ -2300,7 +2300,7 @@ fn render_plain_env(mut env: core.Env, conf: PConf, rest_in: Vec<str>) -> PrintP
         return finalize(move out, conf.fd)
     }
     if n == 0 {
-        if conf.newline {
+        if conf.newline && conf.columns_mode != 2 {
             out.push_byte(if conf.null_sep { 0 } else { 10 })
         }
         return finalize(move out, conf.fd)
@@ -4709,20 +4709,14 @@ pub fn apply_declare_full(mut env: core.Env, args: Vec<str>, cmd: DeclareCmd, li
     while k < args.len() {
         let tok = args[k].clone()
         k += 1
-        let plus_eq = tok.find("+=") catch { NotFound { .. } => 0 }
+        // The name is the text before the first `=`; a `+=` inside the value
+        // (`b=a+=z`) belongs to the value, so only look at the name part.
         let eq = tok.find("=") catch { NotFound { .. } => 0 }
-        let is_append = plus_eq > 0
         let is_assign = eq > 0
-        let name_raw = if is_append {
-            substr(tok, 0, plus_eq)
-        } else if is_assign {
-            substr(tok, 0, eq)
-        } else { tok.clone() }
-        let value = if is_append {
-            substr(tok, plus_eq + 2, tok.len())
-        } else if is_assign {
-            substr(tok, eq + 1, tok.len())
-        } else { "" }
+        let name_all = if is_assign { substr(tok, 0, eq) } else { tok.clone() }
+        let is_append = is_assign && name_all.len() >= 2 && name_all.byte(name_all.len() - 1) == 43
+        let name_raw = if is_append { substr(name_all, 0, name_all.len() - 1) } else { name_all }
+        let value = if is_assign { substr(tok, eq + 1, tok.len()) } else { "" }
         // subscripted operand
         if name_raw.contains("[") && name_raw.ends_with("]") {
             let lb = name_raw.find("[") catch { _ => 0 }
@@ -5341,6 +5335,11 @@ pub fn apply_set(mut env: core.Env, args: Vec<str>) -> i32 {
     }
     if have_pos {
         env.positional = args.slice(pos_start, args.len())
+        let av: Vec<str> = Vec.new<str>()
+        for p in env.positional.clone() { av.push(p.clone()) }
+        env.vars.insert("argv".clone(), core.Variable.Array {
+            values: av, exported: false, readonly: false,
+        })
     }
     0
 }
@@ -5446,6 +5445,11 @@ pub fn apply_shift(mut env: core.Env, args: Vec<str>) -> i32 {
     } else {
         env.positional = env.positional.slice(n, total)
     }
+    let av: Vec<str> = Vec.new<str>()
+    for p in env.positional.clone() { av.push(p.clone()) }
+    env.vars.insert("argv".clone(), core.Variable.Array {
+        values: av, exported: false, readonly: false,
+    })
     0
 }
 

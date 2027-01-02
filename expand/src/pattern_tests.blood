@@ -30,3 +30,15 @@ test "pattern invalid byte sentinels do not match unicode letters" {
     assert !pattern_match_capture("[[:alpha:]]", bad, false).matched
     assert pattern_match_capture("*é*", "é", false).matched
 }
+
+test "shglob disables paren groups and numeric ranges" {
+    let ifs = " \t\n"
+    let wc = ""
+    assert pat_match_opts("a(b|c)", "a(b|c)", false, false, true, ifs, wc, false)?
+    assert !pat_match_opts("a(b|c)", "ab", false, false, true, ifs, wc, false)?
+    assert pat_match_opts("a<1-10>", "a<1-10>", false, false, true, ifs, wc, false)?
+    assert !pat_match_opts("a<1-10>", "a9", false, false, true, ifs, wc, false)?
+    assert pat_match_opts("a(b|c)", "ab", true, false, false, ifs, wc, false)?
+    assert !pat_match_opts("a(b|c)", "a(b|c)", true, false, false, ifs, wc, false)?
+    assert pat_match_opts("a<1-10>", "a9", true, false, false, ifs, wc, false)?
+}

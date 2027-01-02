@@ -286,6 +286,32 @@ fn ar_sentinel_at(s: str, pos: u64) -> Option<(u8, u64)> {
     .Some(((0x80 + (cp - 0xE000)).to_u8(), pos + 3))
 }
 
+/// Parameter characters that name a special parameter rather than an
+/// identifier (`${#*}`, `${#-}`, ...).
+fn ar_is_special_param(b: u8) -> bool {
+    b == 42 || b == 64 || b == 63 || b == 45 || b == 36 || b == 33 || b == 35
+}
+
+/// `${#name}` in arithmetic: arrays count elements, everything else counts
+/// characters, with zsh's special-parameter rules.
+fn arith_len_param(env: core.Env, name: str) -> i64 {
+    if name == "*" || name == "@" { return env.positional.len().to_i64() }
+    if name == "#" { return ar_logical_len(std.text.show(env.positional.len())).to_i64() }
+    if name == "?" { return ar_logical_len(std.text.show(env.status)).to_i64() }
+    if name == "-" || name == "$" || name == "!" {
+        let val = env_scalar_opt(env, name.clone()) ?? ""
+        return ar_logical_len(val).to_i64()
+    }
+    match env.vars.lookup(name.clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
+        .Some(core.Variable.Assoc { entries, .. }) => entries.len().to_i64(),
+        _ => {
+            let val = env_scalar_opt(env, name.clone()) ?? ""
+            ar_logical_len(val).to_i64()
+        }
+    }
+}
+
 fn ar_logical_len(s: str) -> u64 {
     let n: u64 = 0
     let i: u64 = 0
@@ -416,12 +442,26 @@ fn store_scalar(mut env: core.Env, name: str, value: str, attrs: str, dry: bool)
     }
 }
 
+fn ar_record_assign(mut env: core.Env, name: str, created: bool) {
+    if !(env.option_enabled("WARN_CREATE_GLOBAL") || env.option_enabled("WARN_NESTED_VAR")) { return }
+    let list = match env.vars.lookup("__zshb_arith_audit".clone()) {
+        .Some(core.Variable.Array { values, .. }) => values.clone(),
+        _ => Vec.new<str>(),
+    }
+    let cf = if created { "1".clone() } else { "0".clone() }
+    list.push("${cf}|numeric|${name}")
+    env.vars.insert("__zshb_arith_audit".clone(), core.Variable.Array {
+        values: list, exported: false, readonly: false,
+    })
+}
+
 fn assign_name(mut env: core.Env, name: str, n: Num, dry: bool) {
     let attrs = ar_attr_raw(env, name.clone())
     let is_int = has_byte(attrs.clone(), 105) // 'i'
     let is_e = has_byte(attrs.clone(), 69) // 'E'
     let is_f = has_byte(attrs.clone(), 70) // 'F'
     let exists = env.vars.contains(name.clone())
+    if !dry { ar_record_assign(mut env, name.clone(), !exists) }
     if is_int {
         let v = num_to_i(n)
         let keep_l = if has_byte(attrs, 108) { "il" } else { "i" }
@@ -744,6 +784,8 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
             let q = np
             while q < src.len() && is_digit(src.byte(q)) { q += 1 }
             q
+        } else if np < src.len() && ar_is_special_param(src.byte(np)) {
+            np + 1
         } else {
             let (q, _name) = parse_name(src, np)?
             q
@@ -751,13 +793,15 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
         let close = skip_ws(src, after)
         if !starts_with(src, close, "}") { fail arith_err("expected '}' in arithmetic") }
         let name = src[np..after].clone()
-        let count: i64 = match env.vars.lookup(name.clone()) {
-            .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
-            .Some(core.Variable.Assoc { entries, .. }) => entries.len().to_i64(),
-            _ => {
-                let val = env_scalar_opt(env, name.clone()) ?? ""
-                ar_logical_len(val).to_i64()
-            }
+        let count = arith_len_param(env, name)
+        // zsh substitutes the length into the expression text, so digits that
+        // follow the expansion concatenate with it (`$#*3` is 13).
+        if close + 1 < src.len() && is_digit(src.byte(close + 1)) {
+            let q = close + 1
+            while q < src.len() && is_digit(src.byte(q)) { q += 1 }
+            let joined = "${count}${src[close + 1..q].clone()}"
+            let iv = std.num.parse_i64(joined) catch { _ => count }
+            return (q, num_i(iv), no_lv())
         }
         return (close + 1, num_i(count), no_lv())
     }
