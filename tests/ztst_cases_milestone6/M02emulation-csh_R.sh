@@ -1,0 +1,1 @@
+emulate -R csh; print -r -- ${options[csh_null_glob]} ${options[multibyte]} $-

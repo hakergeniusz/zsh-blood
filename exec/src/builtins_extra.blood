@@ -1765,7 +1765,7 @@ fn render_format_env(mut env: core.Env, conf: PConf, args_in: Vec<str>) -> Print
         _ => "".clone(),
     }
     let argv0_sh = a0v == "sh" || env.argv0 == "sh" || env.argv0.ends_with("/sh")
-    let char_mode = true
+    let char_mode = env.locale_utf8
     let args = args_in
     let out = std.bytes.Bytes.new()
     let pre = preprocess_printf_format(conf.format.clone())
@@ -6020,7 +6020,7 @@ fn cond_cwd(env: core.Env) -> str {
 fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> bool needs { std.sys.Fs } fails { core.ParseError } {
     if op == "=" || op == "==" {
         if db {
-            if zshb_cond_has_nonascii(right.clone()) || zshb_cond_has_nonascii(left.clone()) {
+            if env.locale_utf8 && (zshb_cond_has_nonascii(right.clone()) || zshb_cond_has_nonascii(left.clone())) {
                 return zshb_cond_pattern(env, right, left)
             }
             return zshb_glob_match_env(env, right, left)?
@@ -6029,7 +6029,7 @@ fn eval_binary_c(left: str, op: str, right: str, db: bool, env: core.Env) -> boo
     }
     if op == "!=" {
         if db {
-            if zshb_cond_has_nonascii(right.clone()) || zshb_cond_has_nonascii(left.clone()) {
+            if env.locale_utf8 && (zshb_cond_has_nonascii(right.clone()) || zshb_cond_has_nonascii(left.clone())) {
                 return !zshb_cond_pattern(env, right, left)
             }
             return !zshb_glob_match_env(env, right, left)?
@@ -6934,6 +6934,25 @@ pub fn glob_match(pattern: str, text: str) -> bool {
     let p = std.bytes.of_str(pattern)
     let t = std.bytes.of_str(text)
     glob_bytes(p.view_of(), 0, t.view_of(), 0)
+}
+
+/// Locale-aware glob match for `case` and conditional pattern contexts.
+/// Under C/POSIX (`locale_utf8 == false`) the `pat_match_opts` engine uses
+/// ASCII-only POSIX classes, matching glibc's single-byte `isalpha`/`isupper`.
+pub fn glob_match_env(env: core.Env, pattern: str, text: str) -> bool fails { core.ParseError } {
+    if !env.locale_utf8 {
+        let ifs = env.get_scalar("IFS") ?? " \t\n"
+        let wc = env.get_scalar("WORDCHARS") ?? ""
+        let posix_id = env.option_enabled("POSIX_IDENTIFIERS")
+        return expand.pat_match_opts(
+            pattern, text,
+            env.option_enabled("EXTENDED_GLOB"),
+            env.option_enabled("KSH_GLOB"),
+            env.option_enabled("SH_GLOB"),
+            ifs, wc, posix_id,
+        )?
+    }
+    glob_match(pattern, text)
 }
 
 // ---- basic regular expressions ([[ str =~ re ]]) -------------------------

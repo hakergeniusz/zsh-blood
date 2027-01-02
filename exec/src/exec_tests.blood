@@ -742,7 +742,7 @@ test "diagnostic prefix uses script path and line number" {
         env.vars.insert("__zshb_cap_err", core.Variable.Scalar {
             value: err.clone(), exported: false, readonly: false,
         })
-        assert zshb_assign_fail(env, "ro1=2", "read-only variable: ro1") == 1
+        assert zshb_assign_fail(mut env, "ro1=2", "read-only variable: ro1") == 1
         let got = std.sys.Fs.read_text(err.clone()) catch { _ => "" }
         assert got == "${p}:2: read-only variable: ro1\n"
         std.r#test.TempDir.close(move dir)?

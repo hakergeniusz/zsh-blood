@@ -1,0 +1,36 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M03startup-emulate_sh_d",
+  "category": "M03startup",
+  "description": "sh emulation rejects -d",
+  "locale": "C",
+  "argv": [
+    "--emulate",
+    "sh",
+    "-d",
+    "-c",
+    "print -r -- main:$-"
+  ],
+  "script": "",
+  "startup_files": {
+    ".zshenv": "print -r -- \"user:zshenv:$-\" >> \"$ZB_LOG\"",
+    ".zprofile": "print -r -- \"user:zprofile:$-\" >> \"$ZB_LOG\"",
+    ".zshrc": "print -r -- \"user:zshrc:$-\" >> \"$ZB_LOG\"",
+    ".zlogin": "print -r -- \"user:zlogin:$-\" >> \"$ZB_LOG\"",
+    ".zlogout": "print -r -- \"user:zlogout:$-\" >> \"$ZB_LOG\"",
+    ".profile": "print -r -- \"user:profile:$-\" >> \"$ZB_LOG\""
+  },
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "<SHELL>: bad option: -d\n",
+    "startup_log": "",
+    "stdout_b64": "",
+    "stderr_b64": "PFNIRUxMPjogYmFkIG9wdGlvbjogLWQK",
+    "startup_log_b64": ""
+  }
+}

@@ -1,0 +1,1 @@
+emulate sh +o shwordsplit; print -r -- ${options[sh_word_split]} $-

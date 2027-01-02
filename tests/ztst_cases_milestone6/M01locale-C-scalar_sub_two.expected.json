@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-C-scalar_sub_two",
+  "category": "M01locale",
+  "description": "[C] scalar subscript 2 under locale",
+  "locale": "C",
+  "argv": [],
+  "script": "s=\"żółć\"; print -r -- \"${s[2]}\"",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "�\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "vAo=",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

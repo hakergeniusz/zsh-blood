@@ -612,6 +612,7 @@ pub fn prepare_env(invocation: CliInvocation) -> core.Env needs { std.sys.Env, s
     }
     if invocation.force_interactive {
         env.options.insert("INTERACTIVE".clone(), true)
+        env.options.insert("ZLE".clone(), true)
     }
     if argv0_is_login(env.argv0.clone()) && !env.options.contains("LOGIN".clone()) {
         env.options.insert("LOGIN".clone(), true)

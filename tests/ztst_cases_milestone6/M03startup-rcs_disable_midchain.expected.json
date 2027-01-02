@@ -1,0 +1,31 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M03startup-rcs_disable_midchain",
+  "category": "M03startup",
+  "description": "unsetopt RCS in .zshenv stops .zshrc/.zlogin",
+  "locale": "C",
+  "argv": [
+    "-l",
+    "-c",
+    "print -r -- main"
+  ],
+  "script": "",
+  "startup_files": {
+    ".zshenv": "unsetopt RCS; print -r -- env >> \"$ZB_LOG\"",
+    ".zshrc": "print -r -- rc >> \"$ZB_LOG\"",
+    ".zlogin": "print -r -- login >> \"$ZB_LOG\""
+  },
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "main\n",
+    "stderr": "",
+    "startup_log": "env\n",
+    "stdout_b64": "bWFpbgo=",
+    "stderr_b64": "",
+    "startup_log_b64": "ZW52Cg=="
+  }
+}

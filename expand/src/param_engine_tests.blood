@@ -190,7 +190,7 @@ test "debug substitution longest vs shortest" {
     assert pe_field(a, 0) == "aQ"
     let b = expand_word(env, pe_param_word("(S)x/b*/Q", .Double))?
     assert pe_field(b, 0) == "aQc"
-    assert pe_find_match("b*", "abc", 0, false, true, false).2 == true
+    assert pe_find_match(env, "b*", "abc", 0, false, true, false).2 == true
 }
 
 test "substitution longest shortest anchors and zero length" {

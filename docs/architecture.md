@@ -136,6 +136,11 @@ Pure shell state and shared types; no capabilities and no I/O.
   positional shifts, special parameters, options, and function tables.
   `DEFAULT_IFS` matches zsh native emulation. Process environment values are
   pushed in by `app` via `Env.import_var` / `Env.import_environment`.
+  `locale_utf8` (derived from `LC_ALL`/`LC_CTYPE`/`LANG` and refreshed on
+  assignment/unset via `Env.refresh_locale`) selects multibyte vs C/POSIX
+  byte semantics for scalar length/slices, subscripts, printf widths and POSIX
+  character classes. Internal `__zshb_*` state is hidden from user parameter
+  expansion (`__zshb_sub_*`/`__zshb_pc_*` command-substitution carriers excepted).
 
 ### `syntax/`
 
@@ -239,9 +244,14 @@ state; depends on `core`, `syntax`, `expand`, and declares
   in-process core zsh modules (`zsh/main`, `zsh/parameter`, `zsh/mathfunc`,
   `zsh/datetime`, `zsh/stat`, `zsh/system`, `zsh/zutil`) with feature gating
   and their builtins (`zparseopts`, `zformat`, `zstyle`, `zregexparse`,
-  `zstat`, `sysread`/`syswrite`/`sysopen`/...); loadable external modules
-  (`zpty`, `pcre`, `db/gdbm`, `zsh/regex`, `zsh/zprof`) are not implemented.
-  Covered by `src/modules_tests.blood`.
+  `zstat`, `sysread`/`syswrite`/`sysopen`/...). Partial in-process loadable
+  support exists for `pcre` (`pcre.blood`), `db/gdbm` tied arrays (`gdbm.blood`),
+  `zregexparse` (`zregexparse.blood`) and `zpty` (`zpty.blood`, an in-memory
+  line-buffer stub, not a kernel PTY child); `zsh/regex`, `zsh/zprof` and
+  real PTY-backed `zpty` spawning are not implemented. Stage 6 candidate parity
+  is 230/278. The `options` associative array is synced at bootstrap and after
+  option-mutating builtins rather than on every command. Covered by
+  `src/modules_tests.blood` and `src/stage6_latest_tests.blood`.
 - `src/compsys.blood`: compsys-style completion builtins and driver
   (`compinit`, `compdef`, `compadd`, `compset`), compdef function invocation
   with `words`/`CURRENT`/`PREFIX`/`SUFFIX`/`IPREFIX`/`ISUFFIX`/`curcontext`/
@@ -364,8 +374,9 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
   - `ztst_candidate_report.py` - reporter for extracted ztst case directories.
   - `ztst_matrix*.py` - extractors/validators/matrix generators for the
     locked slices, next-stage corpus, A01/A02/A05, stage 3, stage 4, stage 5,
-    stage 6 (`ztst_matrix_stage6.py`) and stage 7
-    (`ztst_matrix_stage7.py`, interactive/PTY corpus).
+    stage 6 (`ztst_matrix_stage6.py`), stage 7
+    (`ztst_matrix_stage7.py`, interactive/PTY corpus), and milestone 6
+    (`milestone6_matrix.py`: locale/emulation/startup/hardening).
   - `fuzz_diff.py` - deterministic differential fuzzing.
   - `check.sh` - local quick smoke wrapper.
 - `tests/`:
@@ -404,9 +415,10 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
   are not implemented.
 - **Module system is partial.** `zmodload` and the in-process core modules
   (`zsh/main`, `zsh/parameter`, `zsh/mathfunc`, `zsh/datetime`, `zsh/stat`,
-  `zsh/system`, `zsh/zutil`) are implemented; loadable external modules
-  (`zpty`, `pcre`, `db/gdbm`, `zsh/regex`, `zsh/zprof`) are not, so many
-  stage-6 `V`-module cases still fail.
+  `zsh/system`, `zsh/zutil`) are implemented, plus partial in-process
+  `pcre`, `db/gdbm`, `zregexparse` and a non-kernel-PTY `zpty` stub; real
+  PTY-backed `zpty` spawning, `zsh/regex` and `zsh/zprof` are not, so stage-6
+  `V`-module parity is active at 230/278 and stage-7 PTY cases remain blocked.
 - **Pipelines are sequential.** `exec` captures and feeds stdout stage by
   stage for foreground pipelines rather than running all stages concurrently
   through OS pipes; background pipelines run one process per stage but share
@@ -421,8 +433,9 @@ and its interactive history file uses extended `: 0:0;<command>` lines from
 - **Startup/emulation are largely landed but not complete.** Native zsh
   global/user startup and logout ordering, the sh/ksh Bourne branch
   (`/etc/profile`, `.profile`, expanded `$ENV`, Bourne option letters, `$-`),
-  and CLI option flow are implemented; zwc precompiled startup files, the
-  `zsh/newuser` module, and full sh/ksh/POSIX emulation edge cases are not.
+  zwc precompiled startup files (newer `.zwc` preferred over source, covered
+  by the milestone 6 matrix) and CLI option flow are implemented; the
+  `zsh/newuser` module and full sh/ksh/POSIX emulation edge cases are not.
 - **Multibyte/locale and prompt support are partial.** UTF-8 handling and
   prompt expansion cover tested cases, but full locale-sensitive width/
   collation/case behaviour and every zsh prompt escape/conditional/truncation

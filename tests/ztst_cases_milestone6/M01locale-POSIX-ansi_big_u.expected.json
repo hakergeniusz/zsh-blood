@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-POSIX-ansi_big_u",
+  "category": "M01locale",
+  "description": "[POSIX] ANSI-C \\U escape under locale",
+  "locale": "POSIX",
+  "argv": [],
+  "script": "print -r -- $'\\U0000017C'",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 1,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "<WORK>/case.sh:1: character not in range\n",
+    "startup_log": "",
+    "stdout_b64": "",
+    "stderr_b64": "PFdPUks+L2Nhc2Uuc2g6MTogY2hhcmFjdGVyIG5vdCBpbiByYW5nZQo=",
+    "startup_log_b64": ""
+  }
+}

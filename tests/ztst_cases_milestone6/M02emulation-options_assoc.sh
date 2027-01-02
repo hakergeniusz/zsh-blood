@@ -1,0 +1,1 @@
+print -r -- ${+options} ${(t)options} ${options[shwordsplit]}

@@ -1,0 +1,1 @@
+case "Ż" in [[:upper:]]) print Y;; *) print N;; esac

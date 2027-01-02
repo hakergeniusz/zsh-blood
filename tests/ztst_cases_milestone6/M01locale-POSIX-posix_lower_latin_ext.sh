@@ -1,0 +1,1 @@
+[[ "ż" == [[:lower:]] ]] && print Y || print N

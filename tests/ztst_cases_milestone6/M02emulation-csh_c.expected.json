@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M02emulation-csh_c",
+  "category": "M02emulation",
+  "description": "emulate csh -c restores",
+  "locale": "C",
+  "argv": [],
+  "script": "emulate csh -c 'print -r -- ${options[csh_null_glob]}'; print -r -- ${options[csh_null_glob]}",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "on\noff\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "b24Kb2ZmCg==",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

@@ -4,6 +4,67 @@ Measured against system zsh 5.9.3 by `tools/oracle.py` and `tools/ztst.py`.
 Numbers in this file come from actual runs on the dates shown; never
 aspirational. Re-run the commands at the bottom to reproduce every figure.
 
+## Milestone 6 snapshot: `feat/milestone6-hardening` (2027-01-02)
+
+Measured on host `bad-computer` with Blood 0.0.26 (`BLOOD_CPU=generic`,
+release binary `out/zsh-blood`, sha256
+`ed100730ba59805488c8cf0614f2d64cde151c05089e56799bd29af70872fdcd`) and
+`/usr/bin/zsh` (installed `zsh 5.9.2`; sidecars were captured with zsh 5.9.3
+as recorded in each `.expected.json`).
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Type/ownership check | `blood check` | ok |
+| Blood tests | `blood test` | **584 passed**, 0 failed/refused |
+| Milestone 6 matrix (locale/emulation/startup/hardening) | `LOCPATH=/tmp/ai-agent/locales python3 tools/milestone6_matrix.py validate --shell "$PWD/out/zsh-blood" --timeout 10` | **178/178** pass, 0 fail (`M01locale` 135/135, `M02emulation` 23/23, `M03startup` 12/12, `M04hardening` 8/8) |
+| Milestone 6 oracle self-check | same command with `--shell /usr/bin/zsh` | **178/178** pass, 0 fail |
+| Differential corpus | `python3 tools/oracle.py --shell out/zsh-blood --oracle /usr/bin/zsh --timeout 2` | **137/137** pass, `gate_failures=0` |
+| Mandatory extracted ztst | `python3 tools/ztst_candidate_report.py --candidate "$PWD/out/zsh-blood" --timeout 3 --jobs 2` | **209/209** pass (`A03` 11/11, `A04` 78/78, `A06` 103/103, `A07` 17/17) |
+| Next-stage extracted ztst | `--cases-dir tests/ztst_cases_next --timeout 2` | **300/300** pass |
+| `A01/A02/A05` extracted ztst | `--cases-dir tests/ztst_cases_a01_a05 --timeout 10` | **163/163** pass (`A01` 108/108, `A02` 16/16, `A05` 39/39) |
+| Stage 3 matrix | `python3 tools/ztst_matrix_stage3.py validate --shell out/zsh-blood --timeout 10` | **667/667** pass, 0 fail, 0 missing |
+| Stage 4 matrix | `python3 tools/ztst_matrix_stage4.py validate --shell out/zsh-blood --timeout 10` | **165/166** pass, 1 fail (`D01prompt-01` host-dependent `%M`/`%m` `acer-archlinux` sidecar vs `bad-computer`; pristine baseline `4d940ba` fails identically) |
+| Stage 5 matrix | `python3 tools/ztst_matrix_stage5.py validate --shell out/zsh-blood --timeout 10` | **23/23** pass (`A09` 2/2, `Z01` 3/3, `Z02` 6/6, `Z03` 12/12) |
+| Stage 6 `V` modules / `P01` | `python3 tools/ztst_matrix_stage6.py validate --shell out/zsh-blood --timeout 5` | **230/278** pass, 48 fail; determinism 278/278 (`V01` 22/40, `V02` 61/61, `V03` 10/11, `V04` 21/24, `V05` 23/23, `V06` 0/5, `V07` 12/12, `V08` 2/2, `V09` 14/15, `V10` 6/24, `V11` 29/29, `V12` 12/14, `V13` 6/6, `V14` 12/12) |
+| PTY smoke / completion / compsys | `app/tests/pty_smoke.py`, `pty_completion.py`, `pty_compsys.py` with `out/zsh-blood` | `PTY SMOKE OK`, `PTY COMPLETION OK`, `PTY COMPSYS OK` |
+| PTY job control / polish | `app/tests/pty_job_control.py`, `pty_job_control_polish.py` with `out/zsh-blood` | `pty_job_control: OK`, `PTY JOB CONTROL POLISH OK` |
+
+Milestone 6 changes measured above:
+
+- **Locale matrix (M01, 135 cases).** `Env.locale_utf8` is derived from
+  `LC_ALL`/`LC_CTYPE`/`LANG` (C/POSIX single-byte vs UTF-8 multibyte) and is
+  refreshed when those parameters are assigned/unset after startup. Covers
+  `${#s}`, scalar subscripts/ranges/assignment, `${(s::)}`, `printf` widths,
+  POSIX classes in `[[ ]]` and `case`, ANSI-C `\u`/`\U`/`\x`/`\M-`, brace
+  ranges and `${options[multibyte]}` in `C`, `POSIX`, `C.UTF-8`,
+  `en_US.UTF-8`, `pl_PL.UTF-8`.
+- **Emulation matrix (M02, 23 cases).** `emulate zsh/sh/ksh/csh`, `-R`, `-o`,
+  `+o`, `-c` restore semantics, unknown mode diagnostics, KSH_ARRAYS indexing,
+  SH_WORD_SPLIT, options association, and POSIX classes after `emulate`.
+- **Startup matrix (M03, 12 cases).** ZDOTDIR startup ordering (non-login,
+  login, `-f`, `-d`, `-n`, interactive login), sh/ksh emulation startup
+  (`--emulate sh|ksh`, `-d` rejection), mid-chain `unsetopt RCS`, and a
+  precompiled `.zshenv.zwc` newer than its source being loaded instead of the
+  source file.
+- **Hardening matrix (M04, 8 cases).** Readonly target rejection in `for`,
+  `select`, direct and prefix assignments and `typeset`; hidden internal
+  `__zshb_*` state (`${+__zshb_depth}` etc. expand as unset, never exported);
+  `zsh/parameter` options introspection. `CONTINUE_ON_ERROR` now lets failed
+  assignments continue (matching zsh) while `${x:?}`/bad substitution remain
+  fatal.
+- **Performance/regression fix found during M6 validation.** Syncing the
+  `options` associative array on every command made simple loops ~40x slower
+  and caused Z01/A01/A05 timeouts; `options` is now synced at bootstrap and
+  after option-mutating builtins (`setopt`/`unsetopt`/`emulate`, local-option
+  restore), and stage 5 is back at 23/23 with stage 3 at 667/667.
+- **Environment notes.** The host ships `zsh 5.9.2` (not 5.9.3) and has no
+  system `pl_PL.UTF-8`; the matrix run above used a private `localedef` tree
+  (`LOCPATH=/tmp/ai-agent/locales`) for `C.UTF-8`, `en_US.UTF-8` and
+  `pl_PL.UTF-8`. Without `LOCPATH`, the 18 `M01locale-pl_PL.UTF-8-*` cases
+  cannot load that locale on this host and are environment-bound. Stage 4's
+  `D01prompt-01` failure is likewise a hostname mismatch present on pristine
+  baseline `4d940ba`.
+
 ## Stage 3 completion snapshot: `main` `8c6032d` (2027-01-02)
 
 Measured after PR #1 merged (`feat/s3-integration`, head `4f6014e`, merge

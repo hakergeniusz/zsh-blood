@@ -296,23 +296,24 @@ fn ar_is_special_param(b: u8) -> bool {
 /// characters, with zsh's special-parameter rules.
 fn arith_len_param(env: core.Env, name: str) -> i64 {
     if name == "*" || name == "@" { return env.positional.len().to_i64() }
-    if name == "#" { return ar_logical_len(std.text.show(env.positional.len())).to_i64() }
-    if name == "?" { return ar_logical_len(std.text.show(env.status)).to_i64() }
+    if name == "#" { return ar_logical_len(env, std.text.show(env.positional.len())).to_i64() }
+    if name == "?" { return ar_logical_len(env, std.text.show(env.status)).to_i64() }
     if name == "-" || name == "$" || name == "!" {
         let val = env_scalar_opt(env, name.clone()) ?? ""
-        return ar_logical_len(val).to_i64()
+        return ar_logical_len(env, val).to_i64()
     }
     match env.vars.lookup(name.clone()) {
         .Some(core.Variable.Array { values, .. }) => values.len().to_i64(),
         .Some(core.Variable.Assoc { entries, .. }) => entries.len().to_i64(),
         _ => {
             let val = env_scalar_opt(env, name.clone()) ?? ""
-            ar_logical_len(val).to_i64()
+            ar_logical_len(env, val).to_i64()
         }
     }
 }
 
-fn ar_logical_len(s: str) -> u64 {
+fn ar_logical_len(env: core.Env, s: str) -> u64 {
+    if !env.locale_utf8 { return logical_byte_len(s) }
     let n: u64 = 0
     let i: u64 = 0
     while i < s.len() {
@@ -534,7 +535,7 @@ fn array_elem_num(mut env: core.Env, name: str, idx_raw: i64) -> Num fails { cor
             // Fall back to scalar-character indexing for plain scalars.
             match env_scalar_opt(env, name.clone()) {
                 .Some(s) => {
-                    let n = ar_logical_len(s.clone()).to_i64()
+                    let n = ar_logical_len(env, s.clone()).to_i64()
                     if idx_raw == 0 || n == 0 { return num_i(0) }
                     let z = if idx_raw > 0 { idx_raw - 1 } else { n + idx_raw }
                     if z < 0 || z >= n { return num_i(0) }
@@ -843,9 +844,9 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
                 let count: i64 = if tc == 42 || tc == 64 {
                     env.positional.len().to_i64()
                 } else if tc == 63 {
-                    ar_logical_len("${env.status}").to_i64()
+                    ar_logical_len(env, "${env.status}").to_i64()
                 } else {
-                    ar_logical_len(env_scalar_opt(env, "-".clone()) ?? "").to_i64()
+                    ar_logical_len(env, env_scalar_opt(env, "-".clone()) ?? "").to_i64()
                 }
                 if nextp < src.len() && is_digit(src.byte(nextp)) {
                     let q = nextp
@@ -865,7 +866,7 @@ fn parse_primary(mut env: core.Env, src: str, pos: u64, dry: bool) -> (u64, Num,
                 .Some(core.Variable.Assoc { entries, .. }) => entries.len().to_i64(),
                 _ => {
                     let val = env_scalar_opt(env, name.clone()) ?? ""
-                    ar_logical_len(val).to_i64()
+                    ar_logical_len(env, val).to_i64()
                 }
             }
             return (q, num_i(count), no_lv())

@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M04hardening-internal_hidden",
+  "category": "M04hardening",
+  "description": "internal state variables are hidden",
+  "locale": "C",
+  "argv": [],
+  "script": "print -r -- ${+__zshb_depth} ${+__zshb_cur_line} ${+__zshb_cap}",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "0 0 0\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "MCAwIDAK",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

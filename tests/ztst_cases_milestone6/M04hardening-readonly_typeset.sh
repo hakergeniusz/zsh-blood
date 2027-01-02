@@ -1,0 +1,1 @@
+readonly x=1; typeset x=2; print -r -- $x

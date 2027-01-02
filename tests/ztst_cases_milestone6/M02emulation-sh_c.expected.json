@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M02emulation-sh_c",
+  "category": "M02emulation",
+  "description": "emulate -c restores options",
+  "locale": "C",
+  "argv": [],
+  "script": "emulate sh -c 'print -r -- ${options[sh_word_split]} $-'; print -r -- ${options[sh_word_split]} $-",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "on b\noff 569Xf\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "b24gYgpvZmYgNTY5WGYK",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

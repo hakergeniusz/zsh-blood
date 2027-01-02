@@ -1,0 +1,23 @@
+{
+  "schema": "zshblood-milestone6-case/1",
+  "case_id": "M01locale-C-ansi_meta",
+  "category": "M01locale",
+  "description": "[C] ANSI-C \\M- meta escape",
+  "locale": "C",
+  "argv": [],
+  "script": "print -r -- $'\\M-a'",
+  "startup_files": {},
+  "setup": "",
+  "oracle": {
+    "shell": "/usr/bin/zsh",
+    "version": "zsh 5.9.3 (x86_64-pc-linux-gnu)",
+    "exit": 0,
+    "timed_out": false,
+    "stdout": "�\n",
+    "stderr": "",
+    "startup_log": "",
+    "stdout_b64": "4Qo=",
+    "stderr_b64": "",
+    "startup_log_b64": ""
+  }
+}

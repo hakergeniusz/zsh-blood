@@ -1,0 +1,1 @@
+emulate sh; [[ "Ż" == [[:upper:]] ]] && print Y || print N

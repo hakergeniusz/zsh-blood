@@ -1,0 +1,1 @@
+emulate; emulate sh; emulate

@@ -5,7 +5,7 @@ test "prompt helper escape processing handles escapes and utf8" {
     assert fl_process_escapes("\\x41\\x42") == "AB"
     assert fl_process_escapes("\\u00e9") == "é"
     assert fl_encode_cp(945) == "α"
-    assert fl_split_by("a.b.c", ".").len() == 3
+    assert fl_split_by(core.Env.new(), "a.b.c", ".").len() == 3
 }
 
 test "prompt padding uses repeated and adjacent strings" {

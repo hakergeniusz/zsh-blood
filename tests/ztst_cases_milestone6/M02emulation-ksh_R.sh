@@ -1,0 +1,1 @@
+emulate -R ksh; print -r -- ${options[ksh_arrays]} ${options[sh_word_split]} $-

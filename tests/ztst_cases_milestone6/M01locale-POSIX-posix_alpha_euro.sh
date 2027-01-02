@@ -1,0 +1,1 @@
+[[ "€" == [[:alpha:]] ]] && print Y || print N

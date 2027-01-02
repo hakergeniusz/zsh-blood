@@ -1,0 +1,1 @@
+print -r -- ${+__zshb_depth} ${+__zshb_cur_line} ${+__zshb_cap}

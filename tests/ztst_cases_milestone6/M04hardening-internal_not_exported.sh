@@ -1,0 +1,1 @@
+env | rg -c "^__zshb_" || print 0
